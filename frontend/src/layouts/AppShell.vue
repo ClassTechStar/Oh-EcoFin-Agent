@@ -89,12 +89,17 @@ function cycleTheme() {
 }
 
 onMounted(async () => {
-  try {
-    health.value = await api.health()
-  } catch {
-    /* 后端未启动/未配对：移动壳弹出连接对话框 */
-    pairOpen.value = true
+  // 启动探测：Android 内嵌后端冷启动需 10~40s（Chaquopy 解压 + pandas 导入），
+  // 轮询约 55s 全部失败才弹配对对话框（优雅降级：仍可连桌面端）
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      health.value = await api.health()
+      return
+    } catch {
+      if (attempt < 9) await new Promise(r => setTimeout(r, 5500))
+    }
   }
+  pairOpen.value = true
 })
 </script>
 

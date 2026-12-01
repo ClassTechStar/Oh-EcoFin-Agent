@@ -137,10 +137,6 @@ def test_chat_endpoint_runs_mock_engine(api):
     assert "event: message_delta" in body
     assert "event: done" in body
     # 用户消息落库
-    sid = None
-    for line in body.splitlines():
-        if line.startswith("data:") and "rounds" in line:
-            pass
     rows = ctx.db.query("SELECT content FROM messages WHERE role='user' ORDER BY id DESC LIMIT 1")
     assert rows and rows[0]["content"] == "你好"
 

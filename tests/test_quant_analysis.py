@@ -162,6 +162,6 @@ def test_factor_ic_table_full_pipeline():
     out = factor_ic_table(price_wide, fundamentals)
     assert out["ok"] is True
     assert out["periods"] >= 1
-    for name, row in out["ic_table"].items():
+    for row in out["ic_table"].values():
         assert "ic_mean" in row and "t_stat" in row and "significant" in row
         assert row["significant"] == (abs(row["t_stat"]) > 2)

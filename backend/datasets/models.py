@@ -19,7 +19,7 @@ class DatasetManifest(BaseModel):
     name: str
     version: int = 1
     sha256: str
-    format: Literal["parquet"] = "parquet"
+    format: Literal["parquet", "sqlite"] = "parquet"
     rows: int
     columns: int
     #: 序列化为 `schema_json`（方案契约名）；字段名避开 BaseModel.schema 弃用属性

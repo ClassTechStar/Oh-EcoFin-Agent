@@ -10,6 +10,7 @@ from backend.engine.gateway import (
     CostFuseOpenError,
     CostLedger,
     LLMGateway,
+    RecoverableLLMError,
     estimate_cost_cents,
     parse_tool_calls,
 )
@@ -113,5 +114,5 @@ def test_gateway_economy_no_fallback(tmp_db, monkeypatch):
     monkeypatch.setattr(gw, "_call", fake_call)
     import asyncio
 
-    with pytest.raises(Exception):
+    with pytest.raises(RecoverableLLMError):
         asyncio.run(gw.chat([{"role": "user", "content": "hi"}], tier="economy"))

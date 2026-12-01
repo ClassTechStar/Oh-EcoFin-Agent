@@ -22,10 +22,10 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-import duckdb
-
+from backend.backend_duck import DuckError, DuckInterrupt, connect
 from backend.datasets.service import DatasetService
 from backend.db import Database
+from backend.platform import is_android
 from backend.query.guard import SqlGuardError, validate_sql
 
 MAX_AUDIT_SQL_CHARS = 20000
@@ -131,6 +131,10 @@ class QueryEngine:
         ]
 
     def _workspace(self, table_map: dict[str, dict]) -> Path:
+        # Android：全部数据集物化在单一 store.sqlite，直接只读连接
+        if is_android():
+            first = next(iter(table_map.values()))
+            return Path(first["path"])
         payload = json.dumps(
             {name: info["path"] for name, info in table_map.items()},
             sort_keys=True, ensure_ascii=False)
@@ -143,7 +147,7 @@ class QueryEngine:
                 return path
             self.workspace_dir.mkdir(parents=True, exist_ok=True)
             building = self.workspace_dir / f".build_{uuid.uuid4().hex}.duckdb"
-            conn = duckdb.connect(str(building))
+            conn = connect(str(building))
             try:
                 for table_name, info in sorted(table_map.items()):
                     escaped_table = table_name.replace('"', '""')
@@ -197,8 +201,8 @@ class QueryEngine:
         available = sorted(table_map)
         try:
             workspace = self._workspace(table_map)
-            conn = duckdb.connect(str(workspace), read_only=True)
-        except (duckdb.Error, OSError) as e:
+            conn = connect(str(workspace), read_only=True)
+        except (DuckError, OSError) as e:
             elapsed = int((time.perf_counter() - started) * 1000)
             self.audit.record(
                 dataset_ids=table_ids, sql_text=guarded, sql_hash=sql_hash,
@@ -209,10 +213,13 @@ class QueryEngine:
                 hint="重新导入数据集，或检查 data/workspaces 写权限") from e
         timer: threading.Timer | None = None
         try:
-            conn.execute("SET enable_external_access=false")
+            if not is_android():
+                conn.execute("SET enable_external_access=false")
             timer = threading.Timer(self.timeout_seconds, conn.interrupt)
             timer.daemon = True
             timer.start()
+            if hasattr(conn, "set_progress_deadline"):
+                conn.set_progress_deadline(self.timeout_seconds)
             cursor = conn.execute(guarded)
             columns = [str(d[0]) for d in cursor.description] if cursor.description else []
             fetched = cursor.fetchmany(limit + 1)
@@ -243,9 +250,9 @@ class QueryEngine:
                 "datasets": table_ids,
                 "tables": available,
             }
-        except (duckdb.InterruptException, duckdb.Error) as e:
+        except (DuckInterrupt, DuckError) as e:
             elapsed = int((time.perf_counter() - started) * 1000)
-            if isinstance(e, duckdb.InterruptException) or "interrupt" in str(e).lower():
+            if isinstance(e, DuckInterrupt) or "interrupt" in str(e).lower():
                 message = f"查询超时（>{self.timeout_seconds:g}s）"
                 hint = "缩小扫描范围、增加过滤条件，或调大 FINAGENT_DATASETS__QUERY_TIMEOUT_SECONDS"
                 self.audit.record(dataset_ids=table_ids, sql_text=guarded,

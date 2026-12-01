@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from backend.quant.portfolio import PortfolioOptimizer
 from backend.tools.advisor import (
@@ -35,7 +36,6 @@ def test_score_answer_exact_match():
 def test_score_answer_adapted_wording_by_index():
     """上下文感知追问：措辞改写后按选项序号兜底计分（话术可变、评分口径不变）。"""
     q = RISK_QUESTIONS[0]
-    adapted = "您第一次接触投资是什么时候？（1）刚接触（2）…（5）5 年以上"
     assert score_answer(q, "刚接触（1）") == 1
     assert score_answer(q, "5 年以上（5）") == 5
 
@@ -87,11 +87,11 @@ def test_repeat_dialogue_same_level_different_wording():
 def test_params_models_validation():
     p = PortfolioParams(symbols=["600519", "000001", "510300"], level="R3")
     assert len(p.symbols) == 3
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         PortfolioParams(symbols=["600519"], level="R3")  # min 3
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         PortfolioParams(symbols=["600519", "000001", "510300"], level="R9")
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         AskRiskParams(question="q", options=["only-one"])
 
 

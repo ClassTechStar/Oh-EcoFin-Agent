@@ -16,8 +16,7 @@ import tempfile
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-
-import duckdb
+from typing import Any
 
 from backend.catalog.models import CatalogError
 from backend.catalog.store import CatalogStore, dump_snapshot_manifest
@@ -162,7 +161,7 @@ def _decode_csv(raw: Path, cleanup: list[Path]) -> Path:
     return tmp
 
 
-def _iter_asset(conn: duckdb.DuckDBPyConnection, path: Path, ext: str,
+def _iter_asset(conn: Any, path: Path, ext: str,
                 asset: str, as_of: str) -> Iterator[dict]:
     """流式读取单个资产文件并映射为目录记录。"""
     cleanup: list[Path] = []
@@ -253,6 +252,9 @@ def import_financedatabase(root: str | Path, store: CatalogStore,
             "SELECT * FROM catalog_snapshots WHERE sha256=?", (digest,))
         if existing:
             return {**store.snapshot_payload(existing), "idempotent": True}
+
+    # duckdb 仅桌面导入路径使用（Android 走内置迷你目录 seed）
+    import duckdb  # noqa: PLC0415
 
     conn = duckdb.connect()
     try:

@@ -13,6 +13,7 @@ import hashlib
 import io
 import re
 import shutil
+import sqlite3
 import tempfile
 import uuid
 from datetime import date, datetime, time, timedelta
@@ -20,9 +21,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, BinaryIO
 
-import duckdb
 import pandas as pd
 
+from backend.backend_duck import DuckError, connect
 from backend.config import Settings
 from backend.datasets.models import (
     DatasetImportError,
@@ -32,6 +33,7 @@ from backend.datasets.models import (
 )
 from backend.datasets.store import DatasetStore, _now
 from backend.db import Database
+from backend.platform import is_android
 
 _SUFFIXES = {".csv", ".tsv", ".parquet", ".pq", ".xlsx", ".xlsm", ".xltx"}
 _NUMERIC = re.compile(
@@ -148,6 +150,8 @@ class DatasetService:
 
     def _import_file(self, source: Path, name: str, source_uri: str,
                      cleanup: bool = False) -> dict:
+        if is_android():
+            return self._import_file_android(source, name, source_uri, cleanup)
         suffix = source.suffix.lower()
         self._check_suffix(suffix)
         size = source.stat().st_size
@@ -159,7 +163,7 @@ class DatasetService:
 
         self.tmp_dir.mkdir(parents=True, exist_ok=True)
         parquet_tmp = self.tmp_dir / f"snapshot_{uuid.uuid4().hex}.parquet"
-        conn = duckdb.connect()
+        conn = connect(":memory:")
         converted: list[Path] = []
         try:
             table = self._load_source(conn, source, suffix, converted)
@@ -176,10 +180,11 @@ class DatasetService:
                     hint="裁剪列后重试，或调大 FINAGENT_DATASETS__MAX_COLUMNS")
             if not columns:
                 raise DatasetImportError("数据源没有可识别的列")
+            escaped = str(parquet_tmp).replace("'", "''")
             conn.execute(
-                f"COPY {table} TO '{_escaped(parquet_tmp)}'"
+                f"COPY {table} TO '{escaped}'"
                 " (FORMAT PARQUET, COMPRESSION ZSTD)")
-        except duckdb.Error as e:
+        except DuckError as e:
             raise DatasetImportError(
                 f"数据解析失败: {e}", hint="检查表头/编码/分隔符后重试") from e
         finally:
@@ -238,7 +243,7 @@ class DatasetService:
             "idempotent": False,
         }
 
-    def _load_source(self, conn: duckdb.DuckDBPyConnection, source: Path,
+    def _load_source(self, conn: Any, source: Path,
                      suffix: str, converted: list[Path]) -> str:
         if suffix in (".parquet", ".pq"):
             conn.execute(
@@ -345,7 +350,150 @@ class DatasetService:
             base = f"{base}_{dataset_id[-4:]}"
         return base
 
-    # ---------- 读取 ----------
+    # ---------- Android：SQLite 存储分支 ----------
+
+    @property
+    def android_store_path(self) -> Path:
+        path = self.dataset_dir / "android_store.sqlite"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def _import_file_android(self, source: Path, name: str, source_uri: str,
+                             cleanup: bool = False) -> dict:
+        """Android：pandas 读源 → 单一 SQLite store（每数据集一张表）。
+
+        无 Parquet/pyarrow：Parquet 输入不支持；manifest schema 保留
+        DuckDB 风格类型名（分析/画像契约不变）。
+        """
+        suffix = source.suffix.lower()
+        self._check_suffix(suffix)
+        if suffix in (".parquet", ".pq"):
+            raise DatasetImportError(
+                "Android 端暂不支持导入 Parquet 文件",
+                hint="请使用 CSV/Excel 源文件")
+        size = source.stat().st_size
+        if size > self.max_bytes:
+            raise DatasetLimitError(
+                f"文件超过限额: {size / 1024 / 1024:.1f} MB > "
+                f"{self.max_bytes // (1024 * 1024)} MB",
+                hint="拆分文件后重试，或调大 FINAGENT_DATASETS__MAX_FILE_MB")
+
+        converted: list[Path] = []
+        try:
+            if suffix in (".csv", ".tsv"):
+                readable, delimiter, _rows = self._prepare_csv(
+                    source, suffix, converted)
+                df = pd.read_csv(readable, sep=delimiter)
+            elif suffix in (".xlsx", ".xlsm", ".xltx"):
+                df = pd.read_excel(source, sheet_name=0)
+            else:  # pragma: no cover - _check_suffix 已拦截
+                raise DatasetImportError(f"不支持的文件类型: {suffix}")
+        except (DatasetImportError, DatasetLimitError):
+            for item in converted:
+                item.unlink(missing_ok=True)
+            raise
+        except Exception as e:
+            for item in converted:
+                item.unlink(missing_ok=True)
+            raise DatasetImportError(
+                f"数据解析失败: {e}", hint="检查表头/编码/分隔符后重试") from e
+        finally:
+            if cleanup and suffix not in (".csv", ".tsv"):
+                source.unlink(missing_ok=True)
+
+        df = df.dropna(how="all").fillna("")
+        df.columns = _dedupe_columns(list(df.columns))
+        df.columns = [str(c) for c in df.columns]
+        rows, columns = len(df), len(df.columns)
+        if rows > int(self.settings.datasets.max_rows):
+            raise DatasetLimitError(
+                f"行数超过限额: {rows} > {self.settings.datasets.max_rows}",
+                hint="拆分文件后重试，或调大 FINAGENT_DATASETS__MAX_ROWS")
+        if columns > int(self.settings.datasets.max_columns):
+            raise DatasetLimitError(
+                f"列数超过限额: {columns} > {self.settings.datasets.max_columns}",
+                hint="裁剪列后重试，或调大 FINAGENT_DATASETS__MAX_COLUMNS")
+        if not columns:
+            raise DatasetImportError("数据源没有可识别的列")
+
+        sha = _sha256_file(source)
+        existing = self.store.find_by_sha(sha)
+        if existing:
+            for item in converted:
+                item.unlink(missing_ok=True)
+            if cleanup:
+                source.unlink(missing_ok=True)
+            return {**existing, "created": False, "idempotent": True}
+
+        dataset_id = "ds_" + hashlib.sha256(
+            slugify(name).encode("utf-8")).hexdigest()[:12]
+        store_path = self.android_store_path
+        table_name = self._table_name(name, dataset_id)
+        try:
+            sqlite_conn = sqlite3.connect(str(store_path))
+            try:
+                df.to_sql(table_name, sqlite_conn, if_exists="replace", index=False)
+            finally:
+                sqlite_conn.close()
+        except sqlite3.Error as e:
+            raise DatasetImportError(
+                f"数据写入失败: {e}", hint="Android 存储空间不足或表名冲突") from e
+        for item in converted:
+            item.unlink(missing_ok=True)
+        if cleanup:
+            source.unlink(missing_ok=True)
+
+        version = self.store.next_version(dataset_id)
+        manifest = DatasetManifest(
+            dataset_id=dataset_id,
+            name=name,
+            version=version,
+            sha256=sha,
+            format="sqlite",
+            rows=rows,
+            columns=columns,
+            schema_fields=self._df_to_duck_types(df),
+            source_uri=source_uri,
+            table_name=table_name,
+            created_at=_now(),
+        )
+        manifest_path = store_path.parent / f"manifest_{dataset_id}.json"
+        manifest_path.write_text(
+            manifest.model_dump_json(indent=2, by_alias=True), encoding="utf-8")
+        self.store.create_dataset(dataset_id, name, table_name, source="upload")
+        self.store.add_version(manifest, str(store_path))
+        return {
+            "dataset_id": dataset_id,
+            "name": name,
+            "table_name": table_name,
+            "version": version,
+            "sha256": sha,
+            "rows": rows,
+            "columns": columns,
+            "format": "sqlite",
+            "path": str(store_path),
+            "manifest": manifest.model_dump(by_alias=True),
+            "created": True,
+            "idempotent": False,
+        }
+
+    @staticmethod
+    def _df_to_duck_types(df: pd.DataFrame) -> dict[str, str]:
+        """pandas dtype → DuckDB 风格类型名（分析契约保持不变）。"""
+        mapping: dict[str, str] = {}
+        for col in df.columns:
+            inferred = pd.api.types.infer_dtype(df[col], skipna=True)
+            mapping[str(col)] = {
+                "integer": "BIGINT",
+                "floating": "DOUBLE",
+                "mixed-integer-float": "DOUBLE",
+                "boolean": "BOOLEAN",
+                "datetime64": "TIMESTAMP",
+                "date": "DATE",
+            }.get(inferred, "VARCHAR")
+        return mapping
+
+
 
     def list(self) -> list[dict]:
         return [self._summary(v) for v in self.store.latest_versions()]
@@ -388,12 +536,20 @@ class DatasetService:
             raise DatasetNotFoundError(f"数据集快照文件缺失: {path}")
         sample_rows = max(0, min(int(sample_rows), 50))
         manifest = payload.get("manifest") or {}
-        conn = duckdb.connect()
+        conn = connect(path, read_only=True) if is_android() \
+            else connect(":memory:")
         try:
-            rel = f"read_parquet('{_escaped(path)}')"
-            total = int(conn.execute(f"SELECT COUNT(*) FROM {rel}").fetchone()[0])
-            desc = conn.execute(f"DESCRIBE SELECT * FROM {rel}").fetchall()
-            columns = [(str(r[0]), str(r[1])) for r in desc]
+            if is_android():
+                rel = f'"{payload["table_name"]}"'
+                total = int(conn.execute(
+                    f"SELECT COUNT(*) FROM {rel}").fetchone()[0])
+                schema_map = manifest.get("schema_json") or {}
+                columns = [(str(k), str(v)) for k, v in schema_map.items()]
+            else:
+                rel = f"read_parquet('{_escaped(path)}')"
+                total = int(conn.execute(f"SELECT COUNT(*) FROM {rel}").fetchone()[0])
+                desc = conn.execute(f"DESCRIBE SELECT * FROM {rel}").fetchall()
+                columns = [(str(r[0]), str(r[1])) for r in desc]
             deep = columns[:max_columns]
             profiles = self._column_profiles(conn, rel, deep, total)
             sample = []
@@ -404,7 +560,7 @@ class DatasetService:
                     {str(n): _json_value(v) for n, v in zip(names, row, strict=False)}
                     for row in cursor.fetchall()
                 ]
-        except duckdb.Error as e:
+        except DuckError as e:
             raise DatasetImportError(f"数据集画像失败: {e}") from e
         finally:
             conn.close()
@@ -422,7 +578,7 @@ class DatasetService:
             "sample": sample,
         }
 
-    def _column_profiles(self, conn: duckdb.DuckDBPyConnection, rel: str,
+    def _column_profiles(self, conn: Any, rel: str,
                          columns: list[tuple[str, str]], total: int) -> list[dict]:
         exprs: list[str] = []
         layout: list[tuple[str, str, bool]] = []

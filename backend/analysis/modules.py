@@ -11,9 +11,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-import duckdb
 from pydantic import BaseModel, ConfigDict, Field
-from scipy import stats as scipy_stats
+
+try:  # Android（Chaquopy）形态无 scipy：ab_test 模块降级
+    from scipy import stats as scipy_stats
+except ImportError:  # pragma: no cover - Android
+    scipy_stats = None
 
 from backend.analysis.common import (
     ensure_columns,
@@ -31,7 +34,7 @@ PALETTE = ["#4f7cac", "#d08770", "#7fb069", "#b48ead", "#e0a458",
 
 @dataclass
 class AnalysisContext:
-    conn: duckdb.DuckDBPyConnection
+    conn: Any  # duckdb.DuckDBPyConnection 或 Android SQLite 桥（backend_duck 门面）
     relation: str
     schema: dict[str, str]
     params: Any
@@ -675,6 +678,10 @@ def _p_value(stat: float, *, alternative: str, df: float | None = None) -> float
 
 
 def run_ab_test(ctx: AnalysisContext) -> dict:
+    if scipy_stats is None:
+        raise AnalysisError(
+            "ab_test 需要科学计算库（当前形态未内置）", code="scipy_missing",
+            hint="使用 describe/group/correlation 模块替代，或在桌面端运行")
     params: ABTestParams = ctx.params
     _require_rows(ctx)
     ensure_columns(ctx.schema, [params.group_column], kind="any")

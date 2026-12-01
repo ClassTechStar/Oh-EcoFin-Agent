@@ -34,8 +34,10 @@ def cassette_dir(tmp_path_factory):
         (d / "klines" / f"{sym}.json").write_text(
             json.dumps(df.to_dict(orient="records"), default=str), encoding="utf-8")
         (d / "financial" / f"{sym}.json").write_text(json.dumps({
-            "indicators": [{"报告期": "2026-09-30", "营业收入": 100 + i,
-                            "同比增长": 5.5, "净利润": 50 + i, "同比增长": 8.0}]
+            "indicators": [
+                {"报告期": "2026-09-30", "营业收入": 100 + i, "同比增长": 5.5},
+                {"报告期": "2026-09-30", "净利润": 50 + i, "同比增长": 8.0},
+            ]
         }, ensure_ascii=False), encoding="utf-8")
         snap_rows.append({
             "代码": sym, "名称": f"演示股{i}", "最新价": round(float(df["close"].iloc[-1]), 2),

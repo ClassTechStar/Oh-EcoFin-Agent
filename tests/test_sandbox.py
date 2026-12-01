@@ -158,7 +158,7 @@ def test_duplicate_registration_rejected():
     REG3.register(ToolSpec("dup", "", DemoParams, ok_handler))
     try:
         REG3.register(ToolSpec("dup", "", DemoParams, ok_handler))
-        assert False, "应拒绝重复注册"
+        raise AssertionError("应拒绝重复注册")
     except ValueError:
         pass
 

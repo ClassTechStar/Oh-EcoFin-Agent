@@ -7,18 +7,26 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import duckdb
 from pydantic import ValidationError
 
-from backend.analysis.common import parquet_relation, payload_hash
+from backend.analysis.common import payload_hash
 from backend.analysis.models import AnalysisError
 from backend.analysis.modules import MODULES, AnalysisContext, module_infos
+from backend.backend_duck import DuckError, DuckInterrupt, connect, connect_memory
 from backend.config import Settings
 from backend.datasets.service import DatasetService
+from backend.platform import is_android
 
 
 def _now() -> str:
     return datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def manifest_schema_from(payload: dict) -> dict[str, str] | None:
+    """Android SQLite 桥：schema 取导入 manifest（DuckDB 风格类型名）。"""
+    manifest = payload.get("manifest") or {}
+    schema = manifest.get("schema_json") or manifest.get("schema")
+    return dict(schema) if isinstance(schema, dict) and schema else None
 
 
 class AnalysisService:
@@ -54,18 +62,36 @@ class AnalysisService:
                 hint="对照 /api/analysis/modules 的参数说明修正") from e
 
         started = time.perf_counter()
-        conn = duckdb.connect()
+        if is_android():
+            # SQLite 桥：连接数据集 store 文件（表已在导入时物化）
+            conn = connect(payload["path"], read_only=True)
+        else:
+            conn = connect_memory()
         timer: threading.Timer | None = None
         try:
-            relation = parquet_relation(path)
-            schema = {
-                str(row[0]): str(row[1])
-                for row in conn.execute(
-                    f"DESCRIBE SELECT * FROM {relation}").fetchall()
-            }
-            timer = threading.Timer(self.config.timeout_seconds, conn.interrupt)
+            if is_android():
+                # SQLite 桥：relation 是物化在 store 里的表名，schema 用导入 manifest
+                relation = f'"{payload["table_name"]}"'
+                manifest_schema = manifest_schema_from(payload)
+            else:
+                from backend.analysis.common import parquet_relation
+
+                relation = parquet_relation(path)
+                manifest_schema = None
+            if manifest_schema is None:
+                schema = {
+                    str(row[0]): str(row[1])
+                    for row in conn.execute(
+                        f"DESCRIBE SELECT * FROM {relation}").fetchall()
+                }
+            else:
+                schema = dict(manifest_schema)
+            timer = threading.Timer(self.config.timeout_seconds,
+                                    conn.interrupt)
             timer.daemon = True
             timer.start()
+            if hasattr(conn, "set_progress_deadline"):
+                conn.set_progress_deadline(self.config.timeout_seconds)
             ctx = AnalysisContext(
                 conn=conn, relation=relation, schema=schema, params=validated,
                 max_describe_columns=self.config.max_describe_columns,
@@ -73,11 +99,11 @@ class AnalysisService:
                 max_trend_points=self.config.max_trend_points,
                 max_groups=self.config.max_groups)
             outcome = spec.run(ctx)
-        except duckdb.InterruptException as e:
+        except DuckInterrupt as e:
             raise AnalysisError(
                 f"分析超时（>{self.config.timeout_seconds}s）", code="timeout",
                 hint="缩小数据范围或调大 FINAGENT_ANALYSIS__TIMEOUT_SECONDS") from e
-        except duckdb.Error as e:
+        except DuckError as e:
             raise AnalysisError(
                 f"分析执行失败: {e}", code="execution_error",
                 hint="检查列类型与参数后重试") from e

@@ -10,7 +10,22 @@ from pathlib import Path
 
 import yaml
 from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from backend.platform import is_android
+
+if is_android():
+    # Android：pydantic v1 内置 BaseSettings（v2 pydantic-settings 无 Android 构建）
+    from pydantic import BaseSettings as _BaseSettings  # type: ignore[attr-defined]
+
+    class BaseSettings(_BaseSettings):
+        """v1 BaseSettings + model_config dict 拦截（android_compat 统一转 Config）。"""
+
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+
+    SettingsConfigDict = dict
+else:
+    from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_FILE = PROJECT_ROOT / "config.yaml"

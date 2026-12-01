@@ -80,6 +80,8 @@ from backend.memory.summarize import (
     render_history,
     should_summarize,
 )
+from backend.ops.backup import create_backup  # noqa: F401 (ops CLI 复用)
+from backend.platform import is_android
 from backend.quant.audit_store import AuditStore
 from backend.quant.compliance import EQUITY_CAPS, review_advice
 from backend.quant.portfolio import PortfolioOptimizer
@@ -280,6 +282,9 @@ class AppContext:
         self.audit = AuditService(self.db, settings)
         self.reports = ReportService(self.db, settings, self.analysis,
                                      self.query, audit=self.audit)
+        if is_android():
+            # Android 内嵌形态：无独立 CPython，自由代码沙箱强制关闭（诚实降级）
+            settings.sandbox.enabled = False
         self.sandbox = SandboxService(self.db, settings, self.datasets)
         # 设置页密钥加密库（AES-256-GCM，主密钥在数据目录 keys/master.key）
         self.secret_store = SecretStore(
@@ -381,20 +386,23 @@ class AppContext:
         reg.register(ToolSpec(
             "get_correlation", "多股对比：近120日收盘价 Pearson 相关性矩阵。",
             CorrelationParams, research.get_correlation, compressor="raw", parallel_safe=True))
-        reg.register(ToolSpec(
-            "run_backtest", "Backtrader 双均线回测（A股规则完整建模：佣金/印花税/T+1/涨跌停）。",
-            BacktestParams, quant.run_backtest_tool, compressor="backtest",
-            parallel_safe=False))
-        reg.register(ToolSpec(
-            "walk_forward", "Walk-forward 滚动验证（2年训练→6月样本外→4折衰减曲线）。",
-            WalkForwardParams, quant.walk_forward_tool, compressor="backtest",
-            parallel_safe=False))
-        reg.register(ToolSpec(
-            "factor_analysis", "多因子选股 IC 验证（价值/质量/动量/低波动四因子）。",
-            FactorParams, quant.factor_analysis_tool, compressor="raw", parallel_safe=False))
-        reg.register(ToolSpec(
-            "portfolio_optimize", "Markowitz 组合优化（Ledoit-Wolf 收缩协方差 + 合规审查链）。",
-            PortfolioParams, advisor.portfolio_optimize, compressor="raw", parallel_safe=False))
+        if not is_android():
+            # 回测/优化/多因子依赖 native 库（backtrader/优化器），
+            # Android 内嵌形态裁剪注册（模块延迟 import，不注册不触发）
+            reg.register(ToolSpec(
+                "run_backtest", "Backtrader 双均线回测（A股规则完整建模：佣金/印花税/T+1/涨跌停）。",
+                BacktestParams, quant.run_backtest_tool, compressor="backtest",
+                parallel_safe=False))
+            reg.register(ToolSpec(
+                "walk_forward", "Walk-forward 滚动验证（2年训练→6月样本外→4折衰减曲线）。",
+                WalkForwardParams, quant.walk_forward_tool, compressor="backtest",
+                parallel_safe=False))
+            reg.register(ToolSpec(
+                "factor_analysis", "多因子选股 IC 验证（价值/质量/动量/低波动四因子）。",
+                FactorParams, quant.factor_analysis_tool, compressor="raw", parallel_safe=False))
+            reg.register(ToolSpec(
+                "portfolio_optimize", "Markowitz 组合优化（Ledoit-Wolf 收缩协方差 + 合规审查链）。",
+                PortfolioParams, advisor.portfolio_optimize, compressor="raw", parallel_safe=False))
         reg.register(ToolSpec(
             "ask_risk_question", "向用户挂起式提问（投顾测评等需要用户输入的场景）。"
             "调用后暂停等待用户点选。",
@@ -409,11 +417,12 @@ class AppContext:
             "unsupported 为 DataPack 编号，concerns 为具体风险点）。",
             RiskReview, research.submit_risk_review, compressor="raw",
             parallel_safe=False))
-        reg.register(ToolSpec(
-            "get_alpha_signals", "运行内置 Alpha 模型并合成目标权重（只读，不生成委托）。"
-            "弃权模型会显式标注原因；权重已过约束层。",
-            SignalToolParams, trading.get_alpha_signals, compressor="raw",
-            parallel_safe=True))
+        if not is_android():
+            reg.register(ToolSpec(
+                "get_alpha_signals", "运行内置 Alpha 模型并合成目标权重（只读，不生成委托）。"
+                "弃权模型会显式标注原因；权重已过约束层。",
+                SignalToolParams, trading.get_alpha_signals, compressor="raw",
+                parallel_safe=True))
         reg.register(ToolSpec(
             "get_paper_account", "查询仿真账户（现金/权益/持仓/当日盈亏/对账状态），只读。",
             AccountToolParams, trading.get_paper_account, compressor="raw",
@@ -548,7 +557,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settle_task.cancel()
         await ctx.snapshot.stop()
 
-    app = FastAPI(title="Oh EcoFin Agent", version="1.0.0",
+    app = FastAPI(title="Oh EcoFin Agent", version="1.1.0",
                   description="教学演示用 A 股投研智能体；所有输出不构成投资建议。",
                   lifespan=lifespan)
     app.state.ctx = ctx
@@ -609,6 +618,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "status": "ok" if not missing else "degraded",
             "version": app.version,
+            "platform": "android" if is_android() else "desktop",
             "missing_keys": missing,
             "demo_mode": settings.app.demo_mode,
             "lan_mode": settings.app.lan_mode,
@@ -722,10 +732,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/catalog/import")
     async def catalog_import(req: CatalogImportRequest):
-        """导入本地 FinanceDatabase 快照；局域网模式禁用（避免远程读本机路径）。"""
-        if settings.app.lan_mode:
+        """导入本地 FinanceDatabase 快照；局域网/Android 禁用（避免远程读本机路径）。"""
+        if settings.app.lan_mode or is_android():
             raise HTTPException(status_code=403,
-                                detail="局域网模式禁用本地路径导入，请在服务端执行脚本")
+                                detail="局域网/Android 模式禁用本地路径导入，请在服务端执行脚本")
         try:
             result = await asyncio.to_thread(
                 import_financedatabase, req.path, ctx.catalog,

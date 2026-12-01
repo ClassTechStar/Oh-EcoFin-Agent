@@ -15,7 +15,11 @@ import logging
 
 import numpy as np
 import pandas as pd
-from scipy import stats
+
+try:  # Android（Chaquopy）形态无 scipy：factor_analysis 工具不注册
+    from scipy import stats
+except ImportError:  # pragma: no cover - Android
+    stats = None
 
 logger = logging.getLogger(__name__)
 
