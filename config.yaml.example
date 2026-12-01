@@ -2,10 +2,14 @@
 # 全部字段可在 backend/config.py Settings 中查看类型与校验规则。
 
 llm:
-  primary_model: glm-5.3-flash
-  economy_model: deepseek-flash
+  primary_model: glm-5.3-flash          # 智谱 API 模型 id
+  economy_model: deepseek-flash         # DeepSeek API 模型 id（DeepSeek-V4.1-Flash）
   primary_base_url: https://open.bigmodel.cn/api/paas/v4
   economy_base_url: https://api.deepseek.com/v1
+  primary_display_name: GLM-5.3-Flash   # 仅展示用
+  economy_display_name: DeepSeek-V4.1-Flash
+  primary_key_name: glm_key             # 绑定密钥：FINAGENT_GLM_KEY / keyring / 加密库
+  economy_key_name: deepseek_key        # 绑定密钥：FINAGENT_DEEPSEEK_KEY
   timeout_seconds: 60
   max_rounds: 12
   debate_rounds: 2          # 辩论轮数，进度紧张可降为 1（降级预案）

@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from backend.config import LLMConfig
 from backend.engine.gateway import (
     CostFuseOpenError,
     CostLedger,
@@ -76,10 +77,10 @@ def test_cost_ledger_under_cap_passes(tmp_db):
 
 def test_gateway_tier_routing(tmp_db, monkeypatch):
     """脚本验证 tier 路由与降级链（无网络：替换内部 _call）。"""
-    settings = type("S", (), {"llm": type("L", (), {
-        "primary_model": "glm", "economy_model": "ds",
-        "primary_base_url": "u1", "economy_base_url": "u2",
-        "timeout_seconds": 5})()})()
+    settings = type("S", (), {"llm": LLMConfig(
+        primary_model="glm", economy_model="ds",
+        primary_base_url="u1", economy_base_url="u2",
+        timeout_seconds=5)})()
     led = CostLedger(None, 100)
     led.adb = FakeADB(0)
     gw = LLMGateway(settings, led, "k1", "k2")
@@ -100,10 +101,10 @@ def test_gateway_tier_routing(tmp_db, monkeypatch):
 
 
 def test_gateway_economy_no_fallback(tmp_db, monkeypatch):
-    settings = type("S", (), {"llm": type("L", (), {
-        "primary_model": "glm", "economy_model": "ds",
-        "primary_base_url": "u1", "economy_base_url": "u2",
-        "timeout_seconds": 5})()})()
+    settings = type("S", (), {"llm": LLMConfig(
+        primary_model="glm", economy_model="ds",
+        primary_base_url="u1", economy_base_url="u2",
+        timeout_seconds=5)})()
     led = CostLedger(None, 100)
     led.adb = FakeADB(0)
     gw = LLMGateway(settings, led, "k1", "k2")

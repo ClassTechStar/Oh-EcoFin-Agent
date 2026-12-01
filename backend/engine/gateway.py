@@ -59,7 +59,8 @@ class LLMResult:
     usage_in: int = 0
     usage_out: int = 0
     usage_cached: int = 0
-    model: str = ""
+    model: str = ""          # 配置的模型 id（路由用）
+    api_model: str = ""      # 服务端响应的模型标识（校验绑定是否生效）
     tier: str = ""
     cost_cents: int = 0
     latency_ms: int = 0
@@ -128,22 +129,26 @@ class LLMGateway:
     def __init__(self, settings: Settings, cost_ledger: CostLedger,
                  glm_key: str, deepseek_key: str):
         cfg = settings.llm
-        self.models = {
-            "primary": cfg.primary_model,
-            "economy": cfg.economy_model,
-        }
+        # 绑定关系（model id / base_url / key_name）唯一来源：LLMConfig.bindings()
+        self.bindings = cfg.bindings()
+        self.models = {tier: b["model"] for tier, b in self.bindings.items()}
         self.clients = {
             "primary": AsyncOpenAI(
-                base_url=cfg.primary_base_url, api_key=glm_key or "missing",
+                base_url=self.bindings["primary"]["base_url"], api_key=glm_key or "missing",
                 timeout=cfg.timeout_seconds, max_retries=0,
             ),
             "economy": AsyncOpenAI(
-                base_url=cfg.economy_base_url, api_key=deepseek_key or "missing",
+                base_url=self.bindings["economy"]["base_url"], api_key=deepseek_key or "missing",
                 timeout=cfg.timeout_seconds, max_retries=0,
             ),
         }
         self.cost_ledger = cost_ledger
         self.timeout = cfg.timeout_seconds
+
+    def describe(self, tier: str) -> str:
+        """错误提示用：tier=model @ base_url。"""
+        b = self.bindings.get(tier, {})
+        return f"{tier}={b.get('model', '?')} @ {b.get('base_url', '?')}"
 
     async def chat(self, messages: list[dict], tools: list[dict] | None = None,
                    tier: str = "primary", *, session_id: str = "", role: str = "chat",
@@ -167,9 +172,12 @@ class LLMGateway:
                     raise
                 except Exception as e2:
                     raise RecoverableLLMError(
-                        f"双模型均调用失败：primary={type(e).__name__}, economy={type(e2).__name__}"
+                        f"双模型均不可用：{self.describe('primary')}"
+                        f"（{type(e).__name__}: {e}）；{self.describe('economy')}"
+                        f"（{type(e2).__name__}: {e2}）"
                     ) from e2
-            raise RecoverableLLMError(f"模型调用失败：{type(e).__name__}: {e}") from e
+            raise RecoverableLLMError(
+                f"模型不可用：{self.describe(tier)}（{type(e).__name__}: {e}）") from e
 
     async def _call(self, tier: str, messages: list[dict], tools: list[dict] | None,
                     stream_cb: StreamCallback | None, session_id: str, role: str,
@@ -188,10 +196,13 @@ class LLMGateway:
         tool_calls_raw: dict[int, dict] = {}
         finish_reason = ""
         usage: Any = None
+        api_model = ""
 
         try:
             stream = await client.chat.completions.create(**kwargs)
             async for chunk in stream:
+                if getattr(chunk, "model", None):
+                    api_model = chunk.model
                 if chunk.usage:
                     usage = chunk.usage
                 if not chunk.choices:
@@ -247,8 +258,8 @@ class LLMGateway:
             reasoning="".join(reasoning_parts),
             tool_calls=parse_tool_calls([tool_calls_raw[i] for i in sorted(tool_calls_raw)]),
             usage_in=tokens_in, usage_out=tokens_out, usage_cached=cached,
-            model=model, tier=tier, cost_cents=cost_cents, latency_ms=latency_ms,
-            finish_reason=finish_reason,
+            model=model, api_model=api_model, tier=tier, cost_cents=cost_cents,
+            latency_ms=latency_ms, finish_reason=finish_reason,
         )
 
     async def simple(self, messages: list[dict], tier: str = "economy",
@@ -270,7 +281,8 @@ class LLMGateway:
                 return await self.simple(messages, "economy", session_id=session_id,
                                          role=role, temperature=temperature,
                                          max_tokens=max_tokens)
-            raise RecoverableLLMError(f"模型调用失败：{type(e).__name__}") from e
+            raise RecoverableLLMError(
+                f"模型不可用：{self.describe(tier)}（{type(e).__name__}: {e}）") from e
         latency_ms = int((time.perf_counter() - start) * 1000)
         usage = getattr(resp, "usage", None)
         tokens_in = getattr(usage, "prompt_tokens", 0) or 0

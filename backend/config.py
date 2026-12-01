@@ -36,10 +36,37 @@ class LLMConfig(BaseSettings):
     economy_model: str = "deepseek-flash"
     primary_base_url: str = "https://open.bigmodel.cn/api/paas/v4"
     economy_base_url: str = "https://api.deepseek.com/v1"
+    #: 模型展示名（仅用于说明与前端展示；API 请求使用上面的 model id）
+    primary_display_name: str = "GLM-5.3-Flash"
+    economy_display_name: str = "DeepSeek-V4.1-Flash"
+    #: 密钥绑定：tier → 密钥名（对应 FINAGENT_* 环境变量 / keyring 字段 / 加密库字段）
+    primary_key_name: str = "glm_key"
+    economy_key_name: str = "deepseek_key"
     timeout_seconds: int = 60
     max_rounds: int = 12
     debate_rounds: int = 2
     daily_cost_cap_cny: float = 20.0
+
+    def bindings(self) -> dict[str, dict[str, str]]:
+        """tier → 模型绑定（model id / 展示名 / base_url / 密钥名）。
+
+        新增或调整模型关联只改这里（或在 config.yaml 覆盖对应字段），
+        网关、密钥加载与 /api/llm/bindings 均从此派生。
+        """
+        return {
+            "primary": {
+                "model": self.primary_model,
+                "display_name": self.primary_display_name,
+                "base_url": self.primary_base_url,
+                "key_name": self.primary_key_name,
+            },
+            "economy": {
+                "model": self.economy_model,
+                "display_name": self.economy_display_name,
+                "base_url": self.economy_base_url,
+                "key_name": self.economy_key_name,
+            },
+        }
 
 
 class DataConfig(BaseSettings):

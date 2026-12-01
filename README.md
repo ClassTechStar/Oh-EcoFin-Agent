@@ -143,6 +143,26 @@ Agent 工具面同步新增：`catalog_search` / `dataset_list` / `dataset_profi
 3. **重大决策需辩论**——分析师 → 多/空研究员 → 风控经理 → 综合（TradingAgents 课程级复现）；
 4. **决策有记忆有反思**——研判落库，T+N 自动结算生成 ≤80 字教训，注入后续分析。
 
+## 模型与密钥绑定
+
+两个 tier 各自绑定「模型 id + base_url + 密钥名」，唯一来源是 `LLMConfig.bindings()`
+（`backend/config.py`，可被 `config.yaml` / 环境变量覆盖）：
+
+| tier | 展示名 | API 模型 id | base_url | 密钥名 |
+|---|---|---|---|---|
+| `primary` | GLM-5.3-Flash | `glm-5.3-flash` | `https://open.bigmodel.cn/api/paas/v4` | `glm_key` |
+| `economy` | DeepSeek-V4.1-Flash | `deepseek-flash` | `https://api.deepseek.com/v1` | `deepseek_key` |
+
+- 密钥按优先级读取：`FINAGENT_GLM_KEY`/`FINAGENT_DEEPSEEK_KEY` 环境变量 → keyring
+  （服务名 `oh-ecofin-agent`）→ `.env` → 设置页 AES-256-GCM 加密库；
+- 新增/调整模型只需改配置（`llm.*` 字段），网关、密钥加载与只读接口
+  `GET /api/llm/bindings` 自动派生；
+- 绑定与连通性自检（真实调用，校验路由 / 服务端 model 标识 / 模型不可用时的错误提示）：
+
+```bash
+.\.venv\Scripts\python.exe scripts\verify_model_bindings.py
+```
+
 ## 开发者工作流：从源码到发布
 
 ### 1) 源码运行（五分钟复现）

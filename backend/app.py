@@ -319,8 +319,10 @@ class AppContext:
     def wire(self) -> None:
         """装配工具注册表 + 引擎（启动时调用）。"""
         s = self.settings
-        glm_key = load_key("glm_key", self.secret_store)
-        deepseek_key = load_key("deepseek_key", self.secret_store)
+        # 密钥→模型绑定统一从 llm.bindings() 派生（新增模型只改配置）
+        bindings = s.llm.bindings()
+        primary_key = load_key(bindings["primary"]["key_name"], self.secret_store)
+        economy_key = load_key(bindings["economy"]["key_name"], self.secret_store)
         self.search = SearchService(s, {
             "bocha_key": load_key("bocha_key", self.secret_store),
             "zhipu_search_key": load_key("zhipu_search_key", self.secret_store),
@@ -487,7 +489,7 @@ class AppContext:
                 timeout_seconds=int(s.sandbox.timeout_seconds) + 15))
 
         ledger = CostLedger(self.adb, s.llm.daily_cost_cap_cny)
-        self.gateway = LLMGateway(s, ledger, glm_key, deepseek_key)
+        self.gateway = LLMGateway(s, ledger, primary_key, economy_key)
         self.ask_manager = AskUserManager(self.db, s.server.ask_user_timeout_seconds)
         self.react = ReActEngine(
             self.gateway, reg, self.ask_manager,
@@ -973,6 +975,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if row is None:
             raise HTTPException(status_code=404, detail=f"运行记录不存在: {run_id}")
         return {"run": row, "disclaimer": DISCLAIMER}
+
+    # ---------- LLM 模型↔密钥绑定（只读，绝不回传密钥明文） ----------
+
+    @app.get("/api/llm/bindings")
+    async def llm_bindings():
+        """tier → 模型 id / 展示名 / base_url / 密钥名与配置状态。
+
+        新增或调整模型关联只改 LLMConfig（或 config.yaml llm.*），本接口自动反映。
+        """
+        items = []
+        for tier, binding in settings.llm.bindings().items():
+            key = load_key(binding["key_name"], ctx.secret_store)
+            items.append({"tier": tier, **binding, "key_configured": bool(key)})
+        return {"bindings": items, "disclaimer": DISCLAIMER}
 
     # ---------- 设置页：API 密钥（AES-256 加密存储） ----------
 
