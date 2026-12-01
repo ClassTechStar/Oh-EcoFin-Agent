@@ -4,7 +4,7 @@
 > **实盘能力默认关闭**：实盘券商通道（QMT / HTTP 网关）出厂即 `LIVE_ENABLED=0`，本仓库定位为课程教学演示，请勿用于真实资金交易。
 > 全栈国产化 A 股投研智能体：国产模型（GLM-5.3-Flash / DeepSeek）+ 国产数据源（AKShare/东财）+ A 股 + 国产新闻源。
 > 平台：Windows 桌面端（pywebview）+ Android（Capacitor + Chaquopy 内嵌 Python 后端，**APK 独立运行无需电脑**）+ 浏览器，**一套前端三端可达**。
-> 当前版本：**v1.1.0**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.0)）。
+> 当前版本：**v1.1.1**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.1)）。
 
 ## 快速开始：双端安装包（推荐）
 
@@ -12,10 +12,11 @@
 
 | 文件 | 平台 | 获取方式 |
 |---|---|---|
-| `OhEcoFinAgent-Setup-1.1.0.exe` | Windows 10/11 (x64) | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.0/OhEcoFinAgent-Setup-1.1.0.exe) |
-| `OhEcoFin-Agent-1.1.0.apk` | Android 8.0+ | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.0/OhEcoFin-Agent-1.1.0.apk) |
+| `OhEcoFinAgent-Setup-1.1.1.exe` | Windows 10/11 (x64) | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.1/OhEcoFinAgent-Setup-1.1.1.exe) |
+| `OhEcoFin-Agent-1.1.1.apk` | Android 8.0+ | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.1/OhEcoFin-Agent-1.1.1.apk) |
 
 **Windows 端**：双击安装器（自动装 WebView2 运行时）→ 启动「哦经金智能体」→ 首次进入「设置」页填 API 密钥 → 开始使用。
+若启动时后端尚未就绪（如端口被上一个实例占用），窗口先显示「正在启动本地服务…」引导页，就绪后自动进入；后端中途恢复也会自动刷新页面——无需手动重启。
 
 **Android 端**：安装 APK（允许安装未知来源）→ 打开即自动启动内嵌 Python 后端（首次冷启动约 10~40 秒，前端会自动等待）→ 「设置」页填 API 密钥 → 开始使用。**全程无需电脑**；
 未填密钥时以 DEMO_MODE（冻结卡带）运行，核心功能（数据分析/图表/演示对话）开箱即用。
@@ -45,7 +46,7 @@
 
 | 环节 | 操作 | 页面/入口 |
 |---|---|---|
-| ① 配置密钥 | 「设置」页填 GLM/DeepSeek Key（自动 AES-256-GCM 加密存本地数据库，界面不回显明文）；也可用环境变量 / Windows 凭据管理器（优先级更高） | 设置 |
+| ① 配置密钥 | 「设置」页填 GLM/DeepSeek Key（自动 AES-256-GCM 加密存本地数据库，界面不回显明文）；也可用环境变量 / Windows 凭据管理器（优先级更高）。保存请求失败自动重试 2 次且保留已填草稿；后端断开时顶栏徽章立即转「未连接」，恢复后自动还原 | 设置 |
 | ② 数据准备 | 免密钥演示直接用内置冻结卡带；真实数据上传 CSV/XLSX（生成不可变快照 + manifest）；全市场标的目录用 `scripts/import_catalog.py` 导入 | 数据 |
 | ③ 投研对话 | 输入如「600519 值得买吗」；系统自动路由到单股分析/对比/辩论； ask_user 风险测评会挂起等待作答；研判结果自动落决策记忆 | 投研对话 |
 | ④ 数据分析 | 选数据集 → 选模块 → 填参数（表单自动生成）→ 出图；同一数据集与参数重跑 `result_hash` 一致 | 数据分析 |
@@ -202,9 +203,12 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
 
 1. 统一版本号三处：`backend/app.py` FastAPI version、`installer/windows/oh-ecofin-agent.iss`
    `MyAppVersion`、`mobile/android/app/build.gradle` `versionCode/versionName`；
-2. 全量回归：`ruff check backend tests` + `pytest -q` + 前端 `npm run build`；
-3. 双端构建（上节）→ 模拟器/真机冒烟：`adb forward tcp:18765 tcp:8765` →
-   `curl http://127.0.0.1:18765/api/health` 断言 `platform=android`；
+2. 全量回归：`ruff check backend tests desktop` + `pytest -q` + 前端 `npm run build`；
+3. 双端构建（上节）→ 冒烟：
+   - Android：`adb forward tcp:18765 tcp:8765` → `curl http://127.0.0.1:18765/api/health` 断言 `platform=android`；
+   - Windows：启动 exe 后在设置页真实保存一次密钥（断言 toast 成功）；可选故障注入——
+     占用 8765 启动应显示引导页，释放端口后 3 秒内重新绑定并自动刷新（查
+     `%LOCALAPPDATA%\OhEcoFinAgent\logs\desktop.log`）；
 4. 产物复制到 `release/`（gitignore，不入库）+ 更新 `release/RELEASE_NOTES.md`；
 5. `git tag <版本>` 推送 → `gh release create <版本> --notes-file release/RELEASE_NOTES.md <exe> <apk>`。
 
@@ -225,6 +229,15 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
 1. 桌面启动时 `FINAGENT_APP__LAN_MODE=true`（或 config.yaml `app.lan_mode: true`）；
 2. 启动日志打印随机访问令牌，APK 弹出的「连接后端」对话框填 `http://<LAN-IP>:8765`；
 3. 顶栏「未连接」徽章可随时重新配对；清除应用数据恢复内嵌后端。
+
+## 故障排查与诊断日志
+
+| 现象 | 说明与处理 |
+|---|---|
+| 保存 API Key 提示「无法连接后端」 | 后端不可达（未启动/瞬时断连）。前端已自动重试并保留草稿；持续失败请重启应用。顶栏徽章实时反映后端状态 |
+| 启动只看到「正在启动本地服务…」 | 后端尚未就绪（首次启动 10~40 秒属正常；或端口被占用，壳每 3 秒自动重试绑定）。就绪后自动进入应用 |
+| 端口 8765 被其他程序占用 | 桌面壳会持续重试接管；确认无残留实例后也可重启应用释放 |
+| 需要排查 | 桌面壳日志：`%LOCALAPPDATA%\OhEcoFinAgent\logs\desktop.log`（启动/重试/自愈）；后端日志：同目录 `backend.log`（uvicorn 错误） |
 
 ## 成本看板与熔断
 
