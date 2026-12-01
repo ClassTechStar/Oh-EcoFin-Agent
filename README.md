@@ -3,7 +3,55 @@
 > **教学演示用途：所有输出不构成任何投资建议，不提供任何形式的投资建议服务。**
 > **实盘能力默认关闭**：实盘券商通道（QMT / HTTP 网关）出厂即 `LIVE_ENABLED=0`，本仓库定位为课程教学演示，请勿用于真实资金交易。
 > 全栈国产化 A 股投研智能体：国产模型（GLM-5.3-Flash / DeepSeek）+ 国产数据源（AKShare/东财）+ A 股 + 国产新闻源。
-> 平台：Windows 桌面端（pywebview）+ Android（Capacitor）+ 浏览器，**一套前端三端可达**。
+> 平台：Windows 桌面端（pywebview）+ Android（Capacitor + Chaquopy 内嵌 Python 后端，**APK 独立运行无需电脑**）+ 浏览器，**一套前端三端可达**。
+> 当前版本：**v1.1.0**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.0)）。
+
+## 快速开始：双端安装包（推荐）
+
+无需配置 Python/Node 环境，下载即用：
+
+| 文件 | 平台 | 获取方式 |
+|---|---|---|
+| `OhEcoFinAgent-Setup-1.1.0.exe` | Windows 10/11 (x64) | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.0/OhEcoFinAgent-Setup-1.1.0.exe) |
+| `OhEcoFin-Agent-1.1.0.apk` | Android 8.0+ | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.0/OhEcoFin-Agent-1.1.0.apk) |
+
+**Windows 端**：双击安装器（自动装 WebView2 运行时）→ 启动「哦经金智能体」→ 首次进入「设置」页填 API 密钥 → 开始使用。
+
+**Android 端**：安装 APK（允许安装未知来源）→ 打开即自动启动内嵌 Python 后端（首次冷启动约 10~40 秒，前端会自动等待）→ 「设置」页填 API 密钥 → 开始使用。**全程无需电脑**；
+未填密钥时以 DEMO_MODE（冻结卡带）运行，核心功能（数据分析/图表/演示对话）开箱即用。
+
+## 完整使用工作流
+
+从零到产出可审计报告的端到端旅程（三端一致，入口为各页面底部导航）：
+
+```text
+① 首次配置          ② 数据准备            ③ 投研对话              ④ 数据分析
+设置页填 API Key  →  三选一：           →  自然语言提问         →  选数据集 + 分析模块
+(AES-256 加密落库)   · DEMO 卡带(免密钥)    (自动路由/问答/         (描述/缺失/相关/趋势/
+  ↓                  · 上传 CSV/Excel       多空辩论/智能投顾)       分组/漏斗/A-B 共 7 模块)
+  密钥校验通过        · 导入标的目录          ↓ ReAct 状态机执行      ↓
+  退出 DEMO_MODE       (FinanceDatabase)     工具取数→辩论→研判      可复现 ECharts 图表
+                                              ↓                        ↓
+                                              ⑤ 报告导出 ←──────── 加入报告草稿
+                                              HTML / Word / Excel
+                                              (每块带数据集 sha + 结果哈希)
+                                                        ↓
+                                              ⑥ 可信审计
+                                              证据账本 → G1-G5 闸门 → 缺证据数字阻断
+                                              → 一键重跑比对
+```
+
+各环节要点：
+
+| 环节 | 操作 | 页面/入口 |
+|---|---|---|
+| ① 配置密钥 | 「设置」页填 GLM/DeepSeek Key（自动 AES-256-GCM 加密存本地数据库，界面不回显明文）；也可用环境变量 / Windows 凭据管理器（优先级更高） | 设置 |
+| ② 数据准备 | 免密钥演示直接用内置冻结卡带；真实数据上传 CSV/XLSX（生成不可变快照 + manifest）；全市场标的目录用 `scripts/import_catalog.py` 导入 | 数据 |
+| ③ 投研对话 | 输入如「600519 值得买吗」；系统自动路由到单股分析/对比/辩论； ask_user 风险测评会挂起等待作答；研判结果自动落决策记忆 | 投研对话 |
+| ④ 数据分析 | 选数据集 → 选模块 → 填参数（表单自动生成）→ 出图；同一数据集与参数重跑 `result_hash` 一致 | 数据分析 |
+| ⑤ 报告导出 | 多次分析加入报告草稿 → 一次生成 HTML/Word/Excel（自包含、可离线打开）；Agent 场景说「帮我生成报告」触发 `report_compose` | 报告 |
+| ⑥ 可信审计 | 每个数字强制 `[n]` 编号引用可点验；G1–G5 闸门任一失败报告 `blocked`；「重跑」比对哈希验证可复现性 | 审计 |
+| ⑦ 成本守护 | LLM 调用全部落库，日成本超 ¥20（可配）自动熔断；看板实时展示 token/费用 | 成本 |
 
 ## 核心功能
 
@@ -94,7 +142,9 @@ Agent 工具面同步新增：`catalog_search` / `dataset_list` / `dataset_profi
 3. **重大决策需辩论**——分析师 → 多/空研究员 → 风控经理 → 综合（TradingAgents 课程级复现）；
 4. **决策有记忆有反思**——研判落库，T+N 自动结算生成 ≤80 字教训，注入后续分析。
 
-## 五分钟复现
+## 开发者工作流：从源码到发布
+
+### 1) 源码运行（五分钟复现）
 
 ```bash
 # 0) 前置：Python 3.12（>=3.12,<3.13）+ Node 20+
@@ -123,19 +173,58 @@ copy .env.example .env
 
 # 5) 测试（CI 同款：零密钥零成本卡带回放）
 .\.venv\Scripts\python.exe -m pytest tests/ -q
+.\.venv\Scripts\python.exe -m ruff check backend tests
 
 # 6) 端到端联调验证（真实启动服务：静态托管/会话/SSE 协议/成本看板）
 .\.venv\Scripts\python.exe scripts\smoke_e2e.py
 ```
 
+### 2) 打双端安装包
+
+```bash
+# Windows：PyInstaller onedir + Inno Setup（产物 installer/windows/out/*.exe）
+powershell -File desktop\build.ps1
+& "C:\Program Files\Inno Setup 7\ISCC.exe" installer\windows\oh-ecofin-agent.iss
+
+# Android：前端构建 → dist 同步 www → stage 后端进 Chaquopy → cap sync → Gradle
+#   debug 包：mobile\android\app\build\outputs\apk\debug\app-debug.apk
+#   release 包（需 mobile/signing/signing.properties）：...\release\app-release.apk
+powershell -File mobile\build_android.ps1 -Debug     # debug
+powershell -File mobile\build_android.ps1            # release
+```
+
+Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 Python 3.12
+（Chaquopy `buildPython`，可用 `FINAGENT_BUILD_PYTHON` 覆盖）；依赖以 Chaquopy prebuilt
+仓库为准（pydantic 1.10.19 / openai 1.35.10 / httpx 0.27.2 / pandas 2.1.3 / pyyaml 6.0.3），
+详见 `mobile/android/app/build.gradle` 的 pip 清单注释。
+
+### 3) 发布清单（tag + GitHub Release）
+
+1. 统一版本号三处：`backend/app.py` FastAPI version、`installer/windows/oh-ecofin-agent.iss`
+   `MyAppVersion`、`mobile/android/app/build.gradle` `versionCode/versionName`；
+2. 全量回归：`ruff check backend tests` + `pytest -q` + 前端 `npm run build`；
+3. 双端构建（上节）→ 模拟器/真机冒烟：`adb forward tcp:18765 tcp:8765` →
+   `curl http://127.0.0.1:18765/api/health` 断言 `platform=android`；
+4. 产物复制到 `release/`（gitignore，不入库）+ 更新 `release/RELEASE_NOTES.md`；
+5. `git tag <版本>` 推送 → `gh release create <版本> --notes-file release/RELEASE_NOTES.md <exe> <apk>`。
+
 **答辩离线兜底（DEMO_MODE）**：仓库已内置 `tests/cassettes_frozen/` 冻结卡带（10 只演示标的的快照/K线/财务），
 `DEMO_MODE=1` 启动即断网可跑；如需全市场快照演示，提前一天 `python scripts/freeze_demo.py --full-snapshot` 重新冻结。
 
-## 局域网联动（手机演示）
+## Android 端：独立运行与可选配对
+
+**默认形态（v1.1.0 起）：APK 完全独立运行。**
+
+- APK 内嵌 CPython 3.12（Chaquopy）+ FastAPI 后端，启动即在本机 `127.0.0.1:8765` 提供服务；
+- Android 形态数据层走 SQLite 语义桥（DuckDB 功能子集），数据集/目录/报告全部落在应用私有目录；
+- 平台裁剪：强制 DEMO 卡带、沙箱关闭、`backtest`/`walk_forward`/`factor_analysis`/`portfolio_optimize`/`get_alpha_signals` 五个重型量化工具下架、scipy 缺失时 A-B 测试自动降级（其余功能与桌面一致）；
+- 冷启动等待由前端完成（health 轮询约 55 秒），后端启动失败不崩 App，自动退回配对模式。
+
+**可选：配对桌面端（降级/演示备选）。**
 
 1. 桌面启动时 `FINAGENT_APP__LAN_MODE=true`（或 config.yaml `app.lan_mode: true`）；
-2. 启动日志打印随机访问令牌，手机浏览器访问 `http://<LAN-IP>:8765/?t=<token>`；
-3. 移动 APK 构建见 `mobile/README.md`（受阻即走扫码降级预案，口径已对齐）。
+2. 启动日志打印随机访问令牌，APK 弹出的「连接后端」对话框填 `http://<LAN-IP>:8765`；
+3. 顶栏「未连接」徽章可随时重新配对；清除应用数据恢复内嵌后端。
 
 ## 成本看板与熔断
 
@@ -153,13 +242,19 @@ backend/    FastAPI + 引擎(gateway/react/debate/askuser/compactor) + 工具 + 
             engine/(ReAct + run_state 状态机 + context 预算 + runs/tool_calls 记录)
             audit/(证据账本 + 数字比对 + G1-G5 质量闸门 + 重跑对比)
             sandbox/(P3 独立 worker + AST 校验 + Job Object/rlimit 限额)
+            platform.py + backend_duck.py + android_compat.py + android_duck.py
+            + android_backend_entry.py（Android 平台判定 / DuckDB-SQLite 桥 / pydantic v2→v1 兼容层 / Chaquopy 入口）
             ops/(备份/恢复) + mcp/(只读 MCP 适配)
 frontend/   Vite + Vue3 + lightweight-charts + ECharts（按需注册，首屏 <300KB gzip）
-desktop/    pywebview 壳 + PyInstaller onedir spec
-mobile/     Capacitor 工程 + 明文 HTTP 白名单模板
+desktop/    pywebview 壳 + PyInstaller onedir spec + build.ps1
+mobile/     Capacitor 8.6 + Chaquopy 内嵌后端工程
+            stage_android.py（stage 后端/卡带进 APK）+ build_android.ps1（一键双形态打包）
 eval/       tasks.json(20 标准任务) + run_ablation.py(A–E 消融) + metrics.py + results/(消融执行产物)
-tests/      单测 + 卡带回放集成（CI 零密钥）+ cassettes_frozen/（冻结卡带，随仓库分发）
+tests/      单测 + 卡带回放集成（CI 零密钥）+ test_android_platform.py（APK 依赖面子进程全栈）
+            + cassettes_frozen/（冻结卡带，随仓库分发）
 scripts/    freeze_demo / bench_cold / bench_e2e / export_cost / 未来函数扫描
+installer/  windows/(Inno Setup iss + WebView2 离线补装)
+release/    双端安装包分发目录（gitignore，不入库）
 docs/       bench/(性能基准留档) + cost_report/（成本清单导出，export_cost.py 生成）
 ```
 
