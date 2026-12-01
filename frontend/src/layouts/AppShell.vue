@@ -263,7 +263,7 @@ onMounted(async () => {
   transition: background-color var(--motion-fade-in), color var(--motion-fade-in);
 }
 .rail__expand:hover { background: var(--bg-hover); color: var(--text-primary); }
-.rail--expanded .rail__expand { width: 100%; justify-content: flex-end; display: flex; }
+.rail--expanded .rail__expand { width: 100%; justify-content: flex-start; display: flex; padding-left: 12px; }
 
 /* 内容区 */
 .content { flex: 1; min-width: 0; display: flex; flex-direction: column; }

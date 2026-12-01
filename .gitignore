@@ -50,3 +50,7 @@ Thumbs.db
 # IDE
 .idea/
 .vscode/
+
+# 打包产物（对外分发，不入库）
+release/
+installer/windows/out/

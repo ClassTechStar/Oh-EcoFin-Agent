@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /** 设置视图（CyreneCompass settings-layout 模式：setting-card 分组 + segmented 控件 + field 行）：
+ *  - API 密钥：对话框填入 → AES-256-GCM 加密落库（明文不回显，只显示配置状态）
  *  - 外观：主题模式（浅色/深色/跟随系统 segmented）+ 蓝色系 accent 预设（三档全为蓝）
  *  - 服务健康：快照源/截至时间/缺密钥诚实降级提示
  *  - 合规：三层免责声明
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../sse'
 import { ACCENT_PRESETS, theme, useTheme, type AccentPreset, type ThemeMode } from '../theme/theme'
 import MdCard from '../components/MdCard.vue'
@@ -20,6 +21,62 @@ const { show } = useToast()
 const autoRefresh = ref(true)
 // 长辈模式：字号 ×1.4（AppShell 兜底恢复同一 localStorage 键，三端同源）
 const elderMode = ref(localStorage.getItem('elder_mode') === '1')
+
+// ---- API 密钥（AES-256 加密存储） ----
+interface SecretStatus {
+  name: string
+  env_var: string
+  required: boolean
+  encrypted_stored: boolean
+  env_overridden: boolean
+  source: string
+}
+const KEY_LABELS: Record<string, string> = {
+  glm_key: 'GLM（智谱）主模型',
+  deepseek_key: 'DeepSeek 经济模型',
+  bocha_key: '博查搜索',
+  zhipu_search_key: '智谱 Web Search',
+}
+const keyStatuses = ref<SecretStatus[]>([])
+const keyDraft = reactive<Record<string, string>>({
+  glm_key: '', deepseek_key: '', bocha_key: '', zhipu_search_key: '',
+})
+const keySaving = ref(false)
+
+async function loadKeyStatuses() {
+  try { keyStatuses.value = (await api.secretKeysStatus()).keys } catch { /* 后端未启动 */ }
+}
+
+async function saveKeys() {
+  const filled = Object.entries(keyDraft).filter(([, v]) => v.trim())
+  if (!filled.length) { show('请先填写至少一个密钥', 'info'); return }
+  keySaving.value = true
+  try {
+    const body: Record<string, string> = {}
+    for (const [k, v] of filled) body[k] = v.trim()
+    const resp = await api.secretKeysSave(body)
+    for (const k of Object.keys(keyDraft)) keyDraft[k] = ''
+    await loadKeyStatuses()
+    const names = (resp.saved || []).map((n: string) => KEY_LABELS[n] || n).join('、')
+    show(`${names} 已 AES-256 加密保存，重启应用后生效`, 'success')
+  } catch (e: any) {
+    show(`保存失败: ${e?.message || e}`, 'error')
+  } finally {
+    keySaving.value = false
+  }
+}
+
+function clearKey(name: string) {
+  api.secretKeysSave({ remove: [name] }).then(() => loadKeyStatuses())
+    .then(() => show(`${KEY_LABELS[name] || name} 已清除`, 'info'))
+    .catch((e: any) => show(`清除失败: ${e?.message || e}`, 'error'))
+}
+
+function sourceText(k: SecretStatus) {
+  if (k.source === 'environment') return '环境变量'
+  if (k.source === 'encrypted_store') return '已加密保存'
+  return '未配置'
+}
 
 function setElder(v: boolean) {
   elderMode.value = v
@@ -41,6 +98,7 @@ const MODE_OPTIONS: { value: ThemeMode; label: string; icon: string }[] = [
 
 onMounted(async () => {
   try { health.value = await api.health() } catch { /* ignore */ }
+  await loadKeyStatuses()
 })
 
 watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开关）', 'info') })
@@ -49,6 +107,38 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
 <template>
   <div class="settings">
     <div class="settings__col">
+      <!-- API 密钥（AES-256 加密存储） -->
+      <MdCard variant="filled" class="setting-card">
+        <h2>API 密钥</h2>
+        <div v-for="k in keyStatuses" :key="k.name" class="key-row">
+          <div class="key-row__meta">
+            <span class="key-row__label">{{ KEY_LABELS[k.name] || k.name }}
+              <em v-if="k.required" class="key-required">必填</em>
+            </span>
+            <MdChip :icon="k.source === 'missing' ? 'warning' : 'check'"
+                    :title="k.source === 'environment' ? `已被 ${k.env_var} 环境变量覆盖` : ''">
+              {{ sourceText(k) }}
+            </MdChip>
+          </div>
+          <div class="key-row__input">
+            <input v-model="keyDraft[k.name]" class="key-input" type="password"
+                   autocomplete="off" placeholder="填入后自动 AES-256 加密保存"
+                   :aria-label="`输入 ${KEY_LABELS[k.name] || k.name} 的 API Key`" />
+            <MdButton v-if="k.encrypted_stored" variant="text" icon="delete" small
+                      @click="clearKey(k.name)">清除</MdButton>
+          </div>
+        </div>
+        <div class="chips-row">
+          <MdButton variant="filled" icon="lock" :disabled="keySaving" @click="saveKeys">
+            {{ keySaving ? '加密保存中…' : '加密保存' }}
+          </MdButton>
+        </div>
+        <p class="hint-line">
+          密钥用 AES-256-GCM 加密后写入本地数据库（主密钥独立存放于数据目录），界面与接口均不回显明文。
+          保存后重启应用生效；环境变量 / Windows 凭据管理器中的同名密钥优先级更高。
+        </p>
+      </MdCard>
+
       <!-- 外观 -->
       <MdCard variant="filled" class="setting-card">
         <h2>外观</h2>
@@ -198,6 +288,24 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
 
 .compliance-text { margin: 0 0 var(--space-3); font-size: 13px; line-height: 1.7; color: var(--text-secondary); }
 .chips-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+
+/* API 密钥卡片 */
+.key-row { padding: var(--space-2) 0; display: flex; flex-direction: column; gap: 6px; }
+.key-row + .key-row { border-top: 1px solid var(--border-subtle); }
+.key-row__meta { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.key-row__label { color: var(--text-secondary); font-size: 13px; font-weight: 500; }
+.key-required { margin-left: 6px; font-style: normal; font-size: 10px; color: var(--md-error);
+  border: 1px solid var(--md-error); border-radius: var(--md-radius-full); padding: 0 6px; }
+.key-row__input { display: flex; align-items: center; gap: var(--space-2); }
+.key-input {
+  flex: 1; min-width: 0; height: 38px; padding: 0 12px;
+  border-radius: var(--md-radius-m); border: 1px solid var(--md-outline);
+  background: var(--md-surface-container-lowest); color: var(--text-primary);
+  font-size: 13px; font-family: monospace;
+  transition: border-color var(--motion-fade-in);
+}
+.key-input:focus { outline: none; border-color: var(--md-primary); }
+.key-input::placeholder { color: var(--text-muted); font-family: inherit; }
 
 @media (max-width: 768px) {
   .settings__col { padding: var(--space-3) var(--space-3) var(--space-6); }

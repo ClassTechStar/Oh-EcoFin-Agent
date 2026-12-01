@@ -61,8 +61,43 @@ class SandboxService:
         self.datasets = datasets
         self.root = Path(settings.sandbox.dir)
         self.run_root = self.root / "runs"
-        self.worker = Path(__file__).with_name("worker.py")
+        self.worker = self._worker_path()
         self._lock = threading.Lock()
+
+    @staticmethod
+    def _worker_path() -> Path:
+        """worker.py 物理路径：开发态取源码目录；打包态取 PyInstaller 数据目录。"""
+        if getattr(sys, "frozen", False):
+            base = Path(getattr(sys, "_MEIPASS", "")) if getattr(sys, "_MEIPASS", "") \
+                else Path(sys.executable).parent / "_internal"
+            return base / "backend" / "sandbox" / "worker.py"
+        return Path(__file__).with_name("worker.py")
+
+    def _worker_python(self) -> str:
+        """沙箱子进程解释器：开发态用当前解释器；打包态必须另配真实 Python。
+
+        PyInstaller 冻结态的 sys.executable 是 finagent.exe，不能执行 worker；
+        沙箱默认关闭，只有配置了运行时时才可用（诚实降级，不伪装成功）。
+        """
+        if not getattr(sys, "frozen", False):
+            return sys.executable
+        candidates: list[Path] = []
+        env_py = os.environ.get("FINAGENT_SANDBOX_PYTHON")
+        if env_py:
+            candidates.append(Path(env_py))
+        exe_dir = Path(sys.executable).parent
+        candidates += [
+            exe_dir / "runtime" / "python" / "python.exe",
+            exe_dir / "_internal" / "runtime" / "python" / "python.exe",
+        ]
+        for cand in candidates:
+            if cand.is_file():
+                return str(cand)
+        raise SandboxError(
+            "自由代码沙箱需要独立 Python 运行时（当前安装形态未包含）",
+            code="sandbox_unavailable",
+            hint="设置 FINAGENT_SANDBOX_PYTHON 指向 python.exe，"
+                 "或在开发模式（源码运行）下使用沙箱")
 
     # ---------- 状态 ----------
 
@@ -187,7 +222,7 @@ class SandboxService:
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
         proc = subprocess.Popen(
-            [sys.executable, "-I", str(self.worker), str(request_path)],
+            [self._worker_python(), "-I", str(self.worker), str(request_path)],
             cwd=str(run_dir), env=self._clean_env(),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, creationflags=creationflags,

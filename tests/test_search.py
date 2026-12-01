@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 from backend.config import Settings
 from backend.tools.search import CircuitBreaker, SearchItem, SearchService
+
+
+def _iso(hours_ago: float) -> str:
+    """动态时间戳：发布时间以"距现在"表达，避免硬编码日期随日历腐烂。"""
+    return (datetime.now() - timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def test_circuit_breaker_state_machine():
     cb = CircuitBreaker("bocha", threshold=3, cooldown=1)
     assert cb.state == "closed" and cb.allow()
-    cb.on_failure(); cb.on_failure()
+    cb.on_failure()
+    cb.on_failure()
     assert cb.state == "closed" and cb.allow()  # 未达阈值
     cb.on_failure()
     assert cb.state == "open" and not cb.allow()  # 连续 3 败 → 熔断
@@ -42,7 +50,7 @@ async def test_three_source_fallback_and_dedup():
     svc = make_svc()
 
     async def fake_bocha(query, count):
-        return [SearchItem(title=f"利好新闻{i}", published_at="2026-11-27T09:00:00",
+        return [SearchItem(title=f"利好新闻{i}", published_at=_iso(1),
                            source="bocha") for i in range(5)]
 
     async def fail_zhipu(query, count):
@@ -78,7 +86,7 @@ async def test_all_sources_down_returns_stale_or_empty():
     async def fail(query, count):
         raise RuntimeError("down")
 
-    for name in ("bocha", "zhipu", "deepseek"):
+    for _name in ("bocha", "zhipu", "deepseek"):
         svc._search_deepseek = fail
         svc._search_zhipu = fail
         svc._search_bocha = fail
@@ -90,7 +98,7 @@ async def test_all_sources_down_returns_stale_or_empty():
 async def test_dedup_10_to_at_most_8():
     """去重排序：重复标题被合并。"""
     svc = make_svc()
-    items = [SearchItem(title=f"标题{i}", published_at=f"2026-11-27T0{i}:00:00")
+    items = [SearchItem(title=f"标题{i}", published_at=_iso(1))
              for i in range(1, 9)]
     items += items[:3]  # 3 条重复
     out = svc._format(items, cached=False, query="q")
@@ -102,12 +110,12 @@ async def test_dedup_10_to_at_most_8():
 
 async def test_widen_to_72h_when_under_3():
     svc = make_svc()
-    old_items = [SearchItem(title=f"旧闻{i}", published_at="2026-11-20T00:00:00")
+    old_items = [SearchItem(title=f"旧闻{i}", published_at=_iso(7 * 24))
                  for i in range(5)]  # 7 天前
     out = svc._format(old_items, cached=False, query="q", hours=24)
     assert out["widened_to_72h"] is False  # 72h 也没有 → 空结果
     # 40 小时前 → 24h 内不足 3 条 → 放宽到 72h
-    mid_items = [SearchItem(title=f"昨夜{i}", published_at="2026-11-25T18:00:00")
+    mid_items = [SearchItem(title=f"昨夜{i}", published_at=_iso(40))
                  for i in range(4)]
     out2 = svc._format(mid_items, cached=False, query="q", hours=24)
     assert out2["widened_to_72h"] is True and out2["ok"] is True

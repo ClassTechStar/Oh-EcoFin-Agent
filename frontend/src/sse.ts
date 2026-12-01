@@ -135,6 +135,13 @@ export async function uploadDataset(file: File): Promise<any> {
 
 export const api = {
   health: () => rest<any>('/health'),
+  secretKeysStatus: () => rest<any>('/settings/keys'),
+  secretKeysSave: (body: Record<string, string | string[]>) =>
+    rest<any>('/settings/keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
   createSession: () => rest<any>('/sessions', { method: 'POST' }),
   listSessions: () => rest<any>('/sessions'),
   messages: (sid: string) => rest<any>(`/sessions/${sid}/messages`),

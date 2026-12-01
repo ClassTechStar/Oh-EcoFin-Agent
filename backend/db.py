@@ -348,6 +348,11 @@ CREATE TABLE IF NOT EXISTS sandbox_runs(
   limits_json TEXT,
   created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS app_secrets(
+  name TEXT PRIMARY KEY,
+  value_enc TEXT,
+  updated_at TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_toolcalls_session ON tool_calls(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_llmcalls_created ON llm_calls(created_at);

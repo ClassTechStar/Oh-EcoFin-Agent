@@ -7,6 +7,8 @@
 
 import os
 
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 
 a = Analysis(
@@ -17,7 +19,17 @@ a = Analysis(
         # 前端构建产物（先在 frontend/ 执行 npm run build）
         (os.path.join(ROOT, "frontend", "dist"), "frontend/dist"),
         (os.path.join(ROOT, "config.yaml.example"), "."),
-    ],
+        # 冻结卡带随包分发（安装后的 DEMO_MODE=1 断网演示开箱可用）
+        (os.path.join(ROOT, "tests", "cassettes_frozen"), "tests/cassettes_frozen"),
+        # 开箱迷你目录 seed（包内数据文件不被自动收集，显式带上）
+        (os.path.join(ROOT, "backend", "seed", "mini_catalog.json"), "backend/seed"),
+        # 沙箱 worker 必须以真实文件落盘（PYZ 归档里的 module 无法被子进程执行）
+        (os.path.join(ROOT, "backend", "sandbox", "worker.py"), "backend/sandbox"),
+    ]
+    + collect_data_files("akshare")          # akshare 内置数据（file_fold/calendar.json 等）
+    + collect_data_files("py_mini_racer")     # icudtl.dat 等包内数据
+    + collect_dynamic_libs("py_mini_racer"), # mini_racer.dll（交易日历解析依赖）
+
     hiddenimports=[
         "uvicorn.logging", "uvicorn.loops", "uvicorn.loops.auto",
         "uvicorn.protocols", "uvicorn.protocols.http", "uvicorn.protocols.http.auto",

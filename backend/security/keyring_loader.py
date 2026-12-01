@@ -1,7 +1,9 @@
-"""密钥三级读取：环境变量 → Windows 凭据管理器(keyring) → 本地 .env。
+"""密钥四级读取：环境变量 → Windows 凭据管理器(keyring) → 本地 .env → AES-256 加密库。
 
-任一级命中即用；三级皆空 → 启动时明确报错指引，
+任一级命中即用；四级皆空 → 启动时明确报错指引，
 绝不把"无密钥"伪装成"模型故障"。
+加密库（设置页填入，AES-256-GCM 落库）优先级最低：
+环境变量/keyring 属显式机器配置，仍然覆盖 UI 保存值。
 """
 
 from __future__ import annotations
@@ -9,6 +11,10 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from backend.security.secret_store import SecretStore
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +43,8 @@ def _read_dotenv(key: str) -> str:
     return ""
 
 
-def load_key(name: str) -> str:
-    """三级读取（按优先级）：env → keyring → .env。命中即返回。"""
+def load_key(name: str, store: SecretStore | None = None) -> str:
+    """四级读取（按优先级）：env → keyring → .env → AES-256 加密库。命中即返回。"""
     env_name = KEY_ENV_MAP.get(name, f"FINAGENT_{name.upper()}")
     val = os.environ.get(env_name, "").strip()
     if val:
@@ -51,10 +57,18 @@ def load_key(name: str) -> str:
             return val
     except Exception:  # keyring 后端不可用（Linux 无 dbus 等）→ 静默降级
         logger.debug("keyring 不可用，跳过 %s", name)
-    return _read_dotenv(env_name)
+    val = _read_dotenv(env_name)
+    if val:
+        return val
+    if store is not None:
+        try:
+            return store.get_secret(name)
+        except Exception:  # 加密库异常不应拖垮读取链
+            logger.exception("AES 密钥库读取失败: %s", name)
+    return ""
 
 
-def missing_required_keys() -> list[str]:
+def missing_required_keys(store: SecretStore | None = None) -> list[str]:
     """返回缺失的关键密钥名（启动健康检查用）。"""
     required = ["glm_key", "deepseek_key"]
-    return [k for k in required if not load_key(k)]
+    return [k for k in required if not load_key(k, store)]

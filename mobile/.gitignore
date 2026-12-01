@@ -1,0 +1,10 @@
+# 移动端构建产物与本地机密（Capacitor 8 实体工程）
+node_modules/
+www/
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/local.properties
+signing/
+*.keystore

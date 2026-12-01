@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">哦经金智能体</string>
+    <string name="title_activity_main">Oh EcoFin Agent</string>
+    <string name="package_name">club.oh.ecofin.agent</string>
+    <string name="custom_url_scheme">club.oh.ecofin.agent</string>
+</resources>

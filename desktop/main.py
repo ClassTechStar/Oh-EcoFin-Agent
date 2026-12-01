@@ -10,9 +10,34 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
+
+
+def _setup_frozen_data_dirs() -> None:
+    """打包态（PyInstaller onedir）把可变数据指到 %LOCALAPPDATA%。
+
+    安装目录可能是 Program Files（不可写），且卸载不应带走用户数据：
+    db/目录快照/数据集/报告/卡带目录全部改写到 %LOCALAPPDATA%\\OhEcoFinAgent\\data。
+    必须在 import backend.config 之前设置（Settings 读环境变量）。
+    """
+    if not getattr(sys, "frozen", False):
+        return
+    data_root = os.path.join(
+        os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "OhEcoFinAgent", "data")
+    os.makedirs(data_root, exist_ok=True)
+    os.environ.setdefault("FINAGENT_DB_PATH", os.path.join(data_root, "finagent.db"))
+    os.environ.setdefault("FINAGENT_CATALOG__DIR", os.path.join(data_root, "catalog"))
+    os.environ.setdefault("FINAGENT_DATASETS__DIR", os.path.join(data_root, "datasets"))
+    os.environ.setdefault("FINAGENT_DATASETS__WORKSPACE_DIR", os.path.join(data_root, "workspaces"))
+    os.environ.setdefault("FINAGENT_REPORTS__DIR", os.path.join(data_root, "reports"))
+    os.environ.setdefault("FINAGENT_SANDBOX__DIR", os.path.join(data_root, "sandbox"))
+    os.environ.setdefault("FINAGENT_CASSETTE_DIR", os.path.join(data_root, "cassettes_frozen"))
+
+
+_setup_frozen_data_dirs()
 
 
 def _detect_webview2() -> bool:

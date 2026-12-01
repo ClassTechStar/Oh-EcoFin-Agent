@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import uuid
 from contextlib import asynccontextmanager
@@ -101,8 +102,9 @@ from backend.sandbox.models import (
     SandboxValidationError,
 )
 from backend.sandbox.service import SandboxService
-from backend.security.keyring_loader import load_key, missing_required_keys
+from backend.security.keyring_loader import KEY_ENV_MAP, load_key, missing_required_keys
 from backend.security.logmask import SensitiveFilter, mask_result_for_storage
+from backend.security.secret_store import SecretStore
 from backend.security.tokens import generate_token, verify_token
 from backend.seed import load_mini_catalog
 from backend.signals import SignalStore
@@ -208,6 +210,16 @@ class SandboxRunRequest(BaseModel):
     dataset_ids: list[str] = Field(default_factory=list, max_length=5)
 
 
+class SecretKeysRequest(BaseModel):
+    """设置页 API 密钥保存请求：非空字段加密入库；remove 中的名称会被清除。"""
+
+    glm_key: str = Field("", max_length=300)
+    deepseek_key: str = Field("", max_length=300)
+    bocha_key: str = Field("", max_length=300)
+    zhipu_search_key: str = Field("", max_length=300)
+    remove: list[str] = Field(default_factory=list, max_length=4)
+
+
 class AdvisorAssessRequest(BaseModel):
     answers: list[dict] = Field(..., min_length=5, max_length=5)
 
@@ -268,6 +280,9 @@ class AppContext:
         self.reports = ReportService(self.db, settings, self.analysis,
                                      self.query, audit=self.audit)
         self.sandbox = SandboxService(self.db, settings, self.datasets)
+        # 设置页密钥加密库（AES-256-GCM，主密钥在数据目录 keys/master.key）
+        self.secret_store = SecretStore(
+            self.db, Path(settings.db_path).parent / "keys" / "master.key")
         self.data_tools = DataTools(self.catalog, self.datasets, self.query,
                                     self.analysis, self.reports)
         # M7 信号 / M10 仿真执行（进程内单账户，重启即重置——教学演示语义）
@@ -298,11 +313,11 @@ class AppContext:
     def wire(self) -> None:
         """装配工具注册表 + 引擎（启动时调用）。"""
         s = self.settings
-        glm_key = load_key("glm_key")
-        deepseek_key = load_key("deepseek_key")
+        glm_key = load_key("glm_key", self.secret_store)
+        deepseek_key = load_key("deepseek_key", self.secret_store)
         self.search = SearchService(s, {
-            "bocha_key": load_key("bocha_key"),
-            "zhipu_search_key": load_key("zhipu_search_key"),
+            "bocha_key": load_key("bocha_key", self.secret_store),
+            "zhipu_search_key": load_key("zhipu_search_key", self.secret_store),
         }, self.snapshot)
 
         research = ResearchTools(self.market, self.search, self.precompute)
@@ -496,7 +511,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "或配置 Windows 凭据管理器（keyring 服务名 oh-ecofin-agent），"
                 "或填写 .env（复制 .env.example）。绝不把无密钥伪装成模型故障。", missing)
         if settings.app.lan_mode:
-            ctx.lan_token = load_key("lan_token") or generate_token()
+            ctx.lan_token = load_key("lan_token", ctx.secret_store) or generate_token()
             logger.warning("局域网模式已开启，访问令牌: %s（URL ?t= 校验）", ctx.lan_token)
         if not settings.app.demo_mode:
             # 交易日历补抓（跨年自动补抓）；DEMO_MODE 跳过联网
@@ -532,7 +547,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settle_task.cancel()
         await ctx.snapshot.stop()
 
-    app = FastAPI(title="Oh EcoFin Agent", version="4.0.0",
+    app = FastAPI(title="Oh EcoFin Agent", version="4.1.1",
                   description="教学演示用 A 股投研智能体；所有输出不构成投资建议。",
                   lifespan=lifespan)
     app.state.ctx = ctx
@@ -578,7 +593,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health")
     async def health():
-        missing = missing_required_keys()
+        missing = missing_required_keys(ctx.secret_store)
         return {
             "status": "ok" if not missing else "degraded",
             "version": app.version,
@@ -936,6 +951,52 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if row is None:
             raise HTTPException(status_code=404, detail=f"运行记录不存在: {run_id}")
         return {"run": row, "disclaimer": DISCLAIMER}
+
+    # ---------- 设置页：API 密钥（AES-256 加密存储） ----------
+
+    UI_SECRET_KEYS = ("glm_key", "deepseek_key", "bocha_key", "zhipu_search_key")
+
+    def _secret_statuses() -> list[dict]:
+        stored = ctx.secret_store.configured(list(UI_SECRET_KEYS))
+        statuses = []
+        for name in UI_SECRET_KEYS:
+            # 读取优先级提示：env/keyring/.env 优先于 UI 保存值
+            env_name = KEY_ENV_MAP.get(name, f"FINAGENT_{name.upper()}")
+            overridden = bool(os.environ.get(env_name, "").strip())
+            statuses.append({
+                "name": name,
+                "env_var": env_name,
+                "required": name in ("glm_key", "deepseek_key"),
+                "encrypted_stored": stored[name],
+                "env_overridden": overridden,
+                "source": ("environment" if overridden
+                           else ("encrypted_store" if stored[name] else "missing")),
+            })
+        return statuses
+
+    @app.get("/api/settings/keys")
+    async def secret_keys_status():
+        """只返回配置状态，绝不回传明文。"""
+        return {"keys": _secret_statuses(), "disclaimer": DISCLAIMER}
+
+    @app.post("/api/settings/keys")
+    async def secret_keys_save(req: SecretKeysRequest):
+        saved, removed = [], []
+        for name in UI_SECRET_KEYS:
+            value = getattr(req, name, "").strip()
+            if value:
+                try:
+                    ctx.secret_store.set_secret(name, value)
+                except ValueError as e:
+                    raise HTTPException(status_code=400, detail=str(e)) from e
+                saved.append(name)
+        for name in req.remove:
+            if name in UI_SECRET_KEYS and ctx.secret_store.delete_secret(name):
+                removed.append(name)
+        return {"saved": saved, "removed": removed,
+                "keys": _secret_statuses(),
+                "hint": "密钥已 AES-256-GCM 加密落库；重启应用后对 LLM/搜索链路生效。",
+                "disclaimer": DISCLAIMER}
 
     # ---------- M7 信号与组合看板 ----------
 
