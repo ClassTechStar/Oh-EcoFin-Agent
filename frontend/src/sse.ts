@@ -3,7 +3,22 @@
 
 export type SSEHandler = (event: string, payload: any) => void
 
-const BASE = ''  // 同源（dev 走 vite proxy，生产同源 /static 托管）
+/** 后端地址：桌面/浏览器同源（空串）；安卓壳通过配对写入 localStorage 指向局域网后端。 */
+const BACKEND_URL_KEY = 'backend_url'
+
+export function getBackendUrl(): string {
+  return (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '')
+}
+
+export function setBackendUrl(url: string): void {
+  const clean = String(url || '').trim().replace(/\/+$/, '')
+  if (clean && !/^https?:\/\//i.test(clean)) {
+    throw new Error('地址需以 http:// 或 https:// 开头，如 http://192.168.1.5:8765')
+  }
+  localStorage.setItem(BACKEND_URL_KEY, clean)
+}
+
+const BASE = getBackendUrl()  // '' = 同源（dev 走 vite proxy，生产同源 /static 托管）
 
 /** 给任意路径追加局域网令牌（已有 query 时用 &）。 */
 function withToken(path: string): string {

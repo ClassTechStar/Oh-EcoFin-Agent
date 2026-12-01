@@ -6,10 +6,11 @@
  *  - 无路由依赖：mode 切换 + Page 档位过渡（CyreneCompass mode-surface 模式）
  */
 import { computed, onMounted, ref, watchEffect } from 'vue'
-import { api } from '../sse'
+import { api, getBackendUrl, setBackendUrl } from '../sse'
 import { useTheme } from '../theme/theme'
 import MdIcon from '../components/MdIcon.vue'
 import MdIconButton from '../components/MdIconButton.vue'
+import MdButton from '../components/MdButton.vue'
 import MdProgress from '../components/MdProgress.vue'
 
 const props = defineProps<{ active: string }>()
@@ -18,6 +19,31 @@ const emit = defineEmits<{ (e: 'navigate', id: string): void }>()
 const { mode, isDark, theme } = useTheme()
 const health = ref<any>(null)
 const railOpen = ref(false)
+// 移动壳配对：启动连不上后端时自动弹出，让用户填局域网地址（桌面同源无需配置）
+const pairOpen = ref(false)
+const pairUrl = ref(getBackendUrl())
+const pairError = ref('')
+
+function openPair() {
+  pairUrl.value = getBackendUrl()
+  pairError.value = ''
+  pairOpen.value = true
+}
+
+function savePair() {
+  try {
+    setBackendUrl(pairUrl.value)
+  } catch (e: any) {
+    pairError.value = e?.message || String(e)
+    return
+  }
+  location.reload()
+}
+
+function clearPair() {
+  setBackendUrl('')
+  location.reload()
+}
 
 const NAV = [
   { id: 'chat', label: '投研对话', icon: 'chat' },
@@ -63,7 +89,12 @@ function cycleTheme() {
 }
 
 onMounted(async () => {
-  try { health.value = await api.health() } catch { /* 后端未启动 */ }
+  try {
+    health.value = await api.health()
+  } catch {
+    /* 后端未启动/未配对：移动壳弹出连接对话框 */
+    pairOpen.value = true
+  }
 })
 </script>
 
@@ -83,7 +114,10 @@ onMounted(async () => {
           <MdIcon :name="freshnessMeta.icon" :size="13" />
           {{ freshnessMeta.text }}<span class="desktop-only num"> · {{ (health.snapshot?.as_of || '').slice(11, 16) }}</span>
         </span>
-        <span v-else class="badge-fresh fresh-red"><MdIcon name="warning" :size="13" /> 未连接</span>
+        <span v-else class="badge-fresh fresh-red badge-click" role="button" tabindex="0"
+              aria-label="连接后端" @click="openPair" @keydown.enter="openPair">
+          <MdIcon name="warning" :size="13" /> 未连接
+        </span>
         <MdIconButton class="desktop-only" :icon="isDark ? 'sun' : 'moon'" label="切换主题" variant="standard"
                       :size="20" @click="cycleTheme" />
       </div>
@@ -171,6 +205,26 @@ onMounted(async () => {
       <MdProgress type="ring" :size="14" />
       <span>快照为历史缓存（诚实降级）</span>
     </div>
+
+    <!-- 移动壳配对对话框：填局域网后端地址（桌面同源留空即可） -->
+    <div v-if="pairOpen" class="pair-mask" role="dialog" aria-modal="true" aria-label="连接后端">
+      <div class="pair-card">
+        <h2>连接后端</h2>
+        <p class="pair-hint">
+          安卓端填写电脑的局域网地址（电脑端需以局域网模式启动：
+          FINAGENT_APP__LAN_MODE=true 且监听 0.0.0.0），桌面端/浏览器留空同源即可。
+        </p>
+        <input v-model="pairUrl" class="pair-input" type="url" inputmode="url"
+               autocomplete="off" spellcheck="false"
+               placeholder="http://192.168.1.5:8765" aria-label="后端地址" />
+        <p v-if="pairError" class="pair-error">{{ pairError }}</p>
+        <div class="pair-actions">
+          <MdButton variant="text" @click="pairOpen = false">取消</MdButton>
+          <MdButton v-if="getBackendUrl()" variant="outlined" @click="clearPair">恢复同源</MdButton>
+          <MdButton variant="filled" icon="link" @click="savePair">连接</MdButton>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -208,6 +262,33 @@ onMounted(async () => {
 .fresh-green { color: var(--down); }
 .fresh-yellow { color: var(--warn); }
 .fresh-red { color: var(--md-error); }
+.badge-click { cursor: pointer; }
+
+/* 配对对话框 */
+.pair-mask {
+  position: fixed; inset: 0; z-index: 60;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, #000 45%, transparent);
+  padding: var(--space-4);
+}
+.pair-card {
+  width: min(440px, 100%);
+  background: var(--md-surface-container-lowest);
+  border-radius: var(--md-radius-l);
+  padding: var(--space-5);
+  box-shadow: var(--md-elev-3, 0 8px 28px rgba(0,0,0,.28));
+}
+.pair-card h2 { margin: 0 0 var(--space-2); font-size: 18px; }
+.pair-hint { margin: 0 0 var(--space-3); font-size: 12px; line-height: 1.7; color: var(--text-muted); }
+.pair-input {
+  width: 100%; height: 40px; padding: 0 12px; margin-bottom: var(--space-2);
+  border-radius: var(--md-radius-m); border: 1px solid var(--md-outline);
+  background: var(--md-surface-container); color: var(--text-primary);
+  font-size: 13px; font-family: monospace;
+}
+.pair-input:focus { outline: none; border-color: var(--md-primary); }
+.pair-error { margin: 0 0 var(--space-2); font-size: 12px; color: var(--md-error); }
+.pair-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 
 /* 主体 */
 .shell__body { flex: 1; display: flex; min-height: 0; }

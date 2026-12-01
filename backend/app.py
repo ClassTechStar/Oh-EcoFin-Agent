@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
@@ -547,10 +548,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settle_task.cancel()
         await ctx.snapshot.stop()
 
-    app = FastAPI(title="Oh EcoFin Agent", version="4.1.1",
+    app = FastAPI(title="Oh EcoFin Agent", version="1.0.0",
                   description="教学演示用 A 股投研智能体；所有输出不构成投资建议。",
                   lifespan=lifespan)
     app.state.ctx = ctx
+
+    # 移动壳（Capacitor WebView 源 http://localhost）跨域访问局域网后端；
+    # 放在 access_control 之后添加 → 位于中间件栈最外层，OPTIONS 预检不要求令牌
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[
+            "http://localhost", "https://localhost",
+            "capacitor://localhost", "ionic://localhost",
+        ],
+        allow_methods=["*"], allow_headers=["*"], allow_credentials=False,
+    )
 
     @app.middleware("http")
     async def access_control(request: Request, call_next):

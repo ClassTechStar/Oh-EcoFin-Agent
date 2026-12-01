@@ -71,6 +71,32 @@ def test_load_key_four_level_chain(store, monkeypatch):
     assert missing_required_keys(store) == ["deepseek_key"]
 
 
+def test_cors_preflight_for_mobile_shell(tmp_path):
+    """移动壳（Capacitor http://localhost 源）跨域预检不要求令牌。"""
+    settings = Settings(db_path=str(tmp_path / "cors.db"))
+    settings.app.demo_mode = True
+    settings.catalog.dir = str(tmp_path / "catalog")
+    settings.datasets.dir = str(tmp_path / "datasets")
+    settings.datasets.workspace_dir = str(tmp_path / "workspaces")
+    settings.reports.dir = str(tmp_path / "reports")
+    settings.sandbox.dir = str(tmp_path / "sandbox")
+    app = create_app(settings)
+    with TestClient(app) as client:
+        pre = client.options("/api/health", headers={
+            "Origin": "http://localhost",
+            "Access-Control-Request-Method": "GET",
+        })
+        assert pre.status_code == 200
+        assert pre.headers.get("access-control-allow-origin") == "http://localhost"
+
+        got = client.get("/api/health", headers={"Origin": "http://localhost"})
+        assert got.status_code == 200
+        assert got.headers.get("access-control-allow-origin") == "http://localhost"
+        # 非 WebView 来源不注入 CORS 头
+        plain = client.get("/api/health", headers={"Origin": "http://evil.example"})
+        assert plain.headers.get("access-control-allow-origin") is None
+
+
 def test_settings_keys_api(tmp_path):
     settings = Settings(db_path=str(tmp_path / "api.db"))
     settings.app.demo_mode = True
