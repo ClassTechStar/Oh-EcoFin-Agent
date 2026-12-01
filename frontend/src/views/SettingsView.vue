@@ -6,7 +6,7 @@
  *  - 合规：三层免责声明
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { api } from '../sse'
+import { api, BackendUnreachableError } from '../sse'
 import { ACCENT_PRESETS, theme, useTheme, type AccentPreset, type ThemeMode } from '../theme/theme'
 import MdCard from '../components/MdCard.vue'
 import MdSwitch from '../components/MdSwitch.vue'
@@ -54,7 +54,21 @@ async function saveKeys() {
   try {
     const body: Record<string, string> = {}
     for (const [k, v] of filled) body[k] = v.trim()
-    const resp = await api.secretKeysSave(body)
+    // 后端短暂不可达（启动中/瞬时断连）自动重试 2 次；失败保留草稿，无需重输
+    let resp: any
+    for (let attempt = 0; ; attempt++) {
+      try {
+        resp = await api.secretKeysSave(body)
+        break
+      } catch (e) {
+        if (e instanceof BackendUnreachableError && attempt < 2) {
+          show('后端连接中断，正在重试…', 'info')
+          await new Promise(r => setTimeout(r, 800 * (attempt + 1)))
+          continue
+        }
+        throw e
+      }
+    }
     for (const k of Object.keys(keyDraft)) keyDraft[k] = ''
     await loadKeyStatuses()
     const names = (resp.saved || []).map((n: string) => KEY_LABELS[n] || n).join('、')

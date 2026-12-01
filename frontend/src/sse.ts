@@ -121,6 +121,23 @@ export function autoReconnect(
 
 // ---------- REST ----------
 
+/** 后端不可达（未启动/进程退出/端口被占后释放）——与 HTTP 业务错误区分，供上层重试。 */
+export class BackendUnreachableError extends Error {
+  constructor(path: string) {
+    super(`${path}: 无法连接后端（服务可能未启动或已退出），请稍后重试`)
+    this.name = 'BackendUnreachableError'
+  }
+}
+
+/** fetch 网络层失败统一包装：浏览器原文 "Failed to fetch" 对用户无意义。 */
+function guardNetwork<T>(path: string, run: () => Promise<T>): Promise<T> {
+  return run().catch((e: unknown) => {
+    if (e instanceof BackendUnreachableError) throw e
+    if (e instanceof TypeError) throw new BackendUnreachableError(path)
+    throw e
+  })
+}
+
 async function errorMessage(resp: Response, path: string): Promise<string> {
   let detail: any = `${resp.status}`
   try { detail = (await resp.json()).detail ?? detail } catch { /* ignore */ }
@@ -132,7 +149,7 @@ async function errorMessage(resp: Response, path: string): Promise<string> {
 }
 
 async function rest<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(withToken(`${BASE}/api${path}`), init)
+  const resp = await guardNetwork(path, () => fetch(withToken(`${BASE}/api${path}`), init))
   if (!resp.ok) throw new Error(await errorMessage(resp, path))
   return resp.json()
 }
@@ -140,10 +157,8 @@ async function rest<T>(path: string, init?: RequestInit): Promise<T> {
 export async function uploadDataset(file: File): Promise<any> {
   const form = new FormData()
   form.append('file', file)
-  const resp = await fetch(withToken(`${BASE}/api/datasets`), {
-    method: 'POST',
-    body: form
-  })
+  const resp = await guardNetwork('/datasets',
+    () => fetch(withToken(`${BASE}/api/datasets`), { method: 'POST', body: form }))
   if (!resp.ok) throw new Error(await errorMessage(resp, '/datasets'))
   return resp.json()
 }

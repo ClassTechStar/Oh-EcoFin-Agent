@@ -5,7 +5,7 @@
  *  - 顶栏 56px：品牌 + 快照新鲜度徽章 + 主题切换（MD3 top app bar 交互）
  *  - 无路由依赖：mode 切换 + Page 档位过渡（CyreneCompass mode-surface 模式）
  */
-import { computed, onMounted, ref, watchEffect } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
 import { api, getBackendUrl, setBackendUrl } from '../sse'
 import { useTheme } from '../theme/theme'
 import MdIcon from '../components/MdIcon.vue'
@@ -23,6 +23,7 @@ const railOpen = ref(false)
 const pairOpen = ref(false)
 const pairUrl = ref(getBackendUrl())
 const pairError = ref('')
+let timer: number | undefined
 
 function openPair() {
   pairUrl.value = getBackendUrl()
@@ -92,15 +93,26 @@ onMounted(async () => {
   // 启动探测：Android 内嵌后端冷启动需 10~40s（Chaquopy 解压 + pandas 导入），
   // 轮询约 55s 全部失败才弹配对对话框（优雅降级：仍可连桌面端）
   for (let attempt = 0; attempt < 10; attempt++) {
-    try {
-      health.value = await api.health()
-      return
-    } catch {
-      if (attempt < 9) await new Promise(r => setTimeout(r, 5500))
-    }
+    if (await probeHealth()) break
+    if (attempt < 9) await new Promise(r => setTimeout(r, 5500))
   }
-  pairOpen.value = true
+  if (!health.value) pairOpen.value = true
+  // 持续巡检：后端中途退出/换实例时徽章立即转「未连接」，恢复后自动还原
+  timer = window.setInterval(() => { void probeHealth() }, 20000)
 })
+
+/** 探测一次 health：失败即清空（徽章转「未连接」），避免展示陈旧「盘中」状态。 */
+async function probeHealth(): Promise<boolean> {
+  try {
+    health.value = await api.health()
+    return true
+  } catch {
+    health.value = null
+    return false
+  }
+}
+
+onUnmounted(() => { if (timer) window.clearInterval(timer) })
 </script>
 
 <template>

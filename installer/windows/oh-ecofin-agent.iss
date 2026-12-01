@@ -9,7 +9,7 @@
 
 #define MyAppName "Oh EcoFin Agent"
 #define MyAppNameCN "哦经金智能体"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #define MyAppExeName "finagent.exe"
 #define MyAppId "{8E4F2A90-3D6C-4B7A-9E1F-2C5A7D8B9C01}"
 
