@@ -46,7 +46,7 @@
 
 | 环节 | 操作 | 页面/入口 |
 |---|---|---|
-| ① 配置密钥 | 「设置」页填 GLM/DeepSeek Key（自动 AES-256-GCM 加密存本地数据库，界面不回显明文）；也可用环境变量 / Windows 凭据管理器（优先级更高）。保存请求失败自动重试 2 次且保留已填草稿；后端断开时顶栏徽章立即转「未连接」，恢复后自动还原 | 设置 |
+| ① 配置密钥 | 「设置」页填 GLM/DeepSeek Key（自动 AES-256-GCM 加密存本地数据库，界面不回显明文）；也可用环境变量 / Windows 凭据管理器（优先级更高）。保存请求失败自动重试 2 次且保留已填草稿；后端断开时顶栏徽章立即转「未连接」，恢复后自动还原。配置后可跑 `scripts/verify_model_bindings.py` 校验路由与模型标识（映射见「模型与密钥绑定」） | 设置 |
 | ② 数据准备 | 免密钥演示直接用内置冻结卡带；真实数据上传 CSV/XLSX（生成不可变快照 + manifest）；全市场标的目录用 `scripts/import_catalog.py` 导入 | 数据 |
 | ③ 投研对话 | 输入如「600519 值得买吗」；系统自动路由到单股分析/对比/辩论； ask_user 风险测评会挂起等待作答；研判结果自动落决策记忆 | 投研对话 |
 | ④ 数据分析 | 选数据集 → 选模块 → 填参数（表单自动生成）→ 出图；同一数据集与参数重跑 `result_hash` 一致 | 数据分析 |
@@ -146,22 +146,42 @@ Agent 工具面同步新增：`catalog_search` / `dataset_list` / `dataset_profi
 ## 模型与密钥绑定
 
 两个 tier 各自绑定「模型 id + base_url + 密钥名」，唯一来源是 `LLMConfig.bindings()`
-（`backend/config.py`，可被 `config.yaml` / 环境变量覆盖）：
+（`backend/config.py`，可被 `config.yaml` 的 `llm.*` 或环境变量覆盖）：
 
-| tier | 展示名 | API 模型 id | base_url | 密钥名 |
+| tier | 展示名 | API 模型 id | base_url | 绑定密钥名 |
 |---|---|---|---|---|
 | `primary` | GLM-5.3-Flash | `glm-5.3-flash` | `https://open.bigmodel.cn/api/paas/v4` | `glm_key` |
 | `economy` | DeepSeek-V4.1-Flash | `deepseek-flash` | `https://api.deepseek.com/v1` | `deepseek_key` |
 
-- 密钥按优先级读取：`FINAGENT_GLM_KEY`/`FINAGENT_DEEPSEEK_KEY` 环境变量 → keyring
-  （服务名 `oh-ecofin-agent`）→ `.env` → 设置页 AES-256-GCM 加密库；
-- 新增/调整模型只需改配置（`llm.*` 字段），网关、密钥加载与只读接口
-  `GET /api/llm/bindings` 自动派生；
-- 绑定与连通性自检（真实调用，校验路由 / 服务端 model 标识 / 模型不可用时的错误提示）：
+> DeepSeek 侧 `DeepSeek-V4.1-Flash` 的 API 模型 id 是 `deepseek-flash`
+> （`GET https://api.deepseek.com/models` 可查）；请求必须用 id，展示名仅用于界面与说明。
+
+**密钥读取优先级**：`FINAGENT_GLM_KEY` / `FINAGENT_DEEPSEEK_KEY` 环境变量 → keyring
+（服务名 `oh-ecofin-agent`）→ 项目根 `.env` → 设置页 AES-256-GCM 加密库。
+
+**三种运行形态各有独立加密库（互不自动同步）**：
+
+| 形态 | 数据目录 | 配置方式 |
+|---|---|---|
+| 源码运行 / 浏览器 | `<仓库>/data/`（gitignore） | 设置页填写，或环境变量 / `.env` |
+| Windows 安装版 | `%LOCALAPPDATA%\OhEcoFinAgent\data\` | 设置页填写；或从仓库加密库同步（各自 `keys/master.key` 独立，需解密后重新加密写入） |
+| Android APK（内嵌后端） | 应用私有目录 | 设置页填写 |
+
+**调整或新增模型关联**（只改配置，网关/密钥加载/接口自动派生）：
+
+1. 修改 `backend/config.py` 的 `LLMConfig`（或在 `config.yaml` 覆盖 `llm.primary_*` /
+   `llm.economy_*`）：`model`、`base_url`、`key_name`；
+2. 按 `key_name` 配置密钥：环境变量 `FINAGENT_<KEY_NAME 大写>`、keyring、`.env` 或设置页；
+3. 自检 + 查看生效映射：
 
 ```bash
-.\.venv\Scripts\python.exe scripts\verify_model_bindings.py
+.\.venv\Scripts\python.exe scripts\verify_model_bindings.py   # 真实调用校验（需密钥）
+curl http://127.0.0.1:8765/api/llm/bindings                    # 只读映射（不含明文）
 ```
+
+`verify` 分别校验：① 两个 tier 的请求路由到对应模型实例；② 服务端回显 `model`
+与配置 id 一致；③ 模型不可用时抛 `RecoverableLLMError`，提示含 `tier=model @ base_url`
+与提供商原始错误（把 `llm.economy_model` 改成不存在的 id 即可复现）。
 
 ## 开发者工作流：从源码到发布
 
@@ -191,6 +211,7 @@ copy .env.example .env
 .\.venv\Scripts\python.exe -m backend.app
 # → 浏览器打开 http://127.0.0.1:8765
 #   桌面壳：.\.venv\Scripts\python.exe desktop\main.py
+#   模型绑定自检（可选，需已配密钥）：python scripts\verify_model_bindings.py
 
 # 5) 测试（CI 同款：零密钥零成本卡带回放）
 .\.venv\Scripts\python.exe -m pytest tests/ -q
