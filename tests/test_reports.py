@@ -74,7 +74,8 @@ def test_parallel_render_matches_serial(report_env, tmp_path):
     """三格式并行渲染与串行渲染产出一致。
 
     html 逐字节比较；docx/xlsx 是 zip 容器，条目 mtime 属容器元数据，
-    比较解包后的成员名与成员内容哈希（语义逐字节一致）。
+    比较解包后的成员名与成员内容哈希（语义逐字节一致）；
+    docProps/core.xml 保存时的时间戳不参与比较（见下）。
     """
     import hashlib
     import zipfile
@@ -102,9 +103,11 @@ def test_parallel_render_matches_serial(report_env, tmp_path):
     assert sha(serial[0]) == sha(parallel[0])  # html 纯文本，逐字节一致
 
     def zip_digest(path):
+        # openpyxl 保存时把 dcterms:created/modified 写成秒级时间戳；这属容器元数据，
+        # 串行与并行两次保存若跨秒即不同，与渲染内容无关，故排除 core.xml。
         with zipfile.ZipFile(path) as archive:
             return [(name, hashlib.sha256(archive.read(name)).hexdigest())
-                    for name in archive.namelist()]
+                    for name in archive.namelist() if name != "docProps/core.xml"]
 
     assert zip_digest(serial[1]) == zip_digest(parallel[1])  # docx
     assert zip_digest(serial[2]) == zip_digest(parallel[2])  # xlsx
