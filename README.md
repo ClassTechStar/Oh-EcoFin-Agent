@@ -303,13 +303,14 @@ frontend/   Vite + Vue3 + lightweight-charts + ECharts（按需注册，首屏 <
 desktop/    pywebview 壳 + PyInstaller onedir spec + build.ps1
 mobile/     Capacitor 8.6 + Chaquopy 内嵌后端工程
             stage_android.py（stage 后端/卡带进 APK）+ build_android.ps1（一键双形态打包）
-eval/       tasks.json(20 标准任务) + run_ablation.py(A–E 消融) + metrics.py + results/(消融执行产物)
+eval/       tasks.json(20 标准任务) + run_ablation.py(A–E 消融, --mock 无密钥管线验证)
+            + metrics.py + results/(--mock 验证表随仓库；真实结果须真实密钥运行后生成)
 tests/      单测 + 卡带回放集成（CI 零密钥）+ test_android_platform.py（APK 依赖面子进程全栈）
             + cassettes_frozen/（冻结卡带，随仓库分发）
 scripts/    freeze_demo / bench_cold / bench_e2e / export_cost / 未来函数扫描
 installer/  windows/(Inno Setup iss + WebView2 离线补装)
 release/    双端安装包分发目录（gitignore，不入库）
-docs/       bench/(性能基准留档) + cost_report/（成本清单导出，export_cost.py 生成）
+docs/       bench/(性能基准留档)；cost_report/ 由 export_cost.py 运行后生成（当前未入库）
 ```
 
 ## 关键红线（验收口径）
