@@ -117,6 +117,35 @@ def test_cors_preflight_with_lan_mode_needs_no_token(tmp_path):
         assert pre.headers.get("access-control-allow-origin") == "http://localhost"
         got = client.get("/api/health", headers={"Origin": "http://localhost"})
         assert got.status_code == 200
+        # 本机可见 LAN 令牌（供设置页展示连接 URL），且不重复出现在日志
+        token = app.state.ctx.lan_token
+        assert got.json()["lan"]["token"] == token
+        assert got.json()["lan"]["connect_url"].endswith(f"/?t={token}")
+
+
+def test_health_lan_token_hidden_from_remote_client(tmp_path, caplog):
+    """LAN 令牌只对本机可见：远端带令牌可访问，但响应不含 lan 字段；日志不含明文。"""
+    import logging
+
+    settings = Settings(db_path=str(tmp_path / "lan-remote.db"))
+    settings.app.demo_mode = True
+    settings.app.lan_mode = True
+    settings.catalog.dir = str(tmp_path / "catalog")
+    settings.datasets.dir = str(tmp_path / "datasets")
+    settings.datasets.workspace_dir = str(tmp_path / "workspaces")
+    settings.reports.dir = str(tmp_path / "reports")
+    settings.sandbox.dir = str(tmp_path / "sandbox")
+    app = create_app(settings)
+    with caplog.at_level(logging.WARNING, logger="backend.app"):
+        with TestClient(app, client=("192.168.1.50", 50123)) as client:
+            token = app.state.ctx.lan_token
+            assert client.get("/api/health").status_code == 403
+            ok = client.get(f"/api/health?t={token}")
+            assert ok.status_code == 200
+            assert "lan" not in ok.json()
+    logs = "\n".join(record.getMessage() for record in caplog.records)
+    assert "令牌指纹" in logs
+    assert token not in logs
 
 
 def test_lan_mode_preflight_bypasses_token_for_remote_client(tmp_path):

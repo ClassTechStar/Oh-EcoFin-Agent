@@ -524,7 +524,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "或填写 .env（复制 .env.example）。绝不把无密钥伪装成模型故障。", missing)
         if settings.app.lan_mode:
             ctx.lan_token = load_key("lan_token", ctx.secret_store) or generate_token()
-            logger.warning("局域网模式已开启，访问令牌: %s（URL ?t= 校验）", ctx.lan_token)
+            # 令牌不再明文写日志（日志可能被复制/共享用于排障）；
+            # 完整令牌经 /api/health 的 lan 字段仅对本机（127.0.0.1/::1）可见
+            logger.warning("局域网模式已开启（URL ?t= 校验；令牌见 /api/health 的 lan 字段，"
+                           "本机可见），令牌指纹: %s…", ctx.lan_token[:4])
         if not settings.app.demo_mode:
             # 交易日历补抓（跨年自动补抓）；DEMO_MODE 跳过联网
             asyncio.get_running_loop().create_task(ctx.calendar.refresh())
@@ -620,9 +623,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ---------- 基础端点 ----------
 
     @app.get("/api/health")
-    async def health():
+    async def health(request: Request):
         missing = missing_required_keys(ctx.secret_store)
-        return {
+        payload = {
             "status": "ok" if not missing else "degraded",
             "version": app.version,
             "platform": "android" if is_android() else "desktop",
@@ -644,8 +647,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "data_dirs": {"catalog": settings.catalog.dir,
                           "datasets": settings.datasets.dir,
                           "workspaces": settings.datasets.workspace_dir},
-            "disclaimer": DISCLAIMER,
         }
+        # LAN 令牌仅对本机可见（供桌面端设置页展示连接 URL/二维码用）；
+        # 远端请求到不了这里（LAN 模式下非本机须先过 ?t= 令牌校验）
+        if settings.app.lan_mode:
+            client = request.client.host if request.client else ""
+            if client in ("127.0.0.1", "::1", "testclient"):
+                host = request.url.hostname or "127.0.0.1"
+                payload["lan"] = {
+                    "token": ctx.lan_token,
+                    "connect_url": f"http://{host}:{settings.server.port}/?t={ctx.lan_token}",
+                }
+        payload["disclaimer"] = DISCLAIMER
+        return payload
 
     @app.post("/api/sessions")
     async def create_session():

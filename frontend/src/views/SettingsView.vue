@@ -86,6 +86,18 @@ function clearKey(name: string) {
     .catch((e: any) => show(`清除失败: ${e?.message || e}`, 'error'))
 }
 
+/** 复制 LAN 连接地址（WebView2 / 浏览器对 127.0.0.1 视为安全上下文，clipboard 可用）。 */
+async function copyLanUrl() {
+  const url = health.value?.lan?.connect_url
+  if (!url) return
+  try {
+    await navigator.clipboard.writeText(url)
+    show('连接地址已复制', 'success')
+  } catch {
+    show('复制失败，请手动选择地址复制', 'error')
+  }
+}
+
 function sourceText(k: SecretStatus) {
   if (k.source === 'environment') return '环境变量'
   if (k.source === 'encrypted_store') return '已加密保存'
@@ -203,6 +215,12 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
         </div>
         <div v-if="health?.missing_keys?.length" class="field"><span>缺失密钥</span>
           <strong class="pct-up">{{ health.missing_keys.join(', ') }}</strong>
+        </div>
+        <!-- LAN 模式：连接地址仅本机可见（令牌不在日志/界面明文暴露给远端） -->
+        <div v-if="health?.lan" class="field path-field">
+          <span>手机连接地址</span>
+          <strong class="path">{{ health.lan.connect_url }}</strong>
+          <MdButton variant="text" small @click="copyLanUrl">复制</MdButton>
         </div>
         <p class="hint-line">
           密钥三级读取：环境变量 FINAGENT_* → Windows 凭据管理器（keyring 服务名 oh-ecofin-agent）→ 本地 .env。
