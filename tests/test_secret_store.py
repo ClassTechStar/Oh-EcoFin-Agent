@@ -97,6 +97,59 @@ def test_cors_preflight_for_mobile_shell(tmp_path):
         assert plain.headers.get("access-control-allow-origin") is None
 
 
+def test_cors_preflight_with_lan_mode_needs_no_token(tmp_path):
+    """LAN 模式开启时，预检 OPTIONS（不携带令牌）仍应通过。"""
+    settings = Settings(db_path=str(tmp_path / "cors-lan.db"))
+    settings.app.demo_mode = True
+    settings.app.lan_mode = True
+    settings.catalog.dir = str(tmp_path / "catalog")
+    settings.datasets.dir = str(tmp_path / "datasets")
+    settings.datasets.workspace_dir = str(tmp_path / "workspaces")
+    settings.reports.dir = str(tmp_path / "reports")
+    settings.sandbox.dir = str(tmp_path / "sandbox")
+    app = create_app(settings)
+    with TestClient(app) as client:
+        pre = client.options("/api/health", headers={
+            "Origin": "http://localhost",
+            "Access-Control-Request-Method": "GET",
+        })
+        assert pre.status_code == 200
+        assert pre.headers.get("access-control-allow-origin") == "http://localhost"
+        got = client.get("/api/health", headers={"Origin": "http://localhost"})
+        assert got.status_code == 200
+
+
+def test_lan_mode_preflight_bypasses_token_for_remote_client(tmp_path):
+    """真实远端语义（非 127.0.0.1/testclient）：预检不带令牌也放行，普通请求须带令牌。"""
+    settings = Settings(db_path=str(tmp_path / "cors-lan-remote.db"))
+    settings.app.demo_mode = True
+    settings.app.lan_mode = True
+    settings.catalog.dir = str(tmp_path / "catalog")
+    settings.datasets.dir = str(tmp_path / "datasets")
+    settings.datasets.workspace_dir = str(tmp_path / "workspaces")
+    settings.reports.dir = str(tmp_path / "reports")
+    settings.sandbox.dir = str(tmp_path / "sandbox")
+    app = create_app(settings)
+    remote = ("192.168.1.50", 50123)
+    with TestClient(app, client=remote) as client:
+        token = app.state.ctx.lan_token
+        assert token
+
+        # 预检：不带令牌、不带自定义头 → 200 + CORS 应答（修复前此处会被 403 拦截）
+        pre = client.options("/api/health", headers={
+            "Origin": "http://localhost",
+            "Access-Control-Request-Method": "GET",
+        })
+        assert pre.status_code == 200
+        assert pre.headers.get("access-control-allow-origin") == "http://localhost"
+
+        # 普通 GET 不带令牌 → 403；?t= / X-Access-Token 两种携带方式均可
+        assert client.get("/api/health").status_code == 403
+        assert client.get(f"/api/health?t={token}").status_code == 200
+        assert client.get("/api/health",
+                          headers={"X-Access-Token": token}).status_code == 200
+
+
 def test_settings_keys_api(tmp_path):
     settings = Settings(db_path=str(tmp_path / "api.db"))
     settings.app.demo_mode = True

@@ -565,7 +565,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.ctx = ctx
 
     # 移动壳（Capacitor WebView 源 http://localhost）跨域访问局域网后端；
-    # 放在 access_control 之后添加 → 位于中间件栈最外层，OPTIONS 预检不要求令牌
+    # 中间件顺序说明（Starlette 语义）：add_middleware 后添加的在栈的最外层，
+    # 因此 access_control（@app.middleware，后注册）实际位于 CORSMiddleware 之外；
+    # 预检 OPTIONS 不携带自定义头，access_control 内显式跳过 OPTIONS（见下），
+    # 保证 LAN 模式下预检不要求令牌——不依赖前端把 ?t= 拼进预检 URL。
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -577,12 +580,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def access_control(request: Request, call_next):
-        client = request.client.host if request.client else ""
-        if settings.app.lan_mode and client not in ("127.0.0.1", "::1", "testclient"):
-            token = request.query_params.get("t") or request.headers.get("X-Access-Token", "")
-            if not verify_token(token, ctx.lan_token):
-                return JSONResponse({"detail": "无效访问令牌（局域网模式需 ?t= 校验）"},
-                                    status_code=403)
+        # CORS 预检（OPTIONS）不携带自定义头，也不应被令牌校验拦截
+        if request.method != "OPTIONS" and settings.app.lan_mode:
+            client = request.client.host if request.client else ""
+            if client not in ("127.0.0.1", "::1", "testclient"):
+                token = request.query_params.get("t") or request.headers.get("X-Access-Token", "")
+                if not verify_token(token, ctx.lan_token):
+                    return JSONResponse({"detail": "无效访问令牌（局域网模式需 ?t= 校验）"},
+                                        status_code=403)
         return await call_next(request)
 
     def _sse_headers() -> dict:
