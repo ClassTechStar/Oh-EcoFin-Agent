@@ -70,6 +70,46 @@ def _request(dataset: dict) -> ReportComposeRequest:
     })
 
 
+def test_parallel_render_matches_serial(report_env, tmp_path):
+    """三格式并行渲染与串行渲染产出一致。
+
+    html 逐字节比较；docx/xlsx 是 zip 容器，条目 mtime 属容器元数据，
+    比较解包后的成员名与成员内容哈希（语义逐字节一致）。
+    """
+    import hashlib
+    import zipfile
+    from concurrent.futures import ThreadPoolExecutor
+
+    from backend.reports.docx_report import render_docx
+    from backend.reports.html_report import render_html
+    from backend.reports.xlsx_report import render_xlsx
+
+    service, dataset, _ = report_env
+    spec = service.compose(_request(dataset))
+
+    def render_all(target):
+        target.mkdir(parents=True, exist_ok=True)
+        return (render_html(spec, target), render_docx(spec, target),
+                render_xlsx(spec, target))
+
+    serial = render_all(tmp_path / "serial")
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        parallel = pool.submit(render_all, tmp_path / "parallel").result()
+
+    def sha(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    assert sha(serial[0]) == sha(parallel[0])  # html 纯文本，逐字节一致
+
+    def zip_digest(path):
+        with zipfile.ZipFile(path) as archive:
+            return [(name, hashlib.sha256(archive.read(name)).hexdigest())
+                    for name in archive.namelist()]
+
+    assert zip_digest(serial[1]) == zip_digest(parallel[1])  # docx
+    assert zip_digest(serial[2]) == zip_digest(parallel[2])  # xlsx
+
+
 def test_compose_all_formats(report_env, tmp_path):
     service, dataset, _ = report_env
     spec = service.compose(_request(dataset))

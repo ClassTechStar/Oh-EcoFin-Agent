@@ -223,14 +223,25 @@ class ReportService:
         from backend.reports.xlsx_report import render_xlsx
 
         try:
+            # 性能：三种格式（html/docx/xlsx）只读 spec、无共享可变状态，线程池并行；
+            # 图表 PNG 依赖 matplotlib（官方声明非线程安全），保持串行渲染。
+            # 前提约束：三个 render_* 渲染器今后不得引入模块级可变状态（如全局样式缓存），
+            # 否则线程安全前提被破坏——code review 需把关。
+            from concurrent.futures import ThreadPoolExecutor
+
             for block in blocks:
                 if block.get("chart") and block.get("chart_image"):
                     render_chart_png(
                         block["chart"], report_dir / block["chart_image"],
                         dpi=int(self.settings.reports.chart_dpi))
-            html_path = render_html(spec, report_dir)
-            docx_path = render_docx(spec, report_dir)
-            xlsx_path = render_xlsx(spec, report_dir)
+            with ThreadPoolExecutor(max_workers=3,
+                                    thread_name_prefix="report-render") as pool:
+                html_fut = pool.submit(render_html, spec, report_dir)
+                docx_fut = pool.submit(render_docx, spec, report_dir)
+                xlsx_fut = pool.submit(render_xlsx, spec, report_dir)
+                html_path = html_fut.result()
+                docx_path = docx_fut.result()
+                xlsx_path = xlsx_fut.result()
         except Exception as e:
             shutil.rmtree(report_dir, ignore_errors=True)
             raise ReportError(
