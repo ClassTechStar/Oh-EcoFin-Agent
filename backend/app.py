@@ -780,9 +780,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             result = await asyncio.to_thread(
                 ctx.datasets.import_upload, file.file, file.filename or "upload.csv")
         except DatasetLimitError as e:
-            raise HTTPException(status_code=413, detail=str(e)) from e
+            # 与 /api/query 一致：code/message/hint 三段式，hint 不丢弃
+            raise HTTPException(status_code=413, detail={
+                "code": getattr(e, "code", "dataset_limit"),
+                "message": str(e),
+                "hint": getattr(e, "hint", None)}) from e
         except DatasetError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
+            raise HTTPException(status_code=400, detail={
+                "code": getattr(e, "code", "dataset_error"),
+                "message": str(e),
+                "hint": getattr(e, "hint", None)}) from e
         finally:
             await file.close()
         return {**result, "disclaimer": DISCLAIMER}

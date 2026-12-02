@@ -125,7 +125,30 @@ def test_upload_rejects_unsupported_type(api):
     response = client.post("/api/datasets", files={
         "file": ("notes.txt", b"hello", "text/plain")})
     assert response.status_code == 400
-    assert "不支持" in response.json()["detail"]
+    detail = response.json()["detail"]
+    # 与 /api/query 一致的 code/message/hint 三段式（hint 不丢弃）
+    assert detail["code"] == "dataset_error"
+    assert "不支持" in detail["message"]
+    assert detail["hint"]
+
+
+def test_upload_limit_error_returns_hint(tmp_path):
+    """超行数限额：413 响应体含 code/message/hint（hint 可直接执行）。"""
+    settings = Settings(db_path=str(tmp_path / "limit.db"))
+    settings.app.demo_mode = True
+    settings.datasets.max_rows = 2
+    settings.catalog.dir = str(tmp_path / "catalog")
+    settings.datasets.dir = str(tmp_path / "datasets")
+    settings.datasets.workspace_dir = str(tmp_path / "workspaces")
+    app = create_app(settings)
+    with TestClient(app) as client:
+        response = client.post("/api/datasets", files={
+            "file": ("big.csv", CSV_TEXT.encode("utf-8"), "text/csv")})
+        assert response.status_code == 413
+        detail = response.json()["detail"]
+        assert detail["code"] == "dataset_limit"
+        assert "行数超过限额" in detail["message"]
+        assert "MAX_ROWS" in detail["hint"]
 
 
 def test_catalog_import_endpoint(api, tmp_path):
