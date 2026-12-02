@@ -2,6 +2,7 @@
 
 > 依据：`哦经金智能体修补方案.md`（P0-1 / P0-2 / P0-3 / P1-4 / P1-5 / P2-6）
 > 执行基线：`main` @ `5f173e3`（v1.1.1）；执行日期：2026-12-03
+> 发布版本：**v1.1.2**（tag `1.1.2`；桌面 `OhEcoFinAgent-Setup-1.1.2.exe` / Android `versionCode 10003`）
 > 结论：**六项修补全部落地；静态检查、全量回归、桌面/移动构建、局域网真机验证全部通过；性能红线与目标均达标（详见第六节，含与方案基线的差异说明）。**
 
 ## 一、结论摘要
@@ -195,20 +196,22 @@
 
 ### 7.1 桌面端（PyInstaller onedir）
 
-- 构建成功：`desktop/dist/finagent/finagent.exe`（2026-12-03 01:15:52，30,601,403 字节）。
+- 构建成功：`desktop/dist/finagent/finagent.exe`（2026-12-03 01:31:40，30,601,403 字节；1.1.2 发布构建）。
 - 打包版启动后健康检查：
   ```
-  GET /api/health → version 1.1.1 | platform desktop | missing [] | lan False
+  GET /api/health → version 1.1.2 | platform desktop | missing [] | lan False
   ```
+- 安装包：`installer/windows/out/OhEcoFinAgent-Setup-1.1.2.exe`（ISCC 编译成功，43.0s，103,096,833 字节）。
 - 新增 `SettingsView` 的 `health.lan` 分支为条件渲染，`lan` 缺失时行为与旧版一致（不显示连接地址），桌面默认（非 LAN 模式）不受影响。
 
 ### 7.2 Android（Chaquopy 内嵌后端）
 
-- 构建：`gradlew assembleRelease --console=plain` → Gradle 日志 `BUILD SUCCESSFUL in 35s`（daemon-34160.out.log）。
-- 产物：`mobile/android/app/build/outputs/apk/release/app-release.apk`
-  - 116,018,461 字节，2026-12-03 01:14:35
-  - `versionName 1.1.1` / `versionCode 10002` / `minSdk 26`
-  - 含 `arm64-v8a` 与 `x86_64` 双 ABI 的 Chaquopy 运行时（`libpython3.12.so` 等），后端内嵌完整。
+- 构建：`gradlew assembleRelease --console=plain` → `BUILD SUCCESSFUL in 16s`（增量；首次全量 35s），138 个任务完成。
+- 产物：`mobile/android/app/build/outputs/apk/release/app-release.apk` → 发布副本 `release/OhEcoFin-Agent-1.1.2.apk`
+  - 116,018,465 字节，2026-12-03 01:33:44
+  - `versionName 1.1.2` / `versionCode 10003` / `minSdk 26`
+  - V2 签名有效（`CN=Oh EcoFin Agent`，SHA-256 `e7c891fd…6b12`），与 1.1.1 同一证书；
+  - 含 `arm64-v8a` 与 `x86_64` 双 ABI 的 Chaquopy 运行时（`libpython3.12.so` 等），内嵌后端 `backend/app.pyc` 中版本串为 `1.1.2`。
 
 ### 7.3 Web 前端
 
@@ -266,6 +269,14 @@ powershell -File mobile/build_android.ps1
 | `d75cdee` | docs | P2-6 README 对齐 |
 | `4c659eb` | test(reports) | 一致性用例排除 zip 时间戳元数据（4.3 稳定性修复） |
 | `ec28a4e` | docs | CHANGELOG（P0-2 行为变更提示，方案第五章第 3 条） |
+| `d13d94e` | chore(release) | 版本号升至 1.1.2（Python 后端/安装器/Android/Node 演示版） |
 | 见 `git log` | docs | 变更说明 + 本测试报告 |
+
+发布产物（`release/`，gitignore 不入库；随 GitHub Release 1.1.2 分发）：
+
+| 文件 | 大小 | 校验信息 |
+|---|---|---|
+| `OhEcoFinAgent-Setup-1.1.2.exe` | 103,096,833 字节 | Inno Setup 7 编译成功（43.0s），安装 WebView2 引导与卸载逻辑沿用 1.1.1 |
+| `OhEcoFin-Agent-1.1.2.apk` | 116,018,465 字节 | V2 签名 `CN=Oh EcoFin Agent`（SHA-256 `e7c891fd…6b12`），versionCode 10003 |
 
 配套文档：`docs/repair/CHANGE_REPORT.md`（逐项变更位置/内容/目的与回滚说明）、本报告。

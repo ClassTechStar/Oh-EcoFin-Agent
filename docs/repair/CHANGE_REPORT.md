@@ -90,7 +90,14 @@
 | `d75cdee` | P2-6 README 对齐 | README.md |
 | `4c659eb` | 测试稳定性修正（zip 保存时间戳） | tests/test_reports.py |
 | `ec28a4e` | CHANGELOG（P0-2 行为变更提示） | CHANGELOG.md |
+| `d13d94e` | 版本号升至 1.1.2（含安装器与 Android versionCode 10003） | backend/app.py, installer/windows/oh-ecofin-agent.iss, mobile/android/app/build.gradle, backend-node/*, README.md, mobile/README.md, CHANGELOG.md |
 | 本文件提交 | 交付文档：变更说明 + 测试报告 | docs/repair/*.md |
+
+## 三之二、1.1.2 发布记录
+
+- **产物**：`release/OhEcoFinAgent-Setup-1.1.2.exe`（103,096,833 字节，ISCC 编译 43.0s）、`release/OhEcoFin-Agent-1.1.2.apk`（116,018,465 字节，versionCode 10003，V2 签名 `CN=Oh EcoFin Agent`）。
+- **构建验证**：桌面打包版启动后 `/api/health` 返回 `version 1.1.2 / platform desktop`；Android `BUILD SUCCESSFUL in 16s`，内嵌 `backend/app.pyc` 版本串为 `1.1.2`。
+- **发布**：`release/RELEASE_NOTES.md` 已更新为 1.1.2 说明（含"令牌不再写日志"的升级提示）；tag `1.1.2` 与 GitHub Release 由发布步骤创建，产物随 Release 分发。
 
 ## 四、未改动项（方案"免修清单"复核）
 
