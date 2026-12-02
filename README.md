@@ -47,7 +47,7 @@
 | 环节 | 操作 | 页面/入口 |
 |---|---|---|
 | ① 配置密钥 | 「设置」页填 GLM/DeepSeek Key（自动 AES-256-GCM 加密存本地数据库，界面不回显明文）；也可用环境变量 / Windows 凭据管理器（优先级更高）。保存请求失败自动重试 2 次且保留已填草稿；后端断开时顶栏徽章立即转「未连接」，恢复后自动还原。配置后可跑 `scripts/verify_model_bindings.py` 校验路由与模型标识（映射见「模型与密钥绑定」） | 设置 |
-| ② 数据准备 | 免密钥演示直接用内置冻结卡带；真实数据上传 CSV/XLSX（生成不可变快照 + manifest）；全市场标的目录用 `scripts/import_catalog.py` 导入 | 数据 |
+| ② 数据准备 | 免密钥演示直接用内置冻结卡带；真实数据上传 CSV/XLSX（生成不可变快照 + manifest，超限/格式错误返回 `code/message/hint` 三段式）；全市场标的目录用 `scripts/import_catalog.py` 导入 | 数据 |
 | ③ 投研对话 | 输入如「600519 值得买吗」；系统自动路由到单股分析/对比/辩论； ask_user 风险测评会挂起等待作答；研判结果自动落决策记忆 | 投研对话 |
 | ④ 数据分析 | 选数据集 → 选模块 → 填参数（表单自动生成）→ 出图；同一数据集与参数重跑 `result_hash` 一致 | 数据分析 |
 | ⑤ 报告导出 | 多次分析加入报告草稿 → 一次生成 HTML/Word/Excel（自包含、可离线打开）；Agent 场景说「帮我生成报告」触发 `report_compose` | 报告 |
@@ -86,6 +86,7 @@ Agent 工具面同步新增：`catalog_search` / `dataset_list` / `dataset_profi
 
 - 报告由分析/SQL/文本块组成；服务端**重新执行**分析/SQL 并记录每块的数据集版本、sha256、`result_hash`、图表 `spec_hash`；
 - `POST /api/reports` 一次生成 report spec + HTML + Word + Excel；`GET /api/reports`、`GET /api/reports/{id}`、`GET /api/reports/{id}/export/{html|docx|xlsx}`；
+- 三种格式（HTML/Word/Excel）并行渲染（图表 PNG 仍串行，matplotlib 非线程安全），同一 spec 的产出与串行一致（html 逐字节、docx/xlsx 成员内容哈希）；
 - HTML 为单文件（内嵌 PNG 图表，无外部 CDN）；Word 嵌入 PNG；Excel 使用原生图表与条件格式，均可离线打开；
 - 前端「数据分析」页可将多次分析加入报告草稿并生成；「报告」页集中下载三种格式；
 - Agent 工具：`report_compose`（仅在用户明确要求生成/导出报告时调用）。
@@ -121,7 +122,7 @@ Agent 工具面同步新增：`catalog_search` / `dataset_list` / `dataset_profi
 - **容器化**：`Dockerfile` 多阶段构建（Node 20 构建前端 → Python 3.12 运行时），`docker compose up -d --build` 后访问 `http://127.0.0.1:8765`；数据卷 `./data:/app/data`，健康检查打 `/api/health`；
 - **备份/恢复**：`python scripts/backup.py` 生成含 SQLite 一致性快照、catalog/datasets/reports 与 sha256 manifest 的 zip；`python scripts/restore.py <zip> <目标目录>` 默认写入新目录，校验路径穿越/哈希，`--force` 才覆盖；`--verify-only` 只验包；
 - **许可证扫描**：`python scripts/check_licenses.py` 输出 allowed/review/exception/conflict；GPL 依赖（backtrader/ecos）进入显式例外清单，CI 以 conflict 为失败门禁；
-- **性能基准**：`python scripts/bench_core.py` 用 5 万行数据集与 2 万目录记录测核心接口 P50/P95（默认 P95 上限 2000ms），结果落 JSON 便于答辩留档；
+- **性能基准**：`python scripts/bench_core.py --rounds 30 --limit-ms 2000` 用 5 万行数据集与 2 万目录记录测核心接口 P50/P95，结果落 JSON 便于答辩留档；报告组合（三格式并行渲染）目标 P95 <800ms；
 - **MCP 适配**：`python scripts/mcp_server.py` 以 stdio JSON-RPC 暴露只读工具（目录检索/数据集列表与画像/分析模块/SQL），不启动 LLM、不暴露密钥。
 
 ## 自由代码隔离沙箱（P3）
@@ -214,8 +215,11 @@ copy .env.example .env
 #   模型绑定自检（可选，需已配密钥）：python scripts\verify_model_bindings.py
 
 # 5) 测试（CI 同款：零密钥零成本卡带回放）
-.\.venv\Scripts\python.exe -m pytest tests/ -q
-.\.venv\Scripts\python.exe -m ruff check backend tests
+.\.venv\Scripts\python.exe -m pytest --tb=no
+.\.venv\Scripts\python.exe -m ruff check backend tests desktop scripts eval
+
+# 5.1) 评估器管线自检（零密钥、零联网；产物带 mode=mock 标注）
+.\.venv\Scripts\python.exe eval\run_ablation.py --mock --repeat 1 --out eval\results
 
 # 6) 端到端联调验证（真实启动服务：静态托管/会话/SSE 协议/成本看板）
 .\.venv\Scripts\python.exe scripts\smoke_e2e.py
@@ -225,12 +229,13 @@ copy .env.example .env
 
 ```bash
 # Windows：PyInstaller onedir + Inno Setup（产物 installer/windows/out/*.exe）
+#   前置：frontend/dist 已构建 + pip install pyinstaller；spec 会把前端与冻结卡带一并打入
 powershell -File desktop\build.ps1
 & "C:\Program Files\Inno Setup 7\ISCC.exe" installer\windows\oh-ecofin-agent.iss
 
 # Android：前端构建 → dist 同步 www → stage 后端进 Chaquopy → cap sync → Gradle
 #   debug 包：mobile\android\app\build\outputs\apk\debug\app-debug.apk
-#   release 包（需 mobile/signing/signing.properties）：...\release\app-release.apk
+#   release 包：...\release\app-release.apk（签名配置在 mobile/signing/signing.properties，本地保留不入库）
 powershell -File mobile\build_android.ps1 -Debug     # debug
 powershell -File mobile\build_android.ps1            # release
 ```
@@ -242,16 +247,22 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
 
 ### 3) 发布清单（tag + GitHub Release）
 
-1. 统一版本号三处：`backend/app.py` FastAPI version、`installer/windows/oh-ecofin-agent.iss`
-   `MyAppVersion`、`mobile/android/app/build.gradle` `versionCode/versionName`；
-2. 全量回归：`ruff check backend tests desktop` + `pytest -q` + 前端 `npm run build`；
-3. 双端构建（上节）→ 冒烟：
-   - Android：`adb forward tcp:18765 tcp:8765` → `curl http://127.0.0.1:18765/api/health` 断言 `platform=android`；
-   - Windows：启动 exe 后在设置页真实保存一次密钥（断言 toast 成功）；可选故障注入——
-     占用 8765 启动应显示引导页，释放端口后 3 秒内重新绑定并自动刷新（查
-     `%LOCALAPPDATA%\OhEcoFinAgent\logs\desktop.log`）；
-4. 产物复制到 `release/`（gitignore，不入库）+ 更新 `release/RELEASE_NOTES.md`；
-5. `git tag <版本>` 推送 → `gh release create <版本> --notes-file release/RELEASE_NOTES.md <exe> <apk>`。
+1. **版本号统一（四处）**：`backend/app.py` FastAPI version、`installer/windows/oh-ecofin-agent.iss`
+   `MyAppVersion`、`mobile/android/app/build.gradle` `versionCode`（+1）/ `versionName`、
+   Node 演示版 `backend-node/package.json` 与 `lib/util.js` 的 `VERSION`；
+2. **文档同步**：README 顶部版本徽标与双端下载链接；`CHANGELOG.md` 将「未发布」归档为本次版本
+   （含行为变更的升级提示）；如为修补批次，另更新 `docs/repair/`（变更说明 + 测试报告）；
+3. 全量回归：`ruff check backend tests desktop scripts eval` + `pytest --tb=no` + 前端 `npm run build`；
+4. 双端构建（上节）→ 冒烟：
+   - Windows：启动 exe 后 `curl http://127.0.0.1:8765/api/health` 断言 `version=<新版本>`、`platform=desktop`，并在设置页真实保存一次密钥；
+   - Android：`apksigner verify --print-certs <apk>` 确认签名与上版同一证书；
+     `output-metadata.json` 的 `versionName/versionCode` 与预期一致；可选 `adb forward tcp:18765 tcp:8765`
+     → `curl http://127.0.0.1:18765/api/health` 断言 `platform=android`；
+5. 产物复制到 `release/`（gitignore，不入库，命名 `OhEcoFinAgent-Setup-<版本>.exe` /
+   `OhEcoFin-Agent-<版本>.apk`）+ 更新 `release/RELEASE_NOTES.md`（安装包表格、本版内容、升级提示）；
+6. `git tag -a <版本> -m "<摘要>"` 推送 →
+   `gh release create <版本> --title "v<版本> — <摘要>" --notes-file release/RELEASE_NOTES.md <exe> <apk>`；
+7. 发布后核对：Release 资产名与大小、`/api/health` 的 version 与 tag 一致、README 下载链接可点。
 
 **答辩离线兜底（DEMO_MODE）**：仓库已内置 `tests/cassettes_frozen/` 冻结卡带（10 只演示标的的快照/K线/财务），
 `DEMO_MODE=1` 启动即断网可跑；如需全市场快照演示，提前一天 `python scripts/freeze_demo.py --full-snapshot` 重新冻结。
@@ -268,8 +279,10 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
 **可选：配对桌面端（降级/演示备选）。**
 
 1. 桌面启动时 `FINAGENT_APP__LAN_MODE=true`（或 config.yaml `app.lan_mode: true`）；
-2. 启动日志打印随机访问令牌，APK 弹出的「连接后端」对话框填 `http://<LAN-IP>:8765`；
-3. 顶栏「未连接」徽章可随时重新配对；清除应用数据恢复内嵌后端。
+2. 在本机「设置 → 服务健康」复制「手机连接地址」（含 `?t=` 访问令牌），或本机访问
+   `http://127.0.0.1:8765/api/health` 读取 `lan.connect_url`——**令牌不再写入启动日志**（日志仅保留前 4 位指纹），
+   该字段仅本机可见；
+3. APK「连接后端」对话框粘贴上述地址；顶栏「未连接」徽章可随时重新配对；清除应用数据恢复内嵌后端。
 
 ## 故障排查与诊断日志
 
@@ -278,6 +291,7 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
 | 保存 API Key 提示「无法连接后端」 | 后端不可达（未启动/瞬时断连）。前端已自动重试并保留草稿；持续失败请重启应用。顶栏徽章实时反映后端状态 |
 | 启动只看到「正在启动本地服务…」 | 后端尚未就绪（首次启动 10~40 秒属正常；或端口被占用，壳每 3 秒自动重试绑定）。就绪后自动进入应用 |
 | 端口 8765 被其他程序占用 | 桌面壳会持续重试接管；确认无残留实例后也可重启应用释放 |
+| 局域网配对找不到访问令牌 | 令牌不再写入启动日志（仅前 4 位指纹）；在桌面「设置 → 服务健康」复制「手机连接地址」，或本机访问 `http://127.0.0.1:8765/api/health` 读取 `lan.connect_url`（仅本机可见） |
 | 需要排查 | 桌面壳日志：`%LOCALAPPDATA%\OhEcoFinAgent\logs\desktop.log`（启动/重试/自愈）；后端日志：同目录 `backend.log`（uvicorn 错误） |
 
 ## 成本看板与熔断
@@ -311,6 +325,8 @@ scripts/    freeze_demo / bench_cold / bench_e2e / export_cost / 未来函数扫
 installer/  windows/(Inno Setup iss + WebView2 离线补装)
 release/    双端安装包分发目录（gitignore，不入库）
 docs/       bench/(性能基准留档)；cost_report/ 由 export_cost.py 运行后生成（当前未入库）
+            repair/(修补批次变更说明与测试报告)
+CHANGELOG.md  版本变更记录（含行为变更的升级提示；发版前将「未发布」归档）
 ```
 
 ## 关键红线（验收口径）
@@ -322,6 +338,7 @@ docs/       bench/(性能基准留档)；cost_report/ 由 export_cost.py 运行�
 | K 线 500 根渲染 | <100ms | 前端 performance.mark |
 | 移动 bundle | <300KB gzip | CI 构建断言 |
 | 3 股对比端到端 | <4s | `scripts/bench_e2e.py` ×10 中位 |
+| 报告组合（三格式渲染） | P95 <800ms | `scripts/bench_core.py --rounds 30` |
 | 沙箱违例参数 | 100% 拒绝 | 50 用例单测 |
 | 未来函数扫描 | 零报警 | CI 强制 |
 
