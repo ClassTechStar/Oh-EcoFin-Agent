@@ -30,10 +30,138 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from backend.app import AppContext, _extract_symbol
 from backend.config import Settings
 from backend.engine.events import SessionStream
+from backend.engine.gateway import LLMResult, ToolCall
 from backend.engine.react import ChatTask
 from eval.metrics import TaskResult, aggregate, numeric_support_rate, render_markdown, tool_recall
 
 TASKS_FILE = Path(__file__).resolve().parent / "tasks.json"
+
+
+# ---------- 确定性模拟网关（--mock 管线验证） ----------
+
+MOCK_DISCLAIMER = (
+    "本报告由确定性模拟网关生成，仅用于评估管线连通性验证，不构成任何投资建议，"
+    "也不代表任何模型的真实表现；正式结论须使用真实密钥运行。")
+
+#: 最小合法 ResearchReport：sections≥3、citations≥4，正文 [n] 与 citations 1:1 对应
+MOCK_REPORT_ARGS: dict = {
+    "meta": {"symbol": "600519", "name": "演示标的",
+             "data_as_of": "2026-11-28 15:00:00", "generated_at": "2026-11-28 15:00:00"},
+    "sections": [
+        {"type": "text", "title": "行情概览",
+         "text": "收盘价 1680.0 元 [1]，成交量 32100 手 [2]。"},
+        {"type": "text", "title": "财务摘要", "text": "营业收入同比 12.5% [3]。"},
+        {"type": "text", "title": "结论", "text": "演示结论：维持中性 [4]。"},
+    ],
+    "citations": [
+        {"n": 1, "tool": "get_quote", "args": '{"symbol": "600519"}',
+         "ts": "15:00:00", "excerpt": "演示行情"},
+        {"n": 2, "tool": "get_kline", "args": "{}", "ts": "15:00:00", "excerpt": "演示K线"},
+        {"n": 3, "tool": "get_financial", "args": "{}", "ts": "15:00:00", "excerpt": "演示财务"},
+        {"n": 4, "tool": "search_news", "args": "{}", "ts": "15:00:00", "excerpt": "演示新闻"},
+    ],
+    "verdict": "neutral",
+    "thesis_digest": "演示用中性结论（mock）。",
+    "risk_disclosure": MOCK_DISCLAIMER,
+}
+
+MOCK_RISK_ARGS = {"supported": [1, 2, 3], "unsupported": [], "concerns": ["演示风控意见"]}
+
+
+class MockGateway:
+    """确定性模拟网关：--mock 模式下验证评估管线的连通性。
+
+    规则（按消息形状自适应，不依赖被测组件内部实现）：
+    - chat() 且可用工具含 submit_research_report（辩论综合轮）→ 提交最小合法报告；
+    - chat() 且可用工具含 submit_risk_review（风控轮）→ 提交最小合法风控结论；
+    - chat() 且可用工具含 ask_risk_question 且本会话未问过 → 问一次演示测评题；
+    - chat() 且上下文无工具结果消息 → 发 get_quote/get_kline 演示工具调用；
+    - 其余 chat() → 返回带"演示"标记的最终文本；
+    - simple() role 含 judge → 返回 '{"score": 0.5}'；其余 → 固定演示摘要。
+    纪律：mock 结果仅验证管线（路由/指标/落盘），不代表任何模型真实表现。
+    """
+
+    def __init__(self) -> None:
+        self.asked_sessions: set[str] = set()
+
+    @staticmethod
+    def _tool_names(tools: list[dict] | None) -> set[str]:
+        names = set()
+        for item in tools or []:
+            fn = (item or {}).get("function") or {}
+            if fn.get("name"):
+                names.add(str(fn["name"]))
+        return names
+
+    @staticmethod
+    def _has_tool_result(messages: list[dict]) -> bool:
+        return any(m.get("role") == "tool" for m in messages)
+
+    def _result(self, tier: str, *, text: str = "", calls: list[ToolCall] | None = None,
+                reasoning: str = "") -> LLMResult:
+        return LLMResult(text=text, reasoning=reasoning, tool_calls=calls or [],
+                         usage_in=100, usage_out=40, model=f"mock-{tier}",
+                         api_model=f"mock-{tier}", tier=tier, cost_cents=0,
+                         latency_ms=1, finish_reason="stop")
+
+    async def chat(self, messages: list[dict], tools: list[dict] | None = None,
+                   tier: str = "primary", *, session_id: str = "", role: str = "chat",
+                   stream_cb=None, temperature: float = 0.3) -> LLMResult:
+        names = self._tool_names(tools)
+        if "submit_research_report" in names:
+            return self._result(tier, calls=[ToolCall(
+                id="mock-report", name="submit_research_report",
+                arguments=json.dumps(MOCK_REPORT_ARGS, ensure_ascii=False))])
+        if "submit_risk_review" in names:
+            return self._result(tier, calls=[ToolCall(
+                id="mock-risk", name="submit_risk_review",
+                arguments=json.dumps(MOCK_RISK_ARGS, ensure_ascii=False))])
+        if ("ask_risk_question" in names and session_id not in self.asked_sessions
+                and self._wants_assessment(messages)):
+            self.asked_sessions.add(session_id)
+            args = {"question": "演示风险测评：您的投资经验是？",
+                    "options": ["刚接触", "1-3 年", "3 年以上"]}
+            return self._result(tier, calls=[ToolCall(
+                id="mock-ask", name="ask_risk_question",
+                arguments=json.dumps(args, ensure_ascii=False))])
+        if tools and not self._has_tool_result(messages):
+            symbol = self._last_symbol(messages) or "600519"
+            calls = [
+                ToolCall(id="mock-quote", name="get_quote",
+                         arguments=json.dumps({"symbol": symbol})),
+                ToolCall(id="mock-kline", name="get_kline",
+                         arguments=json.dumps({"symbol": symbol, "days": 120})),
+            ]
+            return self._result(tier, calls=calls)
+        text = "（演示模式）已基于工具返回完成分析，本回答仅用于评估管线连通性验证。"
+        if stream_cb is not None:
+            await stream_cb("message_delta", text)
+        return self._result(tier, text=text, reasoning="演示推理：按管线规则执行。")
+
+    async def simple(self, messages: list[dict], tier: str = "economy", *,
+                     session_id: str = "", role: str = "aux",
+                     temperature: float = 0.3, max_tokens: int | None = None) -> str:
+        if "judge" in role:
+            return '{"score": 0.5, "pass": false}'
+        return "（演示）概要：管线验证用固定摘要，不代表真实模型输出。"
+
+    @staticmethod
+    def _wants_assessment(messages: list[dict]) -> bool:
+        """仅对显式风险测评请求发起挂起提问（避免无答案任务卡住等待）。"""
+        for msg in reversed(messages):
+            if msg.get("role") == "user":
+                return "测评" in str(msg.get("content", ""))
+        return False
+
+    @staticmethod
+    def _last_symbol(messages: list[dict]) -> str:
+        for msg in reversed(messages):
+            if msg.get("role") == "user":
+                found = _extract_symbol(str(msg.get("content", "")))
+                if found:
+                    return found
+        return ""
+
 
 
 # ---------- 配置切换器（消融开关） ----------
@@ -183,12 +311,26 @@ async def main() -> None:
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--out", default="eval/results")
+    parser.add_argument("--mock", action="store_true",
+                        help="无密钥管线验证：确定性模拟网关 + 冻结卡带行情")
     args = parser.parse_args()
 
     random.seed(args.seed)
     settings = Settings()
+    if args.mock:
+        settings.app.demo_mode = True
+        settings.cassette_dir = str(
+            Path(__file__).resolve().parent.parent / "tests" / "cassettes_frozen")
     ctx = AppContext(settings)
     ctx.wire()
+    if args.mock:
+        mock = MockGateway()
+        ctx.gateway = mock
+        ctx.react.gw = mock   # ReAct 引擎持有的网关引用
+        ctx.debate.gw = mock  # 辩论编排持有的网关引用
+    mode = "mock" if args.mock else "real"
+    print(f"运行模式: {mode}（mock 仅验证管线，不代表模型真实表现）"
+          if args.mock else f"运行模式: {mode}")
 
     tasks_spec = json.loads(TASKS_FILE.read_text(encoding="utf-8"))
     all_tasks = []
@@ -215,15 +357,36 @@ async def main() -> None:
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
     table = aggregate(results)
     md = render_markdown(table)
-    (out_dir / f"ablation_{time.strftime('%Y%m%d_%H%M%S')}.md").write_text(
-        "# 消融矩阵结果\n\n" + md + "\n", encoding="utf-8")
+    header = "# 消融矩阵结果\n\n"
+    if args.mock:
+        # 防混淆纪律：mock 产物必须自证身份，绝不可冒充消融结论
+        header += ("> ⚠️ mock 模式输出：由确定性模拟网关生成，仅验证评估管线"
+                   "（路由/指标/落盘）连通性，不代表任何模型真实表现；"
+                   "正式消融结论须使用真实密钥运行。\n\n")
+    (out_dir / f"ablation_{stamp}.md").write_text(
+        header + md + "\n", encoding="utf-8")
     with open(out_dir / "ablation_results.jsonl", "w", encoding="utf-8") as f:
         for r in results:
-            f.write(json.dumps(r.__dict__, ensure_ascii=False, default=str) + "\n")
+            f.write(json.dumps({**r.__dict__, "mode": mode},
+                               ensure_ascii=False, default=str) + "\n")
+    meta = {
+        "mode": mode,
+        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "configs": [c.strip() for c in args.configs.split(",")],
+        "repeat": args.repeat,
+        "seed": args.seed,
+        "tasks": len(all_tasks),
+        "results": len(results),
+        "note": ("mock：确定性模拟网关，仅验证管线（路由/指标/落盘），不代表模型真实表现"
+                 if args.mock else "real：真实模型调用结果"),
+    }
+    (out_dir / "meta.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     print("\n" + md)
-    print(f"\n结果已写入 {out_dir}")
+    print(f"\n结果已写入 {out_dir}（mode={mode}）")
 
 
 if __name__ == "__main__":
