@@ -4,7 +4,7 @@
 > **实盘能力默认关闭**：实盘券商通道（QMT / HTTP 网关）出厂即 `LIVE_ENABLED=0`，本仓库定位为课程教学演示，请勿用于真实资金交易。
 > 全栈国产化 A 股投研智能体：国产模型（GLM-5.3-Flash / DeepSeek）+ 国产数据源（AKShare/东财）+ A 股 + 国产新闻源。
 > 平台：Windows 桌面端（pywebview）+ Android（Capacitor + Chaquopy 内嵌 Python 后端，**APK 独立运行无需电脑**）+ 浏览器，**一套前端三端可达**。
-> 当前版本：**v1.1.1**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.1)）。
+> 当前版本：**v1.1.2**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.2)）。
 
 ## 快速开始：双端安装包（推荐）
 
@@ -12,8 +12,8 @@
 
 | 文件 | 平台 | 获取方式 |
 |---|---|---|
-| `OhEcoFinAgent-Setup-1.1.1.exe` | Windows 10/11 (x64) | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.1/OhEcoFinAgent-Setup-1.1.1.exe) |
-| `OhEcoFin-Agent-1.1.1.apk` | Android 8.0+ | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.1/OhEcoFin-Agent-1.1.1.apk) |
+| `OhEcoFinAgent-Setup-1.1.2.exe` | Windows 10/11 (x64) | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.2/OhEcoFinAgent-Setup-1.1.2.exe) |
+| `OhEcoFin-Agent-1.1.2.apk` | Android 8.0+ | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.2/OhEcoFin-Agent-1.1.2.apk) |
 
 **Windows 端**：双击安装器（自动装 WebView2 运行时）→ 启动「哦经金智能体」→ 首次进入「设置」页填 API 密钥 → 开始使用。
 若启动时后端尚未就绪（如端口被上一个实例占用），窗口先显示「正在启动本地服务…」引导页，就绪后自动进入；后端中途恢复也会自动刷新页面——无需手动重启。

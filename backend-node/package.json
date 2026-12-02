@@ -1,6 +1,6 @@
 {
   "name": "oh-ecofin-agent-node",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "Oh EcoFin Agent 演示版 Node.js 后端（零第三方依赖，Node.js 20）",
   "main": "server.js",
