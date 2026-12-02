@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f8fa" />
+    <title>哦经金智能体 · Oh EcoFin Agent</title>
+    <script type="module" crossorigin src="./assets/index-BiUm95pK.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-upoekRdZ.css">
+  </head>
+  <body>
+    <div id="app"></div>
+    <script>
+      // 安卓内嵌后端：Capacitor 原生环境自动指向本机 Python 服务（127.0.0.1:8765），
+      // 用户手动配对过的地址优先。桌面/浏览器同源不受影响。
+      (function () {
+        try {
+          var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform);
+          var already = localStorage.getItem('backend_url');
+          if (isNative && !already) {
+            localStorage.setItem('backend_url', 'http://127.0.0.1:8765');
+          }
+        } catch (e) { /* localStorage 不可用时走同源 */ }
+      })();
+    </script>
+  </body>
+</html>
