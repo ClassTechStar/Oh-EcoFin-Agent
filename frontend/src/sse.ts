@@ -219,6 +219,22 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text })
     }),
+  advisorGoal: (body: {
+    goal_type: string
+    target_amount: number
+    years: number
+    initial_principal: number
+    periodic_contribution: number
+    contribution_frequency: string
+    risk_level: string
+    seed: number
+  }) =>
+    rest<any>('/advisor/goal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+  attributionStats: () => rest<any>('/memory/attribution_stats'),
   liveStatus: () => rest<any>('/live/status'),
   liveProbe: () => rest<any>('/live/probe', { method: 'POST' }),
   datasets: () => rest<any>('/datasets'),

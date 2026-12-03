@@ -9,6 +9,7 @@ import MdButton from '../components/MdButton.vue'
 import MdTextField from '../components/MdTextField.vue'
 import MdEmptyState from '../components/MdEmptyState.vue'
 import MdIcon from '../components/MdIcon.vue'
+import GoalPlanner from '../components/GoalPlanner.vue'
 
 const { show } = useToast()
 
@@ -289,6 +290,8 @@ onMounted(loadQuestions)
         </p>
       </MdCard>
     </div>
+
+    <GoalPlanner />
   </div>
 </template>
 

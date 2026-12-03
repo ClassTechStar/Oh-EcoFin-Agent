@@ -16,6 +16,7 @@ import ToolTimeline from '../components/ToolTimeline.vue'
 import ChartRenderer from '../components/ChartRenderer.vue'
 import AskUserCard from '../components/AskUserCard.vue'
 import ReportView from '../components/ReportView.vue'
+import DebateMetrics from '../components/DebateMetrics.vue'
 import DisclaimerFooter from '../components/DisclaimerFooter.vue'
 
 interface ToolCallItem {
@@ -33,6 +34,7 @@ interface ChatMessage {
   charts?: ChartItem[]
   ask?: { qid: string; question: string; options: string[] }
   report?: any
+  debateMetrics?: any
   meta?: string
   state?: string
   budget?: any
@@ -98,7 +100,11 @@ function handleEvent(stream: ChatMessage, event: string, payload: any) {
     case 'message_delta': {
       try {
         const parsed = JSON.parse(payload.text)
-        if (parsed && parsed.type === 'report') { stream.report = parsed.report; break }
+        if (parsed && parsed.type === 'report') {
+          stream.report = parsed.report
+          if (parsed.debate_metrics) stream.debateMetrics = parsed.debate_metrics
+          break
+        }
       } catch { /* 普通增量文本 */ }
       stream.text += payload.text
       break
@@ -115,6 +121,10 @@ function handleEvent(stream: ChatMessage, event: string, payload: any) {
       break
     case 'chart':
       stream.charts = [...(stream.charts || []), payload]
+      if (payload.debate_metrics) stream.debateMetrics = payload.debate_metrics
+      break
+    case 'debate_metrics':
+      stream.debateMetrics = payload.metrics || payload.debate_metrics || payload
       break
     case 'ask_user':
       stream.ask = { qid: payload.qid, question: payload.question, options: payload.options }
@@ -142,6 +152,9 @@ function handleEvent(stream: ChatMessage, event: string, payload: any) {
       if (payload.stop_reason === 'context_budget') {
         stream.text += '\n\n（上下文预算已用尽，已按已有信息收尾。）'
       }
+      const metrics = payload.debate_metrics || payload.report?.debate_metrics
+        || payload.result?.debate_metrics
+      if (metrics) stream.debateMetrics = metrics
       running.value = false
       streamRef.value = null
       break
@@ -302,7 +315,8 @@ function toggleVoice() {
           <ToolTimeline v-if="m.tools?.length" :tools="m.tools" />
           <AskUserCard v-if="m.ask" :ask="m.ask" @choose="answerAsk" />
           <ChartRenderer v-for="c in m.charts" :key="c.id" :chart="c" />
-          <ReportView v-if="m.report" :report="m.report" />
+          <ReportView v-if="m.report" :report="m.report" :debate-metrics="m.debateMetrics" />
+          <DebateMetrics v-else :metrics="m.debateMetrics" />
           <div v-if="m.text" class="bubble-assistant md-card--outlined">{{ m.text }}</div>
           <details v-if="m.selfCritique" class="critique md-card--outlined">
             <summary><MdIcon name="spark" :size="13" /> 过程反思（self_critique）</summary>

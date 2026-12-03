@@ -8,6 +8,7 @@ import MdTextField from '../components/MdTextField.vue'
 import MdButton from '../components/MdButton.vue'
 import MdEmptyState from '../components/MdEmptyState.vue'
 import MdIcon from '../components/MdIcon.vue'
+import AttributionPanel from '../components/AttributionPanel.vue'
 
 const symbol = ref('')
 const submitted = ref('')
@@ -52,6 +53,8 @@ watch(symbol, (v) => { if (/^\d{6}$/.test(v)) load(v) })
       </div>
     </MdCard>
 
+    <AttributionPanel class="decisions__attribution" />
+
     <div v-if="loading" class="decisions__list">
       <div class="skeleton" style="height: 110px" />
       <div class="skeleton" style="height: 110px" />
@@ -93,6 +96,7 @@ watch(symbol, (v) => { if (/^\d{6}$/.test(v)) load(v) })
 .decisions { flex: 1; overflow-y: auto; overscroll-behavior: none; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
 .query__row { display: flex; align-items: flex-end; gap: var(--space-3); }
 .query__field { flex: 1; min-width: 0; }
+.decisions__attribution { width: 100%; max-width: 900px; margin: 0 auto; }
 .decisions__list {
   max-width: 720px; width: 100%; margin: 0 auto;
   display: flex; flex-direction: column; gap: var(--space-3);

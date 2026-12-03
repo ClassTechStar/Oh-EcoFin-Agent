@@ -8,6 +8,7 @@ import MdCard from '../components/MdCard.vue'
 import MdEmptyState from '../components/MdEmptyState.vue'
 import MdIcon from '../components/MdIcon.vue'
 import RunsPanel from '../components/RunsPanel.vue'
+import DebateMetrics from '../components/DebateMetrics.vue'
 
 const { show } = useToast()
 const tab = ref<'reports' | 'runs'>('reports')
@@ -150,6 +151,10 @@ onMounted(refresh)
         </div>
 
         <div v-if="details[item.report_id]" class="audit-detail">
+          <DebateMetrics :metrics="details[item.report_id].debate_metrics
+            || details[item.report_id].audit?.debate_metrics
+            || details[item.report_id].report?.debate_metrics" />
+
           <div class="gates">
             <div v-for="gate in details[item.report_id].audit?.gates || []" :key="gate.gate"
                  :class="['gate', `gate--${gate.status}`]">
