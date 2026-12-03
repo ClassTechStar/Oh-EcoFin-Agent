@@ -14,13 +14,13 @@ import re
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.analysis.models import AnalysisError, AnalysisRunRequest
 from backend.analysis.service import AnalysisService
@@ -31,6 +31,7 @@ from backend.catalog.store import CatalogStore
 from backend.config import Settings, load_settings
 from backend.data.calendar import TradeCalendar, now_cst
 from backend.data.precompute import PrecomputeService
+from backend.data.providers import build_provider
 from backend.data.ratelimit import TokenBucket
 from backend.data.snapshot import SnapshotService
 from backend.datasets.models import (
@@ -68,6 +69,7 @@ from backend.execution.service import (
     symbol_quote,
     validate_risk_level,
 )
+from backend.memory.attribution import AttributionStore
 from backend.memory.decisions import DecisionStore
 from backend.memory.reflections import history_block
 from backend.memory.store import SessionStore
@@ -84,6 +86,7 @@ from backend.ops.backup import create_backup  # noqa: F401 (ops CLI 复用)
 from backend.platform import is_android
 from backend.quant.audit_store import AuditStore
 from backend.quant.compliance import EQUITY_CAPS, review_advice
+from backend.quant.goal_planner import plan_goal
 from backend.quant.portfolio import PortfolioOptimizer
 from backend.query.engine import (
     QueryAuditStore,
@@ -191,6 +194,23 @@ def _norm_symbol(raw: str) -> str:
     return sym
 
 
+def _load_debate_run(row: dict | None) -> dict | None:
+    """回放 debate_runs 时附加解析后的指标；旧记录保持 None。"""
+    if row is None:
+        return None
+    run = dict(row)
+    raw = run.pop("debate_metrics_json", "")
+    metrics: dict[str, Any] | None = None
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            metrics = parsed if isinstance(parsed, dict) else None
+        except (TypeError, json.JSONDecodeError):
+            logger.warning("辩论指标 JSON 损坏 run=%s", run.get("id", ""))
+    run["debate_metrics"] = metrics
+    return run
+
+
 class CatalogImportRequest(BaseModel):
     """本地 FinanceDatabase 目录导入（仅回环/本机模式开放）。"""
 
@@ -220,7 +240,8 @@ class SecretKeysRequest(BaseModel):
     deepseek_key: str = Field("", max_length=300)
     bocha_key: str = Field("", max_length=300)
     zhipu_search_key: str = Field("", max_length=300)
-    remove: list[str] = Field(default_factory=list, max_length=4)
+    tushare_token: str = Field("", max_length=300)
+    remove: list[str] = Field(default_factory=list, max_length=5)
 
 
 class AdvisorAssessRequest(BaseModel):
@@ -238,6 +259,25 @@ class StatementCheckRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=2000)
 
 
+class GoalPlanRequest(BaseModel):
+    """目标规划入参；额外字段直接拒绝，避免静默忽略错误假设。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    goal_type: str
+    target_amount: float
+    years: int
+    initial_principal: float = 0.0
+    periodic_contribution: float = 0.0
+    contribution_frequency: str | None = None
+    risk_level: str | None = None
+    expected_return: float | None = None
+    volatility: float | None = None
+    seed: int = 42
+    n_simulations: int = 1000
+    risk_preference: str | None = None
+
+
 class AppContext:
     """全局单例容器（app.state.ctx）。"""
 
@@ -245,9 +285,32 @@ class AppContext:
         self.settings = settings
         self.db = Database(settings.db_path)
         self.adb = AsyncDatabase(self.db)
+        # T09/T11 质量指标独立列保存；旧库原地补列，不修改辩论原文。
+        run_columns = {
+            str(row["name"]) for row in self.db.query("PRAGMA table_info(debate_runs)")}
+        if "debate_metrics_json" not in run_columns:
+            self.db.execute("ALTER TABLE debate_runs ADD COLUMN debate_metrics_json TEXT")
         self.calendar = TradeCalendar()
         self.hub = StreamHub(settings.server.replay_buffer_size)
-        self.snapshot = SnapshotService(settings, self.calendar)
+        # 设置页密钥加密库（AES-256-GCM，主密钥在数据目录 keys/master.key）
+        self.secret_store = SecretStore(
+            self.db, Path(settings.db_path).parent / "keys" / "master.key")
+        # 只读取并向数据源传递 token；任何状态/日志都不回传明文。
+        tushare_token = str(settings.data.tushare_token or "").strip()
+        if not tushare_token:
+            tushare_token = str(getattr(settings, "tushare_token", "") or "").strip()
+        if not tushare_token:
+            tushare_token = load_key("tushare_token", self.secret_store)
+        if not tushare_token:
+            # 兼容既有 TUSHARE_TOKEN 环境变量（FINAGENT_TUSHARE_TOKEN 优先）。
+            tushare_token = os.environ.get("TUSHARE_TOKEN", "").strip()
+        provider_kwargs = {
+            "tushare_token": tushare_token,
+            "secret_store": self.secret_store,
+        }
+        self.data_provider = build_provider(settings, **provider_kwargs)
+        self.snapshot = SnapshotService(
+            settings, self.calendar, provider=self.data_provider)
         self.precompute = PrecomputeService()
         self.snapshot.set_precompute(self.precompute.precompute)
         self.market = MarketTools(
@@ -256,6 +319,7 @@ class AppContext:
             kline_cache_ttl=settings.data.kline_cache_ttl,
             cassette_dir=settings.cassette_dir,
             demo_mode=settings.app.demo_mode,
+            provider=self.data_provider,
         )
         self.sessions = SessionStore(self.db)
         self.decisions = DecisionStore(self.db)
@@ -286,9 +350,6 @@ class AppContext:
             # Android 内嵌形态：无独立 CPython，自由代码沙箱强制关闭（诚实降级）
             settings.sandbox.enabled = False
         self.sandbox = SandboxService(self.db, settings, self.datasets)
-        # 设置页密钥加密库（AES-256-GCM，主密钥在数据目录 keys/master.key）
-        self.secret_store = SecretStore(
-            self.db, Path(settings.db_path).parent / "keys" / "master.key")
         self.data_tools = DataTools(self.catalog, self.datasets, self.query,
                                     self.analysis, self.reports)
         # M7 信号 / M10 仿真执行（进程内单账户，重启即重置——教学演示语义）
@@ -497,7 +558,9 @@ class AppContext:
             run_store=self.run_store, tool_store=self.tool_store,
             plan_enabled=bool(s.agent.plan_enabled),
             self_critique_enabled=bool(s.agent.self_critique_enabled))
-        self.debate = DebateOrchestrator(self.gateway, reg, s.llm.debate_rounds)
+        self.debate = DebateOrchestrator(
+            self.gateway, reg, s.llm.debate_rounds,
+            score_threshold=s.llm.debate_score_threshold)
 
         # 快照预计算 fetcher 接到 market 工具
         self.precompute.set_fetcher(self.market.get_kline_raw)
@@ -713,6 +776,61 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "fuse_open": today >= cap,
                 "by_model": ctx.db.export_cost_breakdown(),
                 "disclaimer": DISCLAIMER}
+
+    @app.get("/api/memory/attribution_stats")
+    async def memory_attribution_stats(
+        symbol: str = Query("", max_length=32),
+        category: str = Query("", max_length=32),
+        status: str = Query("", max_length=32),
+        verdict: str = Query("", max_length=40),
+        decision_id: int | None = Query(None, ge=1),
+        debate_run_id: str = Query("", max_length=120),
+        agent_run_id: str = Query("", max_length=120),
+        run_id: str = Query("", max_length=120),
+        horizon_days: int | None = Query(None, ge=1, le=1000),
+        start: str = Query("", max_length=20),
+        end: str = Query("", max_length=20),
+        from_: str = Query("", alias="from", max_length=20),
+        to: str = Query("", max_length=20),
+        date_from: str = Query("", max_length=20),
+        date_to: str = Query("", max_length=20),
+        created_from: str = Query("", max_length=32),
+        created_to: str = Query("", max_length=32),
+        limit: int = Query(100, ge=1, le=500),
+        offset: int = Query(0, ge=0),
+    ):
+        """T+N 归因聚合与明细；accuracy 仅在存在人工核对样本时计算。"""
+        filters = {
+            "symbol": symbol, "category": category, "status": status,
+            "verdict": verdict, "decision_id": decision_id,
+            "debate_run_id": debate_run_id,
+            "agent_run_id": agent_run_id, "run_id": run_id,
+            "horizon_days": horizon_days, "start": start, "end": end,
+            "from": from_, "to": to,
+            "date_from": date_from, "date_to": date_to,
+            "created_from": created_from, "created_to": created_to,
+            "limit": limit, "offset": offset,
+        }
+        try:
+            result = await asyncio.to_thread(
+                AttributionStore(ctx.db).stats, filters)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail={
+                "code": "INVALID_ATTRIBUTION_FILTER",
+                "message": str(e),
+                "hint": "请检查 symbol/category/status/日期等过滤参数；"
+                        "category 仅支持 DATA_STALE/DEBATE_BIAS/FORMULA_MISFIT/UNKNOWN。",
+            }) from e
+        # 当前表没有人工正确性标注字段，不能把模型自评分或收益正负包装成准确率。
+        result.update({
+            "accuracy": None,
+            "accuracy_sample_count": 0,
+            "accuracy_status": "unavailable_without_human_labels",
+            "accuracy_note": "尚无人工标注的归因正确性样本，accuracy 为 null（不是 0）。",
+            "disclaimer": "归因仅用于复盘教学，不代表投资建议；样本量与收益均值"
+                          "不构成未来表现或准确率保证。",
+        })
+        return result
 
     @app.get("/api/decisions/{symbol}")
     async def decision_history(symbol: str):
@@ -1019,11 +1137,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ---------- 设置页：API 密钥（AES-256 加密存储） ----------
 
     UI_SECRET_KEYS = ("glm_key", "deepseek_key", "bocha_key", "zhipu_search_key")
+    OPTIONAL_SECRET_KEYS = ("tushare_token",)
+    MANAGED_SECRET_KEYS = (*UI_SECRET_KEYS, *OPTIONAL_SECRET_KEYS)
 
-    def _secret_statuses() -> list[dict]:
-        stored = ctx.secret_store.configured(list(UI_SECRET_KEYS))
+    def _secret_statuses(names=UI_SECRET_KEYS) -> list[dict]:
+        stored = ctx.secret_store.configured(list(names))
         statuses = []
-        for name in UI_SECRET_KEYS:
+        for name in names:
             # 读取优先级提示：env/keyring/.env 优先于 UI 保存值
             env_name = KEY_ENV_MAP.get(name, f"FINAGENT_{name.upper()}")
             overridden = bool(os.environ.get(env_name, "").strip())
@@ -1040,13 +1160,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/settings/keys")
     async def secret_keys_status():
-        """只返回配置状态，绝不回传明文。"""
-        return {"keys": _secret_statuses(), "disclaimer": DISCLAIMER}
+        """只返回配置状态，绝不回传明文；optional_keys 为可选数据源。"""
+        names = UI_SECRET_KEYS if is_android() else MANAGED_SECRET_KEYS
+        return {"keys": _secret_statuses(names),
+                "optional_keys": _secret_statuses(OPTIONAL_SECRET_KEYS),
+                "disclaimer": DISCLAIMER}
 
     @app.post("/api/settings/keys")
     async def secret_keys_save(req: SecretKeysRequest):
         saved, removed = [], []
-        for name in UI_SECRET_KEYS:
+        for name in MANAGED_SECRET_KEYS:
             value = getattr(req, name, "").strip()
             if value:
                 try:
@@ -1055,11 +1178,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     raise HTTPException(status_code=400, detail=str(e)) from e
                 saved.append(name)
         for name in req.remove:
-            if name in UI_SECRET_KEYS and ctx.secret_store.delete_secret(name):
+            if name in MANAGED_SECRET_KEYS and ctx.secret_store.delete_secret(name):
                 removed.append(name)
         return {"saved": saved, "removed": removed,
                 "keys": _secret_statuses(),
-                "hint": "密钥已 AES-256-GCM 加密落库；重启应用后对 LLM/搜索链路生效。",
+                "optional_keys": _secret_statuses(OPTIONAL_SECRET_KEYS),
+                "hint": "密钥已 AES-256-GCM 加密落库；重启应用后对 LLM/搜索/数据源链路生效。",
                 "disclaimer": DISCLAIMER}
 
     # ---------- M7 信号与组合看板 ----------
@@ -1234,6 +1358,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                             "disclaimer": DISCLAIMER}}
         return {**result, "disclaimer": DISCLAIMER}
 
+    @app.post("/api/advisor/goal")
+    async def advisor_goal(request: Request):
+        """目标规划：请求体先经 Pydantic 校验，再由 plan_goal 做领域校验。"""
+        try:
+            req = await request.json()
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+            raise HTTPException(status_code=400, detail={
+                "code": "INVALID_GOAL_JSON",
+                "message": f"请求体不是合法 JSON: {e}",
+                "hint": "请发送 Content-Type: application/json 的合法 JSON 对象。",
+            }) from e
+        try:
+            params = GoalPlanRequest.model_validate(req)
+            payload = params.model_dump()
+            # 数值范围/整数性以 plan_goal 为唯一口径；保留原始值，避免 v1 强制取整。
+            payload = {
+                key: req.get(key, default)
+                for key, default in payload.items()
+            }
+            result = await asyncio.to_thread(plan_goal, **payload)
+        except ValidationError as e:
+            raise HTTPException(status_code=400, detail={
+                "code": "INVALID_GOAL_REQUEST",
+                "message": f"目标规划参数校验失败: {e}",
+                "hint": "请检查必填 goal_type/target_amount/years 及字段类型；"
+                        "不支持额外字段。",
+            }) from e
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail={
+                "code": "INVALID_GOAL_PARAMETERS",
+                "message": str(e),
+                "hint": "target_amount 必须为正数，years 为 1-1000 的整数；"
+                        "初始本金/每期投入不能为负，定期投入须明确 monthly 或 annual，"
+                        "risk_level 使用 R1-R5。",
+            }) from e
+        # plan 为稳定嵌套视图；顶层同时展开常用字段，兼容现有看板消费方式。
+        return {"ok": True, "plan": result, **result}
+
     @app.post("/api/advisor/statement")
     async def advisor_statement(req: StatementCheckRequest):
         review = review_advice({}, "R3", statement=req.text)
@@ -1311,7 +1473,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if mode == "debate":
             symbol = _extract_symbol(req.message)
             if symbol:
-                history_block_text = history_block(ctx.decisions.history_for(symbol))
+                # 传 DecisionStore 而非 history 列表：可同时读取新归因表与旧反思，
+                # 仅注入同标的、已结算的教训（内部有条数与字符上限）。
+                history_block_text = history_block(ctx.decisions, symbol)
 
         rendered = await _maybe_summarize(history)
 
@@ -1410,11 +1574,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     verdict=str(result.get("report", {}).get("verdict", "neutral")),
                     status="review" if result.get("verification_required") else "ok",
                     datapack=str(result.get("datapack") or ""))
+                ctx.db.execute(
+                    "UPDATE debate_runs SET debate_metrics_json=? WHERE id=?",
+                    (json.dumps(result.get("debate_metrics") or {},
+                                ensure_ascii=False, sort_keys=True, default=str),
+                     result["debate_run_id"]))
             except Exception:
                 logger.exception("辩论审计落库失败")
         stream.publish("message_delta", {"text": json.dumps(
             {"type": "report", "report": result["report"],
              "debate": {k: v for k, v in result["debate"].items()},
+             "debate_metrics": result.get("debate_metrics"),
              "datapack": result["datapack"][:2000]},
             ensure_ascii=False, default=str)})
         report = result.get("report", {})
@@ -1435,9 +1605,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "rounds": result["debate"].get("rounds", 0) + 1,
             "tool_stats": {"calls": len(result["raw_tool_results"])},
             "mode": "debate",
+            "debate_run_id": result.get("debate_run_id", ""),
+            "debate_metrics": result.get("debate_metrics"),
+            "needs_extra_round": result["debate"].get("needs_extra_round", False),
+            "confidence_penalty": result["debate"].get("confidence_penalty", 0.0),
+            "verification_note": result["debate"].get("verification_note", ""),
             "disclaimer": DISCLAIMER,
         })
-        return {"report": report, "debate": result["debate"]}
+        return {"report": report, "debate": result["debate"],
+                "debate_metrics": result.get("debate_metrics"),
+                "needs_extra_round": result.get("needs_extra_round", False),
+                "confidence_penalty": result.get("confidence_penalty", 0.0),
+                "verification_note": result.get("verification_note", ""),
+                "verification_required": result.get("verification_required", False),
+                "debate_run_id": result.get("debate_run_id", "")}
 
     async def _maybe_summarize(history: list[dict]) -> list[dict]:
         """触发条件：tokens > 20k 或轮次 > 20 → 分层摘要（economy）+ 事实回读校验。"""
@@ -1471,7 +1652,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "无匹配的挂起提问（可能已超时）")
         return {"ok": True}
 
-    # ---------- 辩论 checkpoint 续跑 ----------
+    # ---------- 辩论质量指标与 checkpoint 续跑 ----------
+
+    @app.get("/api/debate/{run_id}")
+    async def debate_detail(run_id: str):
+        from backend.engine.committee import load_audit
+
+        audit = await asyncio.to_thread(load_audit, ctx.db, run_id)
+        if audit is None:
+            raise HTTPException(status_code=404, detail={
+                "code": "DEBATE_RUN_NOT_FOUND", "message": f"debate_run 不存在: {run_id}",
+                "hint": "请确认 run_id；旧记录若没有指标，debate_metrics 返回 null。"})
+        run = _load_debate_run(audit.get("run"))
+        return {"run": run, "sections": audit.get("sections", []),
+                "debate_metrics": (run or {}).get("debate_metrics"),
+                "disclaimer": DISCLAIMER}
 
     @app.post("/api/debate/{run_id}/resume")
     async def debate_resume(run_id: str, req: dict = Body(default={})):
@@ -1484,6 +1679,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         row = load_audit(ctx.db, run_id)
         if row is None:
             raise HTTPException(404, f"debate_run 不存在: {run_id}")
+        row["run"] = _load_debate_run(row.get("run"))
         datapack = str(row["run"].get("datapack") or "").strip()
         if not datapack:
             raise HTTPException(409, "该辩论无 DataPack checkpoint（旧版本落库），请全链重跑")
@@ -1499,6 +1695,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"ok": True, "resumed": True, "session_id": sid,
                 "debate_run_id": result.get("debate_run_id"),
                 "report": result.get("report"),
+                "debate": result.get("debate"),
+                "debate_metrics": result.get("debate_metrics"),
+                "needs_extra_round": result.get("needs_extra_round", False),
+                "confidence_penalty": result.get("confidence_penalty", 0.0),
+                "verification_note": result.get("verification_note", ""),
                 "verification_required": result.get("verification_required")}
 
     # ---------- 静态托管（前端构建产物；相对路径三端同源） ----------
