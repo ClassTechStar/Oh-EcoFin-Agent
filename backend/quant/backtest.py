@@ -20,6 +20,15 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from backend.quant.strategies import (
+    STRATEGIES,
+    BollingerStrategy,
+    GridStrategy,
+    MACDStrategy,
+    RSIStrategy,
+    normalize_params,
+)
+
 logger = logging.getLogger(__name__)
 
 COMMISSION_RATE = 0.00025
@@ -31,6 +40,7 @@ INIT_CASH = 1_000_000
 LOT_SIZE = 100
 #: 权益曲线返回上限（曲线会进模型上下文，避免 token 爆炸）
 CURVE_LIMIT = 1200
+_UNSET = object()
 
 
 def validate_columns(df: pd.DataFrame) -> None:
@@ -181,6 +191,17 @@ class DualMAStrategy:
         return out
 
 
+#: 统一策略注册表（dual_ma 由本文件实现，其余见 strategies.py）。
+STRATEGY_REGISTRY = {
+    "dual_ma": DualMAStrategy,
+    "macd": MACDStrategy,
+    "rsi": RSIStrategy,
+    "bollinger": BollingerStrategy,
+    "grid": GridStrategy,
+    **STRATEGIES,
+}
+
+
 @dataclass
 class BacktestMetrics:
     total_return: float
@@ -236,6 +257,37 @@ def pair_round_trips(executions: list[dict]) -> list[dict]:
     return trips
 
 
+def pair_lot_round_trips(executions: list[dict]) -> list[dict]:
+    """网格多仓位回合：FIFO 配对，允许同日多笔买入和逐档卖出。"""
+    open_buys: list[dict] = []
+    trips: list[dict] = []
+    for execution in executions:
+        if execution["side"] == "buy":
+            entry = dict(execution)
+            entry["original_size"] = int(execution["size"])
+            open_buys.append(entry)
+            continue
+        remaining = int(execution["size"])
+        while remaining > 0 and open_buys:
+            entry = open_buys[0]
+            size = min(remaining, int(entry["size"]))
+            original_size = int(entry.get("original_size", entry["size"]))
+            buy_fee = entry["commission"] * size / original_size
+            sell_fee = execution["commission"] * size / execution["size"]
+            pnl = ((execution["price"] - entry["price"]) * size
+                   - buy_fee - sell_fee)
+            trips.append({
+                "entry_date": entry["date"], "exit_date": execution["date"],
+                "entry_price": entry["price"], "exit_price": execution["price"],
+                "size": size, "pnl": round(pnl, 2),
+            })
+            entry["size"] -= size
+            remaining -= size
+            if entry["size"] == 0:
+                open_buys.pop(0)
+    return trips
+
+
 def _cost_model(slippage: float = SLIPPAGE_RATE) -> dict:
     """成本模型显式回传（让「扣了多少」可复核，而非埋在实现里）。"""
     return {
@@ -247,15 +299,27 @@ def _cost_model(slippage: float = SLIPPAGE_RATE) -> dict:
     }
 
 
-def run_backtest(df: pd.DataFrame, symbol: str, fast: int = 5, slow: int = 20,
-                 cash: float = INIT_CASH,
-                 slippage: float = SLIPPAGE_RATE) -> dict:
-    """双均线回测主入口（同步函数，调用方在线程池执行）。
+def run_backtest(df: pd.DataFrame, symbol: str, fast: int | None | object = _UNSET,
+                 slow: int | None | object = _UNSET, cash: float = INIT_CASH,
+                 slippage: float = SLIPPAGE_RATE, strategy: str = "dual_ma",
+                 params: dict | None = None, **strategy_params) -> dict:
+    """策略回测主入口（同步函数，调用方在线程池执行）。
 
-    返回结构对齐「可信回测」契约：metrics / cost_model / skipped / executions /
-    trades / equity_curve / data_asof / provider / warnings。
+    ``fast/slow`` 的位置参数与旧双均线调用兼容；其他策略参数可直接以关键字
+    传入，也可通过 ``params`` 字典传入。返回结构保持既有「可信回测」契约：
+    metrics / cost_model / skipped / executions / trades / equity_curve /
+    data_asof / provider / warnings。
     """
     import backtrader as bt
+
+    raw_params = dict(params or {})
+    # _UNSET 区分"未传 fast/slow"与"显式传 None"，后者必须被校验拒绝。
+    if fast is not _UNSET:
+        raw_params["fast"] = fast
+    if slow is not _UNSET:
+        raw_params["slow"] = slow
+    raw_params.update(strategy_params)
+    clean_params = normalize_params(strategy, raw_params)
 
     warnings: list[str] = []
     if df is None or df.empty:
@@ -265,7 +329,12 @@ def run_backtest(df: pd.DataFrame, symbol: str, fast: int = 5, slow: int = 20,
     if len(df) < 60:
         warnings.append(f"样本偏少: {len(df)} 根（指标预热可能不足）")
 
-    strategy_cls = DualMAStrategy.build(symbol, fast, slow)
+    # Backtrader 的 EMA/SMMA 在数据短于自身预热期时，runonce 可能越界。
+    # 新指标策略统一用事件模式，也保证完整/截断区间走同一执行路径；
+    # 双均线保持原 runonce 行为与逐字节结果。
+    runonce = strategy == "dual_ma"
+
+    strategy_cls = STRATEGY_REGISTRY[strategy].build(symbol, **clean_params)
     cerebro = build_cerebro(df, symbol, strategy_cls,
                             {"pct_limit": limit_pct_for(symbol)}, cash,
                             slippage=slippage)
@@ -279,24 +348,27 @@ def run_backtest(df: pd.DataFrame, symbol: str, fast: int = 5, slow: int = 20,
     cerebro.addanalyzer(_TradeRecorder, _name="recorder")
     cerebro.addanalyzer(bt.analyzers.TimeReturn, _name="timereturn",
                         timeframe=bt.TimeFrame.Days)
-    result = cerebro.run()[0]
+    result = cerebro.run(runonce=runonce)[0]
     analysis = result.analyzers.timereturn.get_analysis()
     returns = pd.Series(analysis).astype(float)
-    m = metrics_from_returns(returns, trade_pnls)
-
     executions = list(getattr(result, "executions", []))
     equity = list(getattr(result, "equity", []))
     skipped = dict(getattr(result, "skipped", {}))
+    trades = (pair_lot_round_trips(executions) if strategy == "grid"
+              else pair_round_trips(executions))
+    if strategy == "grid":
+        trade_pnls = [t["pnl"] for t in trades]
+    m = metrics_from_returns(returns, trade_pnls)
 
     return {
         "ok": True,
         "symbol": symbol,
-        "params": {"fast": fast, "slow": slow},
+        "params": clean_params,
         "metrics": m.__dict__,
         "final_value": round(float(cerebro.broker.getvalue()), 2),
         # —— 审计字段 ——
         "executions": executions,
-        "trades": pair_round_trips(executions),
+        "trades": trades,
         "equity_curve": equity[-CURVE_LIMIT:],
         # 日收益率序列（与 metrics 同源；walk-forward bootstrap CI / 前端误差棒复用）
         "daily_returns": [round(float(x), 6) for x in returns.values],
@@ -311,18 +383,90 @@ def run_backtest(df: pd.DataFrame, symbol: str, fast: int = 5, slow: int = 20,
 
 
 def grid_search(df: pd.DataFrame, symbol: str,
-                grid: list[dict] | None = None) -> tuple[dict, float, list[dict]]:
-    """样本内参数寻优（全参数网格）。返回 (best_params, best_sharpe, 全部结果)。"""
-    grid = grid or DualMAStrategy.grid()
+                grid: list[dict] | None = None, strategy: str = "dual_ma",
+                cash: float = INIT_CASH,
+                slippage: float = SLIPPAGE_RATE,
+                raise_invalid: bool = False) -> tuple[dict, float, list[dict]]:
+    """样本内参数寻优（全参数网格）。返回 (best_params, best_sharpe, 全部结果)。
+
+    默认保持双均线旧行为：单个组合失败后记录并跳过。显式 ``raise_invalid``
+    可让调用方在参数网格全部非法时得到可读 ValueError。
+    """
+    if strategy == "dual_ma" and grid is None:
+        grid = DualMAStrategy.grid()
+    else:
+        grid = grid or STRATEGY_REGISTRY[strategy].grid()
     results = []
+    errors = []
     for params in grid:
         try:
-            r = run_backtest(df, symbol, **params)
-            results.append({**params, "sharpe": r["metrics"]["sharpe"],
+            r = run_backtest(df, symbol, strategy=strategy, params=params,
+                             cash=cash, slippage=slippage)
+            if not r.get("ok"):
+                raise ValueError(r.get("reason", "回测失败"))
+            results.append({**r["params"], "sharpe": r["metrics"]["sharpe"],
                             "total_return": r["metrics"]["total_return"]})
         except Exception as e:
-            logger.warning("网格参数 %s 回测失败: %s", params, e)
+            errors.append(str(e))
+            logger.warning("策略 %s 网格参数 %s 回测失败: %s", strategy, params, e)
     if not results:
-        raise RuntimeError("全网格回测失败")
+        detail = f": {errors[0]}" if raise_invalid and errors else ""
+        raise RuntimeError(f"全网格回测失败{detail}")
     best = max(results, key=lambda x: x["sharpe"])
-    return {"fast": best["fast"], "slow": best["slow"]}, best["sharpe"], results
+    best_params = normalize_params(
+        strategy,
+        {k: v for k, v in best.items() if k not in {"sharpe", "total_return"}},
+    )
+    return best_params, best["sharpe"], results
+
+
+def walk_forward_strategy(df: pd.DataFrame, symbol: str, *, strategy: str,
+                          param_grid: list[dict] | None = None,
+                          max_folds: int = 4, train: int = 504, oos: int = 126,
+                          step: int = 126, cash: float = INIT_CASH,
+                          slippage: float = SLIPPAGE_RATE) -> dict:
+    """策略无关的 walk-forward；折分、CI 与结果字段复用 walkforward.py。"""
+    from backend.quant.walkforward import (
+        bootstrap_sharpe_ci,
+        make_folds,
+    )
+
+    normalize_params(strategy, {})  # 提前拒绝未知策略；参数错误由网格逐项报告。
+    folds = make_folds(df, train=train, oos=oos, step=step, max_folds=max_folds)
+    results = []
+    for fold in folds:
+        best_params, is_sharpe, _ = grid_search(
+            fold.train_df, symbol, grid=param_grid, strategy=strategy,
+            cash=cash, slippage=slippage, raise_invalid=True,
+        )
+        oos_result = run_backtest(
+            fold.oos_df, symbol, strategy=strategy, params=best_params,
+            cash=cash, slippage=slippage,
+        )
+        if not oos_result.get("ok"):
+            raise ValueError(f"{symbol} 样本外回测失败: {oos_result.get('reason', '')}")
+        oos_sharpe = oos_result["metrics"]["sharpe"]
+        ci = bootstrap_sharpe_ci(oos_result.get("daily_returns") or [])
+        decay = oos_sharpe / max(is_sharpe, 1e-9)
+        results.append({
+            "fold_id": fold.fold_id, "best_params": best_params,
+            "is_sharpe": is_sharpe, "oos_sharpe": oos_sharpe,
+            "oos_sharpe_ci": ci, "decay": round(decay, 3),
+            "oos_return": oos_result["metrics"]["total_return"],
+        })
+
+    avg_decay = sum(r["decay"] for r in results) / len(results) if results else 0.0
+    ci_lo = (round(sum(r["oos_sharpe_ci"][0] for r in results) / len(results), 3)
+             if results else 0.0)
+    ci_hi = (round(sum(r["oos_sharpe_ci"][1] for r in results) / len(results), 3)
+             if results else 0.0)
+    return {
+        "ok": bool(results), "symbol": symbol, "strategy": strategy,
+        "folds": results, "avg_decay": round(avg_decay, 3),
+        "n_folds": len(results), "oos_sharpe_ci": [ci_lo, ci_hi],
+        "interpretation": (
+            f"样本外夏普相对样本内平均衰减至 {avg_decay:.0%}"
+            f"（bootstrap 95% CI [{ci_lo}, {ci_hi}]）——样本内最优参数不能直接实盘"
+            if results else "数据不足，无法切折"
+        ),
+    }
