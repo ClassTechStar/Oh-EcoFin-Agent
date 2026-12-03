@@ -8,7 +8,7 @@ import logging
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.data.ratelimit import TokenBucket
-from backend.quant.backtest import run_backtest
+from backend.quant.backtest import run_backtest, walk_forward_strategy
 from backend.quant.factors import factor_ic_table
 from backend.quant.walkforward import walk_forward
 
@@ -19,6 +19,8 @@ class BacktestParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     symbol: str = Field(..., description="6位A股代码")
+    strategy: str = Field("dual_ma", description="dual_ma/macd/rsi/boll/grid")
+    params: dict = Field(default_factory=dict, description="策略参数（优先于 fast/slow）")
     fast: int = Field(5, ge=5, le=20, description="快线周期（双均线）")
     slow: int = Field(20, ge=20, le=120, description="慢线周期（须大于快线）")
     days: int = Field(500, ge=120, le=500, description="回测数据天数")
@@ -83,13 +85,19 @@ class QuantTools:
         return await self.market.get_kline_raw(symbol, days, "hfq")
 
     async def run_backtest_tool(self, symbol: str, fast: int = 5, slow: int = 20,
-                                days: int = 500) -> dict:
+                                days: int = 500, strategy: str = "dual_ma",
+                                params: dict | None = None) -> dict:
         df = await self._get_df(symbol, days)
         if len(df) < 60:
             return {"ok": False, "reason": f"K线数据不足: {len(df)} 行"}
         loop = asyncio.get_running_loop()
+        strategy_params = dict(params or {})
+        if strategy == "dual_ma":
+            strategy_params.setdefault("fast", fast)
+            strategy_params.setdefault("slow", slow)
         result = await loop.run_in_executor(
-            None, lambda: run_backtest(df, symbol, fast, slow))
+            None, lambda: run_backtest(df, symbol, strategy=strategy,
+                                       params=strategy_params))
         if result.get("ok") and self.store is not None:
             try:
                 result["run_id"] = await loop.run_in_executor(
@@ -99,12 +107,19 @@ class QuantTools:
                 result.setdefault("warnings", []).append(f"回测结果落库失败: {e}")
         return result
 
-    async def walk_forward_tool(self, symbol: str, max_folds: int = 4) -> dict:
+    async def walk_forward_tool(self, symbol: str, max_folds: int = 4,
+                                strategy: str = "dual_ma",
+                                params: dict | None = None) -> dict:
         df = await self._get_df(symbol, 500)
         if len(df) < 630:  # 504 训练 + 126 样本外
             return {"ok": False,
                     "reason": f"数据不足切折: {len(df)} 行（需 ≥630，2年训练+6月样本外）"}
         loop = asyncio.get_running_loop()
+        if strategy != "dual_ma":
+            return await loop.run_in_executor(
+                None, lambda: walk_forward_strategy(
+                    df, symbol, strategy=strategy, max_folds=max_folds,
+                    param_grid=([params] if params else None)))
         return await loop.run_in_executor(
             None, lambda: walk_forward(df, symbol, max_folds))
 
