@@ -366,7 +366,7 @@ async def main() -> None:
         header += ("> ⚠️ mock 模式输出：由确定性模拟网关生成，仅验证评估管线"
                    "（路由/指标/落盘）连通性，不代表任何模型真实表现；"
                    "正式消融结论须使用真实密钥运行。\n\n")
-    (out_dir / f"ablation_{stamp}.md").write_text(
+    (out_dir / f"ablation_{stamp}{'_mock' if args.mock else ''}.md").write_text(
         header + md + "\n", encoding="utf-8")
     with open(out_dir / "ablation_results.jsonl", "w", encoding="utf-8") as f:
         for r in results:

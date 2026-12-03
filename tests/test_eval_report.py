@@ -1,0 +1,133 @@
+"""消融报告生成与 mock/real 防混淆门禁测试。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from scripts.gen_report import ReportError, aggregate_rows, generate
+from scripts.validate_eval_results import ValidationError, validate_results_dir
+
+
+def _make_results(tmp_path: Path, *, mode: str = "mock", rows=None,
+                  meta_mode: str | None = None, md_name: str | None = None,
+                  warning: bool = True) -> Path:
+    out = tmp_path / "results"
+    out.mkdir(parents=True)
+    rows = rows if rows is not None else [
+        {"task_id": f"t{i}", "config": "A", "repeat": rep, "mode": mode,
+         "rubric_score": 0.5 + i * 0.01, "numeric_support_rate": 0.8,
+         "tool_recall": 1.0, "rounds": 2, "tokens_in": 100,
+         "tokens_out": 50, "cost_cents": 1}
+        for rep in range(2) for i in range(3)]
+    (out / "ablation_results.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n",
+        encoding="utf-8")
+    (out / "meta.json").write_text(json.dumps({
+        "mode": meta_mode if meta_mode is not None else mode,
+        "configs": ["A"], "repeat": 2, "tasks": 3}), encoding="utf-8")
+    name = md_name or f"ablation_20260101_000000{'_mock' if mode == 'mock' else ''}.md"
+    text = "# 消融矩阵结果\n\n"
+    if warning and mode == "mock":
+        text += "> mock 模式输出：确定性模拟网关，不代表真实表现。\n"
+    (out / name).write_text(text, encoding="utf-8")
+    return out
+
+
+def test_aggregate_uses_repeat_as_statistical_unit():
+    rows = [
+        {"task_id": "t1", "config": "A", "repeat": 0, "rubric_score": 0.2,
+         "numeric_support_rate": 0.5, "tool_recall": 1, "rounds": 1,
+         "tokens_in": 10, "tokens_out": 5, "cost_cents": 0},
+        {"task_id": "t2", "config": "A", "repeat": 0, "rubric_score": 0.4,
+         "numeric_support_rate": 0.7, "tool_recall": 1, "rounds": 1,
+         "tokens_in": 10, "tokens_out": 5, "cost_cents": 0},
+        {"task_id": "t1", "config": "A", "repeat": 1, "rubric_score": 0.8,
+         "numeric_support_rate": 0.9, "tool_recall": 1, "rounds": 1,
+         "tokens_in": 10, "tokens_out": 5, "cost_cents": 0},
+        {"task_id": "t2", "config": "A", "repeat": 1, "rubric_score": 1.0,
+         "numeric_support_rate": 1.0, "tool_recall": 1, "rounds": 1,
+         "tokens_in": 10, "tokens_out": 5, "cost_cents": 0},
+    ]
+    table = aggregate_rows(rows)
+    score = table["A"]["metrics"]["rubric_score"]
+    assert score["mean"] == pytest.approx(0.6)  # repeat 均值 0.3 / 0.9
+    assert score["std"] == pytest.approx(0.3 * 2 ** 0.5)
+    assert table["A"]["n_tasks"] == 2 and table["A"]["n_repeats"] == 2
+
+
+def test_aggregate_rejects_missing_config_or_bad_number():
+    with pytest.raises(ReportError):
+        aggregate_rows([{"config": "", "repeat": 0}])
+    with pytest.raises(ReportError):
+        aggregate_rows([{"config": "A", "repeat": 0, "rounds": "many"}])
+
+
+def test_generate_mock_report_and_pdf_missing_is_explicit(tmp_path):
+    results = _make_results(tmp_path)
+    out = tmp_path / "docs"
+    summary = generate(results, out, pdf=True)
+    text = Path(summary["markdown"]).read_text(encoding="utf-8")
+    assert "mock 管线验证报告" in text and "不得作为论文" in text
+    assert "0.510±" in text or "0.520±" in text
+    assert summary["pdf"] == ""
+    assert "未" in summary["pdf_status"]
+
+
+def test_generate_real_report(tmp_path):
+    results = _make_results(tmp_path, mode="real")
+    summary = generate(results, tmp_path / "out", require_real=True)
+    text = Path(summary["markdown"]).read_text(encoding="utf-8")
+    assert "模式：**real**" in text
+    assert "mock 管线验证报告" not in text
+
+
+def test_validation_accepts_mock_and_real(tmp_path):
+    assert validate_results_dir(_make_results(tmp_path))["rows"] == 6
+    real_dir = _make_results(tmp_path / "real", mode="real")
+    assert validate_results_dir(real_dir, require_real=True)["mode"] == "real"
+
+
+@pytest.mark.parametrize("mutation", [
+    "missing_meta", "bad_mode", "row_mode_mismatch", "mock_filename",
+    "mock_warning", "real_contains_mock_row",
+])
+def test_validation_rejects_confusion(tmp_path, mutation):
+    if mutation == "real_contains_mock_row":
+        rows = [{"task_id": "t1", "config": "A", "repeat": 0, "mode": "mock"}]
+        path = _make_results(tmp_path, mode="real", rows=rows)
+    else:
+        path = _make_results(tmp_path)
+    if mutation == "missing_meta":
+        (path / "meta.json").unlink()
+    elif mutation == "bad_mode":
+        (path / "meta.json").write_text('{"mode": "staging"}', encoding="utf-8")
+    elif mutation == "row_mode_mismatch":
+        lines = (path / "ablation_results.jsonl").read_text(encoding="utf-8").splitlines()
+        row = json.loads(lines[0])
+        row["mode"] = "real"
+        lines[0] = json.dumps(row)
+        (path / "ablation_results.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    elif mutation == "mock_filename":
+        md = next(path.glob("ablation_*.md"))
+        md.rename(path / md.name.replace("_mock", ""))
+    elif mutation == "mock_warning":
+        md = next(path.glob("ablation_*.md"))
+        md.write_text("# 消融矩阵结果\n", encoding="utf-8")
+    with pytest.raises(ValidationError):
+        validate_results_dir(path)
+
+
+def test_require_real_rejects_mock(tmp_path):
+    with pytest.raises(ValidationError):
+        validate_results_dir(_make_results(tmp_path), require_real=True)
+
+
+def test_legacy_mode_requires_explicit_choice(tmp_path):
+    path = _make_results(tmp_path)
+    (path / "meta.json").unlink()
+    with pytest.raises(ValidationError):
+        validate_results_dir(path)
+    assert validate_results_dir(path, legacy_mode="mock")["mode"] == "mock"
