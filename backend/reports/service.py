@@ -88,6 +88,9 @@ class ReportService:
                                                    "block_title": title},
                     "warnings": [], "chart": None, "chart_image": "",
                 })
+                if block.citations:
+                    blocks[-1]["citations"] = [
+                        c.model_dump(mode="json") for c in block.citations]
                 sources.append(blocks[-1]["source"])
                 continue
 
@@ -132,6 +135,9 @@ class ReportService:
                     "warnings": result.get("warnings") or [],
                     "source": source,
                 })
+                if block.citations:
+                    blocks[-1]["citations"] = [
+                        c.model_dump(mode="json") for c in block.citations]
                 sources.append(source)
                 continue
 
@@ -168,6 +174,9 @@ class ReportService:
                 "truncated": result["truncated"], "warnings": [],
                 "chart": None, "chart_image": "", "source": source,
             })
+            if block.citations:
+                blocks[-1]["citations"] = [
+                    c.model_dump(mode="json") for c in block.citations]
             sources.append(source)
 
         spec = {
@@ -177,13 +186,14 @@ class ReportService:
             "status": "auditing",
             "created_at": created_at,
             "request": request.model_dump(mode="json"),
+            "citations": [c.model_dump(mode="json") for c in request.citations],
             "blocks": blocks,
             "sources": sources,
             "datasets": sorted(datasets.values(), key=lambda d: str(d.get("name"))),
             "max_table_rows": int(self.settings.reports.max_table_rows),
             "disclaimer": DISCLAIMER,
         }
-        spec["spec_hash"] = payload_hash({
+        hash_payload = {
             "title": spec["title"],
             "subtitle": spec["subtitle"],
             "blocks": spec["blocks"],
@@ -191,7 +201,11 @@ class ReportService:
             "datasets": spec["datasets"],
             "max_table_rows": spec["max_table_rows"],
             "disclaimer": spec["disclaimer"],
-        })
+        }
+        if spec["citations"]:
+            # 空引用不改变旧报告的哈希口径；新引用参与复现校验。
+            hash_payload["citations"] = spec["citations"]
+        spec["spec_hash"] = payload_hash(hash_payload)
         spec["manifest"] = self._build_manifest(spec)
 
         try:

@@ -106,6 +106,85 @@ def tool_recall(called: list[str], expected: list[str]) -> tuple[float, list, li
     return recall, missing, extra
 
 
+def _source_field(source, key: str, default=""):
+    if isinstance(source, dict):
+        return source.get(key, default)
+    return getattr(source, key, default)
+
+
+def _as_source_list(payload) -> list:
+    """接受搜索响应、报告/citations 容器、对象或直接的来源列表。"""
+    if payload is None:
+        return []
+    source_keys = ("n", "grade", "url", "title", "excerpt", "source", "tool")
+    if not isinstance(payload, (dict, list, tuple)):
+        if any(hasattr(payload, key) for key in ("news", "citations", "results")):
+            for key in ("citations", "news", "results"):
+                value = getattr(payload, key, None)
+                if isinstance(value, (list, tuple)):
+                    return list(value)
+        if any(hasattr(payload, key) for key in source_keys):
+            return [payload]
+    if isinstance(payload, dict):
+        for key in ("citations", "news", "results", "items", "raw_tool_results"):
+            value = payload.get(key)
+            if isinstance(value, (list, tuple)):
+                return list(value)
+        # 兼容原始工具返回外层：{"tool": ..., "result": {"news": [...]}}。
+        if "result" in payload and "n" not in payload:
+            return _as_source_list(payload["result"])
+        if any(key in payload for key in source_keys):
+            return [payload]
+        return []
+    if isinstance(payload, (list, tuple)):
+        records = []
+        for item in payload:
+            records.extend(_as_source_list(item))
+        return records
+    try:
+        return list(payload)
+    except TypeError:
+        return [payload]
+
+
+def high_grade_source_ratio(sources=None, citations=None, *,
+                            search_results=None) -> float | None:
+    """高权威信源占比 = L1+L2 数量 / 全部来源数量。
+
+    ``sources`` 可直接传入搜索结果列表、citations 列表，或包含 ``news`` /
+    ``citations`` / ``results`` 的字典；``search_results`` 是等价别名，也可用
+    ``citations`` 单独传入引用。搜索结果与 citations 同时提供时合并计算。
+    无 grade 但含 URL/文本的旧记录会尝试现场分级；其余有效记录仍计入分母但
+    不会进入分子。空来源列表（空分母）返回 ``None``，表示“不适用”而非 0，
+    避免与“没有高等级来源”混淆。
+    """
+    if sources is None:
+        sources = search_results
+    elif search_results is not None:
+        sources = _as_source_list(sources) + _as_source_list(search_results)
+    records = _as_source_list(sources) + _as_source_list(citations)
+    if not records:
+        return None
+
+    from backend.tools.source_grade import classify_source
+
+    total = 0
+    high = 0
+    for source in records:
+        if not isinstance(source, dict) and not hasattr(source, "grade"):
+            continue
+        total += 1
+        grade = str(_source_field(source, "grade", "") or "").strip().upper()
+        if grade not in {"L1", "L2", "L3", "L4"}:
+            text_keys = ("title", "source", "snippet", "excerpt", "tool")
+            text = " ".join(str(_source_field(source, key, "") or "")
+                            for key in text_keys)
+            grade = classify_source(_source_field(source, "url", ""), text)["grade"]
+        if grade in {"L1", "L2"}:
+            high += 1
+    return high / total if total else None
+
+
 def aggregate(results: list[TaskResult]) -> dict:
     """按 config 聚合：均值 ± 标准差（重复 3 次 seed 固定）。"""
     import statistics

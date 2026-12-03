@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.config import Settings
 from backend.data.ratelimit import TokenBucket
 from backend.engine.compactor import label_sentiment
+from backend.tools.source_grade import classify_source
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,43 @@ class CircuitBreaker:
         return self._before_request()
 
 
+def _apply_source_grade(item: SearchItem | dict) -> SearchItem | dict:
+    """按 URL、标题、来源与摘要重新分级；兼容对象及旧缓存字典。"""
+    if isinstance(item, dict):
+        getter = item.get
+    else:
+        getter = lambda key, default="": getattr(item, key, default)  # noqa: E731
+    text = " ".join(str(getter(key) or "") for key in ("title", "source", "snippet"))
+    graded = classify_source(getter("url"), text)
+    if isinstance(item, dict):
+        item["grade"] = graded["grade"]
+        item["grade_reason"] = graded["reason"]
+    else:
+        item.grade = graded["grade"]
+        item.grade_reason = graded["reason"]
+    return item
+
+
+def _coerce_search_item(raw: SearchItem | dict) -> SearchItem:
+    """把旧缓存中的字典记录转回 SearchItem，并补齐新增字段。"""
+    if isinstance(raw, SearchItem):
+        _apply_source_grade(raw)
+        return raw
+    if isinstance(raw, dict):
+        extra = raw.get("extra")
+        item = SearchItem(
+            title=str(raw.get("title") or ""),
+            url=str(raw.get("url") or ""),
+            source=str(raw.get("source") or ""),
+            published_at=str(raw.get("published_at") or ""),
+            snippet=str(raw.get("snippet") or ""),
+            sentiment=str(raw.get("sentiment") or "neutral"),
+            extra=dict(extra) if isinstance(extra, dict) else {},
+        )
+        return item
+    raise TypeError(f"不支持的搜索记录类型: {type(raw).__name__}")
+
+
 @dataclass
 class SearchItem:
     title: str
@@ -79,6 +117,12 @@ class SearchItem:
     snippet: str = ""
     sentiment: str = "neutral"
     extra: dict = field(default_factory=dict)
+    grade: str = ""
+    grade_reason: str = ""
+
+    def __post_init__(self) -> None:
+        # 统一重新计算，避免调用方传入不可信或过期等级。
+        _apply_source_grade(self)
 
 
 # 时效衰减权重：24h ×1.0 / 48h ×0.7 / 更早 ×0.4
@@ -129,11 +173,14 @@ class SearchService:
     def _cache_get(self, key: str, ttl: int) -> list[SearchItem] | None:
         hit = self._cache.get(key)
         if hit and time.time() - hit[0] < ttl:
-            return hit[1]
+            # 缓存键和 TTL 不变；每次命中都重新分级，并兼容旧版字典记录。
+            items = [_coerce_search_item(item) for item in hit[1]]
+            self._cache[key] = (hit[0], items)
+            return items
         return None
 
-    def _cache_put(self, key: str, items: list[SearchItem]) -> None:
-        self._cache[key] = (time.time(), items)
+    def _cache_put(self, key: str, items: list[SearchItem | dict]) -> None:
+        self._cache[key] = (time.time(), [_coerce_search_item(item) for item in items])
 
     # ---------- 三源适配 ----------
 
@@ -248,12 +295,13 @@ class SearchService:
             pass
         return items
 
-    def _format(self, items: list[SearchItem], *, cached: bool, query: str,
+    def _format(self, items: list[SearchItem | dict], *, cached: bool, query: str,
                 hours: int = 24) -> dict:
-        """去重 → 复合排序 → 24h 过滤 → 不足 3 条放宽 72h。"""
+        """补分级 → 去重 → 复合排序 → 24h 过滤 → 不足 3 条放宽 72h。"""
         seen: set[str] = set()
         deduped: list[SearchItem] = []
-        for it in items:
+        for raw_item in items:
+            it = _coerce_search_item(raw_item)
             h = hashlib.md5(it.title[:40].encode()).hexdigest()
             if h in seen:
                 continue
@@ -277,6 +325,7 @@ class SearchService:
                 "title": it.title, "url": it.url, "source": it.source,
                 "published_at": it.published_at, "snippet": it.snippet,
                 "sentiment": it.sentiment, "age_hours": round(parse_age_hours(it.published_at), 1),
+                "grade": it.grade, "grade_reason": it.grade_reason,
             })
         agg = (
             sum({"bullish": 1, "neutral": 0, "bearish": -1}[x["sentiment"]] for x in out) / len(out)

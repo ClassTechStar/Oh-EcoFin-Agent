@@ -15,6 +15,8 @@ from openpyxl.formatting.rule import ColorScaleRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from backend.reports.models import report_citations
+
 HEADER_FILL = PatternFill("solid", fgColor="F4F6F8")
 HEADER_FONT = Font(bold=True, size=10, color="44515D")
 BODY_FONT = Font(size=9)
@@ -199,6 +201,29 @@ def render_xlsx(spec: dict, report_dir: Path) -> Path:
         [[d["name"], d["dataset_id"], d["version"], d["sha256"],
           d.get("rows", 0), d.get("columns", 0)] for d in spec.get("datasets") or []],
         100, title="数据来源")
+    citations = report_citations(spec)
+    if citations:
+        citation_start = row + 2
+        row = _write_table(
+            overview, citation_start,
+            ["编号", "引用 / 链接", "等级", "分级理由"],
+            [[c.get("n") if c.get("n") not in (None, "") else idx,
+              c.get("display_text") or "—", c.get("grade") or "—",
+              c.get("grade_reason") or "无分级信息"]
+             for idx, c in enumerate(citations, start=1)],
+            200, title="外部引用与信源等级")
+        header_offset = citation_start + 1
+        for data_index, citation in enumerate(citations, start=1):
+            cell_row = header_offset + data_index
+            for col in range(1, 5):
+                cell = overview.cell(row=cell_row, column=col)
+                if citation.get("grade") == "L1":
+                    cell.font = Font(bold=True, size=9)
+                elif citation.get("grade") == "L4":
+                    cell.font = Font(size=8, color="8A939C")
+        overview.column_dimensions["B"].width = 60
+        overview.column_dimensions["D"].width = 42
+        row += 1
     row = _write_table(
         overview, row + 2,
         ["块", "类型", "数据集", "版本", "sha256", "result_hash", "chart/sql hash"],

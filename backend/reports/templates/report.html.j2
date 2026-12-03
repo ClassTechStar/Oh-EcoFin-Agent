@@ -30,6 +30,13 @@
   .source { color: #7a8590; font-size: 11px; margin: 8px 0 0; }
   .warn { color: #9a5b00; background: #fff8e8; border: 1px solid #f0dfb8; border-radius: 8px; padding: 8px 12px 8px 28px; font-size: 12px; }
   .note { color: #7a8590; font-size: 11px; }
+  .grade { display: inline-block; border-radius: 4px; padding: 1px 6px; font-weight: 700; white-space: nowrap; }
+  .grade-L1, .grade-L2 { background: #e7f3ee; color: #176b4d; }
+  .grade-L4 { background: #f1f2f4; color: #8a939c; }
+  tr.citation-l1 td:nth-child(2), tr.citation-l1 .grade { font-weight: 700; }
+  tr.citation-l4 { color: #8a939c; }
+  tr.citation-l4 .citation-text { color: #8a939c; }
+  .citation-text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .appendix { margin-top: 40px; page-break-before: always; }
   .appendix table { font-size: 10.5px; }
   .disclaimer { margin-top: 32px; padding: 12px 14px; border-radius: 8px; background: #f6f7f9; color: #5f6b76; font-size: 12px; }
@@ -113,6 +120,26 @@
   </p>
 </section>
 {% endfor %}
+
+{% if citations %}
+<section class="appendix citations">
+  <h2>外部引用与信源等级</h2>
+  <table>
+    <thead><tr><th>编号</th><th>引用 / 链接</th><th>等级</th><th>分级理由</th></tr></thead>
+    <tbody>
+      {% for c in citations %}
+      <tr class="citation-{{ c.grade|lower if c.grade else 'unknown' }}">
+        <td>[{{ c.n if c.n != '' else loop.index }}]</td>
+        <td class="citation-text">{% if c.safe_url %}<a href="{{ c.safe_url }}" rel="noreferrer">{{ c.display_text }}</a>{% else %}{{ c.display_text or '—' }}{% endif %}</td>
+        <td>{% if c.grade %}<span class="grade grade-{{ c.grade }}">{{ c.grade }}</span>{% else %}—{% endif %}</td>
+        <td>{{ c.grade_reason or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="note">L1/L2 为高权威信源；L4 为自媒体、博客等低权威来源，请结合正文交叉核验。</p>
+</section>
+{% endif %}
 
 <section class="appendix">
   <h2>证据与来源</h2>

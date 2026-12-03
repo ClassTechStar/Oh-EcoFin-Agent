@@ -10,7 +10,10 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 
+from backend.reports.models import report_citations
+
 FONT = "Microsoft YaHei"
+MUTED_RGB = RGBColor(0x8A, 0x93, 0x9C)
 
 
 def _east_asia(run) -> None:
@@ -69,6 +72,39 @@ def _add_table(doc, columns: list[str], rows: list[list], limit: int) -> None:
         run.font.size = Pt(8)
         run.font.color.rgb = RGBColor(0x7A, 0x85, 0x90)
         _east_asia(run)
+
+
+def _add_citations(doc, citations: list[dict]) -> None:
+    """引用附录：等级文本始终保留，L1 加粗，L4 灰色弱化。"""
+    if not citations:
+        return
+    heading = doc.add_heading("外部引用与信源等级", level=1)
+    for run in heading.runs:
+        _east_asia(run)
+    for index, citation in enumerate(citations, start=1):
+        number = citation.get("n") if citation.get("n") not in (None, "") else index
+        paragraph = doc.add_paragraph()
+        prefix = paragraph.add_run(f"[{number}] ")
+        prefix.bold = citation.get("grade") == "L1"
+        _east_asia(prefix)
+
+        text = citation.get("display_text") or "—"
+        run = paragraph.add_run(text)
+        run.bold = citation.get("grade") == "L1"
+        run.font.size = Pt(8.5)
+        _east_asia(run)
+        if citation.get("grade") == "L4":
+            run.font.color.rgb = MUTED_RGB
+            prefix.font.color.rgb = MUTED_RGB
+
+        grade = citation.get("grade") or "—"
+        reason = citation.get("grade_reason") or "无分级信息"
+        grade_run = paragraph.add_run(f"\n信源等级：{grade} · {reason}")
+        grade_run.bold = grade == "L1"
+        grade_run.font.size = Pt(8)
+        _east_asia(grade_run)
+        if grade == "L4":
+            grade_run.font.color.rgb = MUTED_RGB
 
 
 def _source_line(doc, block: dict) -> None:
@@ -157,6 +193,8 @@ def render_docx(spec: dict, report_dir: Path) -> Path:
             run.font.color.rgb = RGBColor(0x9A, 0x5B, 0x00)
             _east_asia(run)
         _source_line(doc, block)
+
+    _add_citations(doc, report_citations(spec))
 
     appendix = doc.add_heading("证据与来源", level=1)
     for run in appendix.runs:

@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 import time
 
@@ -27,6 +28,7 @@ from backend.engine.committee import (
     CommitteeTranscript,
     build_context,
 )
+from backend.engine.debate_metrics import compute_debate_metrics
 from backend.engine.events import SessionStream
 from backend.engine.gateway import LLMGateway
 from backend.engine.prompts import (
@@ -49,10 +51,18 @@ class DebateOrchestrator:
     def __init__(self, gateway: LLMGateway, registry: ToolRegistry,
                  debate_rounds: int = 2, *,
                  analyst_max_rounds: int = 8,
-                 analyst_tool_token_budget: int = 24000):
+                 analyst_tool_token_budget: int = 24000,
+                 score_threshold: float = 0.5):
         self.gw = gateway
         self.registry = registry
         self.debate_rounds = debate_rounds
+        # 质量分阈值只触发降级标记，不自动加轮、不强迫模型收敛。
+        try:
+            threshold = float(score_threshold)
+        except (TypeError, ValueError):
+            threshold = 0.5
+        self.score_threshold = min(1.0, max(0.0, threshold)) if math.isfinite(
+            threshold) else 0.5
         # 分析师阶段预算护栏（与主 ReAct 的 RunBudget 同构）：防单次辩论吃掉当日成本帽
         self.analyst_max_rounds = analyst_max_rounds
         self.analyst_tool_token_budget = analyst_tool_token_budget
@@ -138,11 +148,14 @@ class DebateOrchestrator:
     # ---------- Step 2 辩论轮 ----------
 
     async def _debate_round(self, session_id: str, dp_text: str,
-                            opponent_args: str, perspective: str) -> tuple[str, dict]:
+                            opponent_args: str, perspective: str,
+                            evidence_guide: str = "") -> tuple[str, dict]:
         """单辩论角色一次调用（economy，稳定前缀缓存命中）。"""
         template = BULL_PROMPT if perspective == "bull" else BEAR_PROMPT
         prompt = template.replace("{dp}", "")
         content = prompt + f"\n\nDataPack:\n{dp_text}"
+        if evidence_guide:
+            content += f"\n\n信源权威度使用规则：\n{evidence_guide}"
         if opponent_args:
             content += f"\n\n对方上一轮论据（可反驳）：\n{opponent_args}"
         text = await self.gw.simple(
@@ -151,9 +164,31 @@ class DebateOrchestrator:
         return text, {}
 
     async def _debate_text(self, session_id: str, dp_text: str,
-                           opponent_args: str, perspective: str) -> str:
-        text, _ = await self._debate_round(session_id, dp_text, opponent_args, perspective)
+                           opponent_args: str, perspective: str,
+                           evidence_guide: str = "") -> str:
+        text, _ = await self._debate_round(
+            session_id, dp_text, opponent_args, perspective, evidence_guide)
         return text
+
+    @staticmethod
+    def _source_grade_guide(raw_results: list[dict]) -> str:
+        """从搜索工具原始结果汇总 L1-L4 使用规则；无分级时返回空串。"""
+        counts = {"L1": 0, "L2": 0, "L3": 0, "L4": 0}
+        for item in raw_results:
+            result = item.get("result") if isinstance(item, dict) else None
+            if not isinstance(result, dict):
+                continue
+            for news in result.get("news") or []:
+                grade = str((news or {}).get("grade") or "").upper()
+                if grade in counts:
+                    counts[grade] += 1
+        if not any(counts.values()):
+            return ""
+        return (
+            "L1 官方公告/交易所：可直接引用；L2 权威媒体：作为主要参考；"
+            "L3 主流财经媒体：仅作背景并与 L1/L2 交叉核对；"
+            "L4 自媒体：必须降权，仅作线索，并明确标注“信源较弱”。"
+            f"本次检索分级计数：{counts}。不得删除原始编号或把低权威来源说成官方事实。")
 
     async def _risk_review(self, session_id: str, dp_text: str,
                            bull: str, bear: str) -> tuple[dict, str]:
@@ -344,6 +379,7 @@ class DebateOrchestrator:
         # Step 2 辩论（隔离角色 + 失败可见 + 原文留痕）
         bull, bear = "", ""
         rounds_used = 0
+        evidence_guide = self._source_grade_guide(raw_results)
         for i in range(max(self.debate_rounds, 1)):
             rounds_used += 1
             if self.debate_rounds == 1:
@@ -377,11 +413,13 @@ class DebateOrchestrator:
             bull = await self._run_role(
                 transcript, "bull", i + 1,
                 lambda: self._debate_text(session_id, dp_text,
-                                          prev_bear if i else "", "bull"))
+                                          prev_bear if i else "", "bull",
+                                          evidence_guide))
             bear = await self._run_role(
                 transcript, "bear", i + 1,
                 lambda: self._debate_text(session_id, dp_text,
-                                          prev_bull if i else "", "bear"))
+                                          prev_bull if i else "", "bear",
+                                          evidence_guide))
 
         # 风控复核（独立闸门；失败/解析失败都要抬升 verification_required）
         t_risk = time.perf_counter()
@@ -425,6 +463,27 @@ class DebateOrchestrator:
             transcript.verification_required = True
             transcript.verification_notes.append("风控 JSON 解析失败，需人工复核")
 
+        # 只基于已落痕的原文/元数据计算指标；不改写 turns、signal 或 change_reason。
+        metrics = compute_debate_metrics(transcript)
+        low_score = metrics["debate_score"] < self.score_threshold
+        needs_extra_round = bool(metrics["needs_extra_round"] or low_score)
+        confidence_penalty = metrics["confidence_penalty"]
+        verification_note = "未充分交锋，置信度下调" if low_score else ""
+        verification_required = bool(transcript.verification_required or low_score)
+        quality = {
+            **metrics,
+            "score_threshold": self.score_threshold,
+            "low_score": low_score,
+            "needs_extra_round": needs_extra_round,
+            "metric_needs_extra_round": bool(metrics["needs_extra_round"]),
+            # 本轮不自动加轮：避免额外成本，也不强迫任何一方改变观点。
+            "extra_round_applied": False,
+            "extra_round_policy": "flag_only",
+            "confidence_penalty": confidence_penalty,
+            "confidence_adjusted": low_score,
+            "verification_note": verification_note,
+        }
+
         latency_ms = int((time.perf_counter() - t0) * 1000)
         result = {
             "ok": True,
@@ -434,22 +493,38 @@ class DebateOrchestrator:
             "analyst_budget": budget_used,
             "context": ctx.to_audit_dict(),
             "transcript": transcript.to_audit_dict(),
-            "verification_required": transcript.verification_required,
+            "debate_metrics": quality,
+            "needs_extra_round": needs_extra_round,
+            "confidence_penalty": confidence_penalty,
+            "verification_note": verification_note,
+            "verification_required": verification_required,
             "validation_issues": transcript.validate(),
             "debate": {"bull": bull, "bear": bear, "risk_review": risk,
                        "rounds": rounds_used, "context_id": ctx.context_id,
+                       "metrics": quality,
+                       "needs_extra_round": needs_extra_round,
+                       "confidence_penalty": confidence_penalty,
+                       "verification_note": verification_note,
                        "failures": [t.to_dict() for t in transcript.failed_turns()]},
             "raw_tool_results": raw_results,
             "latency_ms": latency_ms,
             "disclaimer": DISCLAIMER,
         }
         if stream is not None:
+            stream.publish("debate_metrics", {
+                "metrics": quality,
+                "debate_metrics": quality,
+                "needs_extra_round": needs_extra_round,
+                "confidence_penalty": confidence_penalty,
+                "verification_note": verification_note,
+            })
             stream.publish("chart", {
                 "id": f"debate_{int(time.time())}", "kind": "radar",
                 "title": "多空辩论支撑度",
                 "data": {"bull": bull[:200], "bear": bear[:200],
                          "supported": risk.get("supported", []),
                          "unsupported": risk.get("unsupported", []),
-                         "verification_required": transcript.verification_required},
+                         "verification_required": verification_required},
+                "debate_metrics": quality,
                 "cite": []})
         return result

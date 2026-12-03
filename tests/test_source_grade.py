@@ -193,3 +193,239 @@ def test_result_is_json_serializable_and_classification_is_deterministic():
     assert first == second
     assert json.loads(json.dumps(first, ensure_ascii=False)) == first
     assert set(first) == {"grade", "reason"}
+
+
+# ---------- T06/T07 集成：搜索、指标与报告 ----------
+
+
+def _search_service():
+    from backend.config import Settings
+    from backend.tools.search import SearchService
+
+    return SearchService(Settings(), {})
+
+
+def _now_iso() -> str:
+    from datetime import datetime
+
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def test_search_item_defaults_and_format_always_regrade():
+    from dataclasses import fields
+
+    from backend.tools.search import SearchItem
+
+    item_fields = {field.name: field for field in fields(SearchItem)}
+    assert item_fields["grade"].default == ""
+    assert item_fields["grade_reason"].default == ""
+
+    item = SearchItem(
+        title="交易所公告", url="https://www.sse.com.cn/disclosure",
+        published_at=_now_iso())
+    assert item.grade == "L1" and item.grade_reason
+
+    svc = _search_service()
+    result = svc._format([item], cached=False, query="公告")
+    news = result["news"][0]
+    assert news["grade"] == "L1" and news["grade_reason"]
+
+    # 不信任已有等级；即使外部对象被改写，格式化时仍按当前证据重算。
+    item.title = "普通新闻标题"
+    item.url = "https://xueqiu.com/123/456"
+    item.grade = "L1"
+    item.grade_reason = "stale"
+    regenerated = svc._format([item], cached=True, query="公告")["news"][0]
+    assert regenerated["grade"] == "L4"
+    assert regenerated["grade_reason"] != "stale"
+
+
+def test_cache_key_unchanged_and_cache_hit_upgrades_legacy_records():
+    import hashlib
+    import time
+
+    svc = _search_service()
+    key = svc._cache_key("  Q  ", "600519", 24)
+    assert key == hashlib.sha256(b"q|600519|24").hexdigest()
+    assert svc._cache_key("q", "600519", 24) == key
+
+    old_record = {
+        "title": "财联社报道", "url": "https://www.cls.cn/detail/1",
+        "source": "bocha", "published_at": _now_iso(), "snippet": "",
+        "sentiment": "neutral",
+    }
+    svc._cache[key] = (time.time(), [old_record])
+    hits = svc._cache_get(key, 60)
+    assert hits is not None and hits[0].grade == "L2"
+    assert hits[0].grade_reason
+
+    # 命中缓存后也重新分级，而不是只沿用首次写入的结果。
+    hits[0].url = "https://guba.eastmoney.com/news,600519,1.html"
+    regraded = svc._cache_get(key, 60)
+    assert regraded[0].grade == "L4"
+
+    formatted = svc._format([old_record], cached=True, query="q")
+    assert formatted["news"][0]["grade"] == "L2"
+    assert "grade_reason" in formatted["news"][0]
+
+
+def test_high_grade_source_ratio_search_citations_and_empty_denominator():
+    from eval.metrics import high_grade_source_ratio
+
+    sources = [
+        {"grade": "L1"}, {"grade": "L2"}, {"grade": "L3"}, {"grade": "L4"},
+    ]
+    assert high_grade_source_ratio(sources) == pytest.approx(0.5)
+    assert high_grade_source_ratio({"news": sources}) == pytest.approx(0.5)
+    assert high_grade_source_ratio({"citations": sources}) == pytest.approx(0.5)
+    assert high_grade_source_ratio(
+        {"result": {"news": sources}}) == pytest.approx(0.5)
+    assert high_grade_source_ratio(
+        [{"tool": "search_news", "result": {"news": sources}}]
+    ) == pytest.approx(0.5)
+    assert high_grade_source_ratio(citations=sources) == pytest.approx(0.5)
+
+    from backend.reports.models import Citation as ReportCitation
+
+    citation_objects = [ReportCitation(n=1, grade="L1"), ReportCitation(n=2, grade="L3")]
+    assert high_grade_source_ratio(citation_objects) == pytest.approx(0.5)
+
+    # 无 grade 的旧 citations 尝试依据 URL 补分级；空分母返回 None。
+    legacy = [
+        {"url": "https://www.cninfo.com.cn/finalpage/1.PDF", "excerpt": "公告"},
+        {"url": "", "excerpt": "无来源线索"},
+    ]
+    assert high_grade_source_ratio(legacy) == pytest.approx(0.5)
+    assert high_grade_source_ratio([]) is None
+    assert high_grade_source_ratio({"news": []}) is None
+    assert high_grade_source_ratio(None) is None
+
+
+def _report_spec() -> dict:
+    return {
+        "report_id": "rpt_grade_test", "title": "信源等级测试",
+        "subtitle": "", "created_at": "2026-12-04 12:00:00",
+        "spec_hash": "hash", "max_table_rows": 200,
+        "blocks": [], "sources": [], "datasets": [], "disclaimer": "测试声明",
+    }
+
+
+def _citations() -> list[dict]:
+    return [
+        {"n": 1, "tool": "search_news", "title": "上交所公告",
+         "url": "https://www.sse.com.cn/disclosure", "grade": "L1",
+         "grade_reason": "官方/交易所域名: sse.com.cn"},
+        {"n": 2, "tool": "search_news", "title": "雪球个人观点",
+         "url": "https://xueqiu.com/123/456", "grade": "L4",
+         "grade_reason": "自媒体/博客域名: xueqiu.com"},
+    ]
+
+
+def test_report_citation_schema_is_backward_compatible():
+    from backend.reports.models import Citation
+
+    old = Citation.model_validate({
+        "n": 1, "tool": "search_news", "ts": "12:00:00", "excerpt": "旧引用",
+    })
+    assert old.grade == "" and old.grade_reason == ""
+    assert old.url == "" and old.title == ""
+
+
+def test_html_docx_xlsx_preserve_and_style_grades(tmp_path):
+    import openpyxl
+    from docx import Document
+
+    from backend.reports.docx_report import render_docx
+    from backend.reports.html_report import render_html
+    from backend.reports.xlsx_report import render_xlsx
+
+    spec = {**_report_spec(), "citations": _citations()}
+    html_path = render_html(spec, tmp_path)
+    html = html_path.read_text(encoding="utf-8")
+    assert "外部引用与信源等级" in html
+    assert "L1" in html and "L4" in html
+    assert "官方/交易所域名" in html and "自媒体/博客域名" in html
+    assert "citation-l1" in html and "citation-l4" in html
+
+    docx_path = render_docx(spec, tmp_path)
+    doc = Document(docx_path)
+    paragraphs = doc.paragraphs
+    text = "\n".join(p.text for p in paragraphs)
+    assert "信源等级：L1" in text and "信源等级：L4" in text
+    assert "官方/交易所域名" in text and "自媒体/博客域名" in text
+    l1_paragraph = next(p for p in paragraphs if "上交所公告" in p.text)
+    l4_paragraph = next(p for p in paragraphs if "雪球个人观点" in p.text)
+    assert any(run.bold for run in l1_paragraph.runs)
+    assert any(str(run.font.color.rgb) == "8A939C" for run in l4_paragraph.runs
+               if "雪球个人观点" in run.text)
+
+    xlsx_path = render_xlsx(spec, tmp_path)
+    workbook = openpyxl.load_workbook(xlsx_path)
+    overview = workbook["报告概览"]
+    values = [cell.value for row in overview.iter_rows() for cell in row]
+    assert "L1" in values and "L4" in values
+    assert any("官方/交易所域名" in str(value) for value in values if value)
+    grade_cells = {cell.value: cell for row in overview.iter_rows() for cell in row
+                   if cell.value in {"L1", "L4"}}
+    assert grade_cells["L1"].font.bold is True
+    assert grade_cells["L4"].font.color.rgb.endswith("8A939C")
+
+
+def test_report_service_persists_and_renders_request_citations(tmp_path):
+    from docx import Document
+
+    from backend.analysis.service import AnalysisService
+    from backend.config import Settings
+    from backend.datasets.service import DatasetService
+    from backend.query.engine import QueryAuditStore, QueryEngine
+    from backend.reports.models import ReportComposeRequest
+    from backend.reports.service import ReportService
+
+    settings = Settings(db_path=str(tmp_path / "e2e.db"))
+    settings.datasets.dir = str(tmp_path / "datasets")
+    settings.datasets.workspace_dir = str(tmp_path / "workspaces")
+    settings.reports.dir = str(tmp_path / "reports")
+    from backend.db import Database
+
+    db = Database(tmp_path / "e2e.db")
+    datasets = DatasetService(db, settings)
+    query = QueryEngine(datasets, QueryAuditStore(db), settings.datasets.workspace_dir)
+    service = ReportService(db, settings, AnalysisService(datasets, settings), query)
+    request = ReportComposeRequest.model_validate({
+        "title": "带引用报告",
+        "blocks": [{"type": "text", "title": "摘要", "text": "没有数字的叙述。"}],
+        "citations": _citations(),
+    })
+    spec = service.compose(request)
+    assert spec["citations"][0]["grade"] == "L1"
+    assert service.get(spec["report_id"])["citations"][1]["grade"] == "L4"
+    report_dir = tmp_path / "reports" / spec["report_id"]
+    assert "信源等级：L1" in "\n".join(
+        p.text for p in Document(report_dir / "report.docx").paragraphs)
+    assert "L4" in (report_dir / "report.html").read_text(encoding="utf-8")
+
+
+def test_legacy_report_and_grade_less_citation_render_normally(tmp_path):
+    from docx import Document
+
+    from backend.reports.docx_report import render_docx
+    from backend.reports.html_report import render_html
+    from backend.reports.xlsx_report import render_xlsx
+
+    legacy_spec = {
+        **_report_spec(),
+        "request": {"title": "旧报告", "blocks": []},
+        "citations": [{"n": 1, "tool": "search_news", "ts": "", "excerpt": "旧引用"}],
+    }
+    html = render_html(legacy_spec, tmp_path).read_text(encoding="utf-8")
+    assert "旧引用" in html and "无分级信息" not in html
+    assert "—" in html
+    docx_text = "\n".join(p.text for p in Document(render_docx(legacy_spec, tmp_path)).paragraphs)
+    assert "旧引用" in docx_text and "信源等级：—" in docx_text
+    assert render_xlsx(legacy_spec, tmp_path).is_file()
+
+    no_citation_spec = _report_spec()
+    clean_html = render_html(no_citation_spec, tmp_path).read_text(encoding="utf-8")
+    assert "外部引用与信源等级" not in clean_html
+    assert render_docx(no_citation_spec, tmp_path).is_file()
+    assert render_xlsx(no_citation_spec, tmp_path).is_file()

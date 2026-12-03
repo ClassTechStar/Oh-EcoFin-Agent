@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Union
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,7 +29,111 @@ class ReportAuditError(ReportError):
         self.audit = audit
 
 
-class ReportAnalysisBlock(BaseModel):
+class Citation(BaseModel):
+    """报告引用；新增字段全部可选，旧 citations 可直接反序列化。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    n: int | None = None
+    tool: str = ""
+    args: str = ""
+    ts: str = ""
+    excerpt: str = ""
+    title: str = ""
+    url: str = ""
+    source: str = ""
+    grade: str = ""
+    grade_reason: str = ""
+
+
+def _citation_value(citation: Any, key: str, default: Any = "") -> Any:
+    if isinstance(citation, dict):
+        return citation.get(key, default)
+    return getattr(citation, key, default)
+
+
+def report_citations(spec: dict) -> list[dict[str, Any]]:
+    """从新/旧 report spec 提取引用，补齐展示字段且不修改原数据。
+
+    兼容顶层 ``citations``、块级 citations、嵌套 research/final report，
+    以及旧 request manifest。没有 grade 的旧引用保留为空，由渲染器显示“—”。
+    """
+    groups: list[Any] = [spec.get("citations")]
+    request = spec.get("request")
+    if isinstance(request, dict):
+        groups.append(request.get("citations"))
+    for container in ("research_report", "final_report", "report"):
+        nested = spec.get(container)
+        if isinstance(nested, dict):
+            groups.append(nested.get("citations"))
+    for block in spec.get("blocks") or []:
+        if isinstance(block, dict):
+            groups.append(block.get("citations"))
+    for source in spec.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        if isinstance(source.get("citations"), (list, tuple)):
+            groups.append(source["citations"])
+        elif any(key in source for key in ("n", "url", "excerpt", "grade")):
+            groups.append([source])
+
+    rows: list[dict[str, Any]] = []
+    seen: set[tuple] = set()
+    for group in groups:
+        if not isinstance(group, (list, tuple)):
+            continue
+        for citation in group:
+            if citation is None:
+                continue
+            grade = str(_citation_value(citation, "grade", "") or "").strip().upper()
+            reason = str(
+                _citation_value(citation, "grade_reason", "")
+                or _citation_value(citation, "reason", "")
+                or ""
+            ).strip()
+            row = {
+                "n": _citation_value(citation, "n", ""),
+                "tool": str(_citation_value(citation, "tool", "") or ""),
+                "args": str(_citation_value(citation, "args", "") or ""),
+                "ts": str(_citation_value(citation, "ts", "") or ""),
+                "excerpt": str(_citation_value(citation, "excerpt", "") or ""),
+                "title": str(_citation_value(citation, "title", "") or ""),
+                "url": str(_citation_value(citation, "url", "") or ""),
+                "source": str(_citation_value(citation, "source", "") or ""),
+                "grade": grade,
+                "grade_reason": reason,
+            }
+            identity = tuple(row[key] for key in (
+                "n", "tool", "url", "title", "excerpt", "grade", "grade_reason"))
+            if identity in seen:
+                continue
+            seen.add(identity)
+            headline = row["title"] or row["excerpt"] or row["source"] or row["tool"] or row["url"]
+            details = [headline]
+            if row["title"] and row["excerpt"] and row["excerpt"] != row["title"]:
+                details.append(row["excerpt"])
+            meta = " · ".join(part for part in (
+                row["source"] if row["source"] != headline else "",
+                row["tool"] if row["tool"] != headline else "",
+                row["ts"], row["url"],
+            ) if part)
+            if meta:
+                details.append(meta)
+            row["display_text"] = "\n".join(part for part in details if part)
+            try:
+                scheme = urlsplit(row["url"]).scheme.casefold() if row["url"] else ""
+            except ValueError:
+                scheme = ""
+            row["safe_url"] = row["url"] if scheme in {"http", "https"} else ""
+            rows.append(row)
+    return rows
+
+
+class ReportCitationBlock(BaseModel):
+    citations: list[Citation] = Field(default_factory=list)
+
+
+class ReportAnalysisBlock(ReportCitationBlock):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["analysis"] = "analysis"
@@ -39,7 +144,7 @@ class ReportAnalysisBlock(BaseModel):
     version: int | None = Field(None, ge=1)
 
 
-class ReportSqlBlock(BaseModel):
+class ReportSqlBlock(ReportCitationBlock):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["sql"] = "sql"
@@ -49,7 +154,7 @@ class ReportSqlBlock(BaseModel):
     limit: int = Field(200, ge=1, le=2000)
 
 
-class ReportTextBlock(BaseModel):
+class ReportTextBlock(ReportCitationBlock):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["text"] = "text"
@@ -69,6 +174,7 @@ class ReportComposeRequest(BaseModel):
     title: str = Field("数据分析报告", min_length=1, max_length=120)
     subtitle: str = Field("", max_length=200)
     blocks: list[ReportBlock] = Field(..., min_length=1, max_length=30)
+    citations: list[Citation] = Field(default_factory=list, max_length=200)
 
 
 class ReportFileInfo(BaseModel):
