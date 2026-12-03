@@ -104,19 +104,31 @@ class Datasets {
 
   importCsv(filename, csvText) {
     if (Buffer.byteLength(csvText, 'utf8') > MAX_UPLOAD_BYTES) {
-      throw new HttpError(413, '文件超过上传限额（10MB），请拆分或压缩列后重试');
+      throw new HttpError(413, {
+        code: 'dataset_limit',
+        message: '文件超过上传限额（10MB），请拆分或压缩列后重试',
+        hint: '单文件上限 10MB；可先裁剪列或拆分文件',
+      });
     }
     const table = parseCsv(csvText);
     if (table.length < 2) {
       throw ok400('empty_csv', 'CSV 为空或缺少数据行', '首行为表头，其后至少 1 行数据');
     }
     if (table[0].length > MAX_COLS) {
-      throw new HttpError(413, '列数超过限额（' + MAX_COLS + ' 列），请精简后重试');
+      throw new HttpError(413, {
+        code: 'dataset_limit',
+        message: '列数超过限额（' + MAX_COLS + ' 列），请精简后重试',
+        hint: '裁剪无关列后重新上传',
+      });
     }
     const columns = table[0].map(c => String(c).trim() || 'col');
     const rows = table.slice(1).filter(r => r.some(v => v !== ''));
     if (rows.length > MAX_ROWS) {
-      throw new HttpError(413, '行数超过演示限额（' + MAX_ROWS + ' 行），请拆分文件');
+      throw new HttpError(413, {
+        code: 'dataset_limit',
+        message: '行数超过演示限额（' + MAX_ROWS + ' 行），请拆分文件',
+        hint: '按时间或分组拆分后分批上传',
+      });
     }
     const dtypes = columns.map((_, ci) =>
       detectType(rows.map(r => (r[ci] === undefined ? '' : r[ci]))));
