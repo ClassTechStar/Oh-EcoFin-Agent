@@ -1,18 +1,27 @@
-"""AKShare Provider（东财主源 → 新浪降级）。
+"""行情 Provider（东财 → 新浪 → Tushare → 冻结卡带）。
 
 列名重映射的唯一收口点：AKShare 列名随版本漂移，必须锁版本 + 在此归一，
-上层只认 `PRICE_COLUMNS` / `SPOT_COLUMNS`。
+上层只认 `PRICE_COLUMNS` / `SPOT_COLUMNS`。Tushare 为可选第三源；未配置
+token 时直接跳过，不发起匿名请求。
 """
 
 from __future__ import annotations
 
 import logging
+import os
 
 import pandas as pd
 
-from backend.data.providers.base import (MarketDataProvider, ProviderUnavailable,
-                                         SPOT_COLUMNS, normalize_daily)
+from backend.data.providers.base import (
+    SPOT_COLUMNS,
+    MarketDataProvider,
+    ProviderUnavailable,
+    normalize_daily,
+)
+from backend.data.providers.offline_provider import OfflineProvider
+from backend.data.providers.tushare_source import TushareSource
 from backend.data.ratelimit import TokenBucket
+from backend.security.keyring_loader import load_key
 
 logger = logging.getLogger(__name__)
 
@@ -45,32 +54,103 @@ class AkshareProvider(MarketDataProvider):
     name = "akshare"
     CAPABILITIES = frozenset({"spot_all", "daily_bar", "financial"})
 
-    def __init__(self, bucket: TokenBucket | None = None):
+    def __init__(self, bucket: TokenBucket | None = None, *,
+                 tushare: TushareSource | MarketDataProvider | None = None,
+                 cassette: OfflineProvider | MarketDataProvider | None = None,
+                 tushare_token: str | None = None,
+                 cassette_dir: str | None = None,
+                 secret_store=None):
         self.bucket = bucket or TokenBucket(1.0, 3)
+        if tushare is None:
+            if tushare_token is None:
+                token = load_key("tushare_token", secret_store)
+                if not token:
+                    token = os.environ.get("TUSHARE_TOKEN", "")
+            else:
+                token = tushare_token
+            tushare = TushareSource(token)
+        self.tushare = tushare
+        if cassette is None:
+            if cassette_dir is None:
+                # 兼容 app.py 既有直接构造：仍读取同一配置/环境变量，无需改装配。
+                from backend.config import load_settings
+
+                cassette_dir = load_settings().cassette_dir
+            cassette = OfflineProvider(cassette_dir)
+        self.cassette = cassette
         self.last_source = "akshare"
+
+    @staticmethod
+    def _available(provider: MarketDataProvider) -> bool:
+        return bool(getattr(provider, "available", True))
+
+    def _set_source(self, df: pd.DataFrame, source: str) -> pd.DataFrame:
+        self.last_source = source
+        df.attrs["source"] = source
+        return df
+
+    def _fallback_error(self, capability: str, errors: list[str]) -> ProviderUnavailable:
+        detail = "; ".join(errors)
+        return ProviderUnavailable(
+            f"东财、新浪、Tushare、卡带{capability}均不可用（{detail}）",
+            hint="检查网络/代理、Tushare token/积分与卡带目录，或启用 DEMO_MODE",
+        )
 
     # ---------- 快照 ----------
 
     def spot_all(self) -> pd.DataFrame:
+        errors: list[str] = []
         try:
             import akshare as ak
 
             df = ak.stock_zh_a_spot_em()
-            self.last_source = "eastmoney"
-            return self._normalize_spot(df, _EM_SPOT_MAP)
+            if df is None or df.empty:
+                raise ProviderUnavailable("东财返回空快照")
+            out = self._normalize_spot(df, _EM_SPOT_MAP)
+            if out.empty:
+                raise ProviderUnavailable("东财归一化后为空快照")
+            return self._set_source(out, "eastmoney")
         except Exception as e:
+            errors.append(f"东财:{type(e).__name__}")
             logger.warning("东财快照失败，降级新浪: %s", e)
-            try:
-                import akshare as ak
 
-                df = ak.stock_zh_a_spot()
-                self.last_source = "sina"
-                return self._normalize_spot(df, _SINA_SPOT_MAP)
-            except Exception as e2:
-                raise ProviderUnavailable(
-                    f"东财与新浪快照均失败: {type(e2).__name__}",
-                    hint="检查网络/代理，或启用 DEMO_MODE 使用冻结卡带",
-                ) from e2
+        try:
+            import akshare as ak
+
+            df = ak.stock_zh_a_spot()
+            if df is None or df.empty:
+                raise ProviderUnavailable("新浪返回空快照")
+            out = self._normalize_spot(df, _SINA_SPOT_MAP)
+            if out.empty:
+                raise ProviderUnavailable("新浪归一化后为空快照")
+            return self._set_source(out, "sina")
+        except Exception as e:
+            errors.append(f"新浪:{type(e).__name__}")
+            logger.warning("新浪快照失败，降级 Tushare: %s", e)
+
+        if self._available(self.tushare):
+            try:
+                out = self.tushare.spot_all()
+                if out is None or out.empty:
+                    raise ProviderUnavailable("Tushare 返回空快照")
+                return self._set_source(out, "tushare")
+            except Exception as e:
+                errors.append(f"Tushare:{type(e).__name__}")
+                logger.warning("Tushare 快照失败，降级冻结卡带: %s", type(e).__name__)
+        else:
+            errors.append("Tushare:未配置token")
+
+        try:
+            out = self.cassette.spot_all()
+            if out is None or out.empty:
+                raise ProviderUnavailable("卡带返回空快照")
+            source = self.cassette.last_source or "cassette"
+            return self._set_source(out, source)
+        except Exception as e:
+            errors.append(f"卡带:{type(e).__name__}")
+            logger.warning("冻结卡带快照失败: %s", type(e).__name__)
+
+        raise self._fallback_error("快照", errors)
 
     def _normalize_spot(self, df: pd.DataFrame, mapping: dict[str, str]) -> pd.DataFrame:
         out = df.rename(columns={k: v for k, v in mapping.items() if k in df.columns}).copy()
@@ -95,27 +175,73 @@ class AkshareProvider(MarketDataProvider):
     # ---------- 日线 ----------
 
     def daily_bar(self, symbol: str, days: int = 120, adjust: str = "hfq") -> pd.DataFrame:
-        try:
-            import akshare as ak
-        except ImportError as e:  # pragma: no cover - 环境问题
-            raise ProviderUnavailable("未安装 akshare", hint="pip install -r requirements.txt") from e
-
+        code = str(symbol).zfill(6)
         end = pd.Timestamp.now()
         start = end - pd.Timedelta(days=max(days * 2, 365))  # 预留非交易日
+        start_date = start.strftime("%Y%m%d")
+        end_date = end.strftime("%Y%m%d")
+        errors: list[str] = []
+
         try:
+            import akshare as ak
+
             df = ak.stock_zh_a_hist(
-                symbol=str(symbol).zfill(6), period="daily",
-                start_date=start.strftime("%Y%m%d"), end_date=end.strftime("%Y%m%d"),
-                adjust=adjust,
+                symbol=code, period="daily", start_date=start_date,
+                end_date=end_date, adjust=adjust,
             )
+            if df is None or df.empty:
+                raise ProviderUnavailable("东财日线返回空数据")
+            out = normalize_daily(df, _DAILY_MAP).tail(days).reset_index(drop=True)
+            if out.empty:
+                raise ProviderUnavailable("东财日线归一化后为空")
+            return self._set_source(out, "eastmoney")
         except Exception as e:
-            raise ProviderUnavailable(
-                f"日线获取失败({symbol}): {type(e).__name__}",
-                hint="可能触发限流或接口变更；稍后重试或切换数据源",
-            ) from e
-        self.last_source = "eastmoney"
-        out = normalize_daily(df, _DAILY_MAP)
-        return out.tail(days).reset_index(drop=True)
+            errors.append(f"东财:{type(e).__name__}")
+            logger.warning("东财日线失败(%s)，降级新浪: %s", code, type(e).__name__)
+
+        try:
+            import akshare as ak
+
+            prefix = "sh" if code.startswith(("5", "6", "9")) else \
+                "bj" if code.startswith(("4", "8")) else "sz"
+            df = ak.stock_zh_a_daily(
+                symbol=f"{prefix}{code}", start_date=start_date,
+                end_date=end_date, adjust=adjust,
+            )
+            if df is None or df.empty:
+                raise ProviderUnavailable("新浪日线返回空数据")
+            out = normalize_daily(df, {}).tail(days).reset_index(drop=True)
+            if out.empty:
+                raise ProviderUnavailable("新浪日线归一化后为空")
+            return self._set_source(out, "sina")
+        except Exception as e:
+            errors.append(f"新浪:{type(e).__name__}")
+            logger.warning("新浪日线失败(%s)，降级 Tushare: %s", code, type(e).__name__)
+
+        if self._available(self.tushare):
+            try:
+                out = self.tushare.daily_bar(code, days=days, adjust=adjust)
+                if out is None or out.empty:
+                    raise ProviderUnavailable("Tushare 日线返回空数据")
+                return self._set_source(out, "tushare")
+            except Exception as e:
+                errors.append(f"Tushare:{type(e).__name__}")
+                logger.warning("Tushare 日线失败(%s)，降级冻结卡带: %s",
+                               code, type(e).__name__)
+        else:
+            errors.append("Tushare:未配置token")
+
+        try:
+            out = self.cassette.daily_bar(code, days=days, adjust=adjust)
+            if out is None or out.empty:
+                raise ProviderUnavailable("卡带日线返回空数据")
+            source = self.cassette.last_source or "cassette"
+            return self._set_source(out, source)
+        except Exception as e:
+            errors.append(f"卡带:{type(e).__name__}")
+            logger.warning("冻结卡带日线失败(%s): %s", code, type(e).__name__)
+
+        raise self._fallback_error(f"日线({code})", errors)
 
     # ---------- 财务 ----------
 
