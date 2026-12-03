@@ -58,6 +58,27 @@ class ReportService:
         self.store = ReportStore(db)
         self.audit = audit or AuditService(db, settings)
         self.report_dir = Path(settings.reports.dir)
+        self._warmup_charts()
+
+    @staticmethod
+    def _warmup_charts() -> None:
+        """桌面端预热图表后端；Android 裁剪环境无 matplotlib 时安全跳过。"""
+        try:
+            from backend.platform import is_android
+
+            if is_android():
+                return
+            from backend.reports.charts import warmup_charts
+
+            warmup_charts()
+        except ImportError:
+            pass
+        except Exception:
+            # 预热失败不能阻止报告服务启动；真正渲染时仍会暴露具体错误。
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "图表后端预热失败（忽略，首次渲染时重试）", exc_info=True)
 
     # ---------- 组合 ----------
 

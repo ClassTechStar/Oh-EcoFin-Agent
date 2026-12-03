@@ -30,6 +30,30 @@ matplotlib.rcParams["font.sans-serif"] = [
 matplotlib.rcParams["axes.unicode_minus"] = False
 
 _LOCK = threading.Lock()
+_WARMUP_LOCK = threading.Lock()
+_WARMED = False
+
+
+def warmup_charts() -> bool:
+    """一次性初始化 matplotlib 字体/渲染缓存。
+
+    首次图表绘制会承担数百毫秒的字体发现与 canvas 初始化；把它移到服务
+    初始化阶段，避免用户第一份报告的 P95 被冷启动离群值主导。进程内只执行
+    一次；Android 无 matplotlib 时由调用方捕获 ImportError 并跳过。
+    """
+    global _WARMED
+    if _WARMED:
+        return True
+    with _WARMUP_LOCK:
+        if _WARMED:
+            return True
+        figure = plt.figure(figsize=(1.0, 1.0), dpi=72)
+        try:
+            figure.canvas.draw()
+        finally:
+            plt.close(figure)
+        _WARMED = True
+        return True
 
 
 def _num(value: object, default: float = 0.0) -> float:

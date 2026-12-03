@@ -1,0 +1,49 @@
+{
+  "ok": true,
+  "rows": 50000,
+  "rounds": 30,
+  "generated_at": "2026-12-04 06:58:13",
+  "environment": {
+    "python": "3.12.14",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+    "cpu_count": 32
+  },
+  "p95_limit_ms": 2000.0,
+  "report_compose_target_p95_ms": 800.0,
+  "metrics": {
+    "catalog_search": {
+      "samples": 30,
+      "p50_ms": 10.42,
+      "p95_ms": 11.4,
+      "max_ms": 12.14
+    },
+    "dataset_profile": {
+      "samples": 15,
+      "p50_ms": 37.18,
+      "p95_ms": 39.04,
+      "max_ms": 42.94
+    },
+    "sql_query": {
+      "samples": 30,
+      "p50_ms": 13.82,
+      "p95_ms": 15.08,
+      "max_ms": 50.27
+    },
+    "analysis_group": {
+      "samples": 30,
+      "p50_ms": 17.22,
+      "p95_ms": 19.11,
+      "max_ms": 20.47
+    },
+    "report_compose": {
+      "samples": 10,
+      "p50_ms": 116.81,
+      "p95_ms": 938.59,
+      "max_ms": 938.59
+    }
+  },
+  "failed": {},
+  "temp_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oh-ecofin-bench-p1wsyu6o"
+}

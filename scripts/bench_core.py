@@ -34,6 +34,21 @@ def _p95(samples: list[float]) -> float:
     return ordered[index]
 
 
+def _environment() -> dict:
+    """统一基准环境留档；只采系统信息，不读密钥。"""
+    import platform
+
+    env = {"python": platform.python_version(), "platform": platform.platform(),
+           "machine": platform.machine(), "processor": platform.processor()}
+    try:
+        import os
+
+        env["cpu_count"] = os.cpu_count()
+    except OSError:
+        env["cpu_count"] = None
+    return env
+
+
 def _measure(fn, rounds: int = 10) -> dict:
     samples: list[float] = []
     for _ in range(rounds):
@@ -119,7 +134,11 @@ def main() -> int:
     result = {
         "ok": not failed,
         "rows": args.rows,
+        "rounds": args.rounds,
+        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "environment": _environment(),
         "p95_limit_ms": args.limit_ms,
+        "report_compose_target_p95_ms": 800.0,
         "metrics": metrics,
         "failed": failed,
         "temp_dir": str(temp),
