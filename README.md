@@ -215,6 +215,8 @@ copy .env.example .env
 #   模型绑定自检（可选，需已配密钥）：python scripts\verify_model_bindings.py
 
 # 5) 测试（CI 同款：零密钥零成本卡带回放）
+#    Android 兼容层子进程测试需独立的 pydantic v1（目录不入库；缺失会明确报错）
+.\.venv\Scripts\python.exe -m pip install --target .android-test-libs pydantic==1.10.19
 .\.venv\Scripts\python.exe -m pytest --tb=no
 .\.venv\Scripts\python.exe -m ruff check backend tests desktop scripts eval
 
