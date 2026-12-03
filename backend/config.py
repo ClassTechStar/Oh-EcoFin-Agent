@@ -45,6 +45,8 @@ class LLMConfig(BaseSettings):
     timeout_seconds: int = 60
     max_rounds: int = 12
     debate_rounds: int = 2
+    #: 辩论质量分低于该值时只标记补轮/置信度下调，不自动追加模型调用。
+    debate_score_threshold: float = 0.5
     daily_cost_cap_cny: float = 20.0
 
     def bindings(self) -> dict[str, dict[str, str]]:
@@ -77,6 +79,9 @@ class DataConfig(BaseSettings):
     kline_cache_ttl: int = 3600
     news_cache_ttl: int = 1800
     notice_cache_ttl: int = 600
+    #: 可选 Tushare token；优先 FINAGENT_DATA__TUSHARE_TOKEN，留空则沿用
+    #: FINAGENT_TUSHARE_TOKEN / keyring tushare_token / .env / 加密密钥库。
+    tushare_token: str = ""
 
 
 class SearchConfig(BaseSettings):
@@ -231,6 +236,9 @@ class Settings(BaseSettings):
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
 
     db_path: str = str(PROJECT_ROOT / "data" / "finagent.db")
+    # 可选数据源密钥的 root 级快捷配置：对应 FINAGENT_TUSHARE_TOKEN；
+    # data.tushare_token / FINAGENT_DATA__TUSHARE_TOKEN 优先。两者都不是必填项。
+    tushare_token: str = ""
     # 冻结卡带目录与 tests/conftest.py / scripts/freeze_demo.py 同源（随仓库分发）
     cassette_dir: str = str(PROJECT_ROOT / "tests" / "cassettes_frozen")
     log_level: str = "INFO"
