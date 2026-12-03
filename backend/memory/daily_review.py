@@ -1,0 +1,996 @@
+"""交易日复盘：自选股分析、幂等落库、本地报告与可选 Webhook 投递。
+
+调度约定：``run_scheduled`` 在交易日 15:30（Asia/Shanghai，含 15:30）前跳过；
+手动 ``run`` 只校验目标日期是否为交易日，不受当前时刻限制。显式传入历史
+ ``review_date`` 的定时补跑也不被当前时刻阻塞。
+
+存储：``daily_reviews`` 以 (review_date, symbol) 为唯一键。默认重跑跳过已成功
+记录，失败记录会重试；``rerun=True`` 可强制重新分析。Webhook 未配置时状态为
+``not_configured``，报告仍保存到数据库及本地 Markdown/JSON。
+"""
+
+from __future__ import annotations
+
+import inspect
+import json
+import logging
+import os
+import re
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from backend.security.logmask import mask_result_for_storage, mask_text
+
+logger = logging.getLogger(__name__)
+
+CST = timezone(timedelta(hours=8))
+REVIEW_TIME = time(15, 30)
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+
+_DDL = """
+CREATE TABLE IF NOT EXISTS daily_reviews(
+  review_date TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  status TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  result_json TEXT NOT NULL DEFAULT '{}',
+  error TEXT NOT NULL DEFAULT '',
+  delivery_status TEXT NOT NULL DEFAULT 'pending',
+  delivery_error TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(review_date, symbol)
+)
+"""
+
+_UPSERT = """
+INSERT INTO daily_reviews(
+  review_date, symbol, status, summary, result_json, error,
+  delivery_status, delivery_error, created_at, updated_at
+) VALUES(?, ?, ?, ?, ?, ?, 'pending', '', ?, ?)
+ON CONFLICT(review_date, symbol) DO UPDATE SET
+  status=excluded.status,
+  summary=excluded.summary,
+  result_json=excluded.result_json,
+  error=excluded.error,
+  delivery_status='pending',
+  delivery_error='',
+  updated_at=excluded.updated_at
+"""
+
+
+def normalize_review_date(value: str | date | datetime | None = None) -> str:
+    """统一为 YYYY-MM-DD；支持 datetime、date、YYYYMMDD。"""
+    if value is None:
+        return datetime.now(CST).date().isoformat()
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    text = str(value).strip()
+    try:
+        return date.fromisoformat(text[:10]).isoformat()
+    except ValueError:
+        try:
+            return datetime.strptime(text, "%Y%m%d").date().isoformat()
+        except ValueError as exc:
+            raise ValueError(f"非法日期: {value!r}，请使用 YYYY-MM-DD") from exc
+
+
+def normalize_symbols(symbols: str | list[str] | tuple[str, ...] | None) -> list[str]:
+    """拆分逗号/空白分隔代码，左侧补零、校验 6 位数字并去重（保序）。"""
+    if symbols is None:
+        return []
+    if isinstance(symbols, str):
+        raw_items = re.split(r"[\s,，;；]+", symbols)
+    else:
+        raw_items = list(symbols)
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        for part in re.split(r"[\s,，;；]+", str(item).strip()):
+            if not part:
+                continue
+            symbol = part.zfill(6)
+            if not re.fullmatch(r"\d{6}", symbol):
+                raise ValueError(f"非法股票代码: {part!r}")
+            if symbol not in seen:
+                seen.add(symbol)
+                out.append(symbol)
+    return out
+
+
+def _resolve_now(now: Any = None, clock: Any = None) -> datetime:
+    value = now if now is not None else clock
+    if value is None:
+        value = datetime.now(CST)
+    elif callable(value):
+        value = value()
+    if not isinstance(value, (datetime, date)) and hasattr(value, "now"):
+        now_value = value.now
+        value = now_value() if callable(now_value) else now_value
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, date):
+        dt = datetime.combine(value, REVIEW_TIME)
+    else:
+        raise TypeError("clock/now 必须返回 datetime 或 date")
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=CST)
+    return dt.astimezone(CST)
+
+
+def calendar_allows(calendar: Any, day: date) -> bool:
+    """接受 TradeCalendar、is_trade_date 可调用对象或日期集合。"""
+    if calendar is None:
+        from backend.data.calendar import TradeCalendar
+
+        return bool(TradeCalendar().is_trade_date(day))
+    if isinstance(calendar, dict):
+        for key in (day, day.isoformat(), day.strftime("%Y%m%d")):
+            if key in calendar:
+                return bool(calendar[key])
+        dates = calendar.get("trade_dates")
+        if dates is not None:
+            return calendar_allows(dates, day)
+        raise TypeError("calendar 字典需以日期为键，或包含 trade_dates 集合")
+    if isinstance(calendar, (set, frozenset, tuple, list)):
+        return any(
+            item == day
+            or (isinstance(item, str) and item in {day.isoformat(), day.strftime("%Y%m%d")})
+            for item in calendar
+        )
+    method = getattr(calendar, "is_trade_date", None)
+    if method is None:
+        method = getattr(calendar, "is_trading_day", None)
+    if method is not None:
+        return bool(method(day))
+    if callable(calendar):
+        return bool(calendar(day))
+    raise TypeError("calendar 需提供 is_trade_date(day) 或为可调用对象/日期集合")
+
+
+def review_skip_reason(
+    now: Any = None,
+    calendar: Any = None,
+    *,
+    review_date: str | date | datetime | None = None,
+    scheduled: bool = True,
+    run_at: time = REVIEW_TIME,
+) -> str:
+    """返回跳过原因；空字符串表示应执行。
+
+    原因值：``non_trading_day`` / ``before_review_time``。手动执行
+    （scheduled=False）只检查交易日；历史日期的定时补跑不受当前时刻限制。
+    """
+    current = _resolve_now(now)
+    day_text = normalize_review_date(review_date) if review_date is not None else current.date().isoformat()
+    target = date.fromisoformat(day_text)
+    if not calendar_allows(calendar, target):
+        return "non_trading_day"
+    if scheduled and target == current.date() and current.timetz().replace(tzinfo=None) < run_at:
+        return "before_review_time"
+    return ""
+
+
+def should_run(now: Any = None, calendar: Any = None, **kwargs: Any) -> bool:
+    """``review_skip_reason`` 的布尔快捷入口，15:30 整视为可执行。"""
+    return review_skip_reason(now, calendar, **kwargs) == ""
+
+
+def load_watchlist(db: Any) -> list[str]:
+    """默认自选股：环境变量 > 最近一次复盘标的 > 历史决策标的。"""
+    env_symbols = os.getenv("FINAGENT_DAILY_REVIEW_SYMBOLS", "")
+    if env_symbols.strip():
+        return normalize_symbols(env_symbols)
+    try:
+        rows = db.query(
+            "SELECT symbol FROM daily_reviews WHERE review_date = "
+            "(SELECT MAX(review_date) FROM daily_reviews) ORDER BY symbol"
+        )
+        if rows:
+            return normalize_symbols([r["symbol"] for r in rows])
+        rows = db.query("SELECT DISTINCT symbol FROM decisions ORDER BY id")
+        return normalize_symbols([r["symbol"] for r in rows])
+    except Exception:
+        logger.warning("读取默认自选股失败，按空列表处理", exc_info=True)
+        return []
+
+
+def _json_dumps(payload: Any) -> str:
+    safe_payload = mask_result_for_storage(payload)
+    return json.dumps(safe_payload, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def _json_loads(text: str) -> Any:
+    try:
+        return json.loads(text or "{}")
+    except (TypeError, json.JSONDecodeError):
+        return {"raw": text}
+
+
+def _call_args(fn: Callable[..., Any], first: Any, second: Any) -> tuple[Any, ...]:
+    """按可调用对象签名传参，兼容 analyzer(symbol) 与 analyzer(symbol, date)。"""
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return first, second
+    if any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params):
+        return first, second
+    positional = [
+        p for p in params
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    if len(positional) >= 2:
+        return first, second
+    return (first,)
+
+
+async def _invoke(fn: Callable[..., Any], *args: Any) -> Any:
+    value = fn(*args)
+    if inspect.isawaitable(value):
+        value = await value
+    return value
+
+
+def _error_text(exc: BaseException) -> str:
+    return mask_text(f"{type(exc).__name__}: {exc}")[:2000]
+
+
+class DailyReviewStore:
+    """SQLite 复盘存储；可传 Database 实例或数据库路径。"""
+
+    def __init__(self, db: Any):
+        if isinstance(db, (str, Path)):
+            from backend.db import Database
+
+            db = Database(db)
+        if db is None:
+            raise ValueError("DailyReviewStore 需要 Database 或数据库路径")
+        self.db = db
+        self.db.execute(_DDL)
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_daily_reviews_date ON daily_reviews(review_date, symbol)"
+        )
+
+    def get(self, review_date: str, symbol: str) -> dict | None:
+        return self.db.query_one(
+            "SELECT * FROM daily_reviews WHERE review_date=? AND symbol=?",
+            (review_date, symbol),
+        )
+
+    def list_for_date(self, review_date: str, symbols: list[str] | None = None) -> list[dict]:
+        if symbols is not None and not symbols:
+            return []
+        if symbols:
+            placeholders = ",".join("?" for _ in symbols)
+            rows = self.db.query(
+                f"SELECT * FROM daily_reviews WHERE review_date=? AND symbol IN ({placeholders})",
+                (review_date, *symbols),
+            )
+            by_symbol = {row["symbol"]: row for row in rows}
+            return [by_symbol[s] for s in symbols if s in by_symbol]
+        return self.db.query(
+            "SELECT * FROM daily_reviews WHERE review_date=? ORDER BY symbol",
+            (review_date,),
+        )
+
+    def save(
+        self,
+        review_date: str,
+        symbol: str,
+        *,
+        status: str,
+        summary: str = "",
+        result: Any = None,
+        error: str = "",
+        now_text: str = "",
+    ) -> None:
+        timestamp = now_text or datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S")
+        self.db.execute(
+            _UPSERT,
+            (
+                review_date, symbol, status, mask_text(summary)[:10000],
+                _json_dumps(result if result is not None else {}), mask_text(error)[:4000],
+                timestamp, timestamp,
+            ),
+        )
+
+    def mark_delivery(
+        self,
+        review_date: str,
+        symbols: list[str],
+        status: str,
+        error: str = "",
+    ) -> None:
+        if not symbols:
+            return
+        placeholders = ",".join("?" for _ in symbols)
+        self.db.execute(
+            f"UPDATE daily_reviews SET delivery_status=?, delivery_error=?, updated_at=? "
+            f"WHERE review_date=? AND symbol IN ({placeholders})",
+            (
+                status, mask_text(error)[:4000],
+                datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S"),
+                review_date, *symbols,
+            ),
+        )
+
+    def count(self, review_date: str | None = None) -> int:
+        if review_date:
+            row = self.db.query_one(
+                "SELECT COUNT(*) AS n FROM daily_reviews WHERE review_date=?",
+                (review_date,),
+            )
+        else:
+            row = self.db.query_one("SELECT COUNT(*) AS n FROM daily_reviews")
+        return int(row["n"]) if row else 0
+
+    def latest_symbols(self) -> list[str]:
+        rows = self.db.query(
+            "SELECT symbol FROM daily_reviews WHERE review_date = "
+            "(SELECT MAX(review_date) FROM daily_reviews) ORDER BY symbol"
+        )
+        return [row["symbol"] for row in rows]
+
+
+class WebhookNotifier:
+    """通用 JSON / 钉钉或企业微信 Markdown / Slack Webhook。"""
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        kind: str = "generic",
+        timeout_seconds: float = 10.0,
+        transport: Any = None,
+    ):
+        self.url = url
+        self.kind = (kind or "generic").lower()
+        self.timeout_seconds = timeout_seconds
+        self.transport = transport
+
+    def payload(self, text: str, report: dict) -> dict:
+        title = f"每日复盘 {report.get('review_date', '')}"
+        if self.kind in {"dingtalk", "wecom", "wechat"}:
+            return {
+                "msgtype": "markdown",
+                "markdown": {"title": title, "text": text},
+            }
+        if self.kind == "slack":
+            return {"text": text}
+        return {
+            "text": text,
+            "title": title,
+            "date": report.get("review_date"),
+            "status": report.get("status"),
+            "summary": report.get("summary"),
+            "results": report.get("results", []),
+        }
+
+    async def send(self, text: str, report: dict) -> dict:
+        import httpx
+
+        async with httpx.AsyncClient(
+            timeout=self.timeout_seconds, transport=self.transport
+        ) as client:
+            response = await client.post(self.url, json=self.payload(text, report))
+            if not 200 <= response.status_code < 300:
+                raise RuntimeError(f"Webhook HTTP {response.status_code}")
+            try:
+                body = response.json()
+            except ValueError:
+                body = {}
+        if isinstance(body, dict):
+            if body.get("success") is False:
+                raise RuntimeError(str(body.get("error") or body.get("message") or "Webhook 返回失败"))
+            if "errcode" in body and str(body.get("errcode")) not in {"0", "None"}:
+                raise RuntimeError(f"Webhook errcode={body.get('errcode')}: {body.get('errmsg', '')}")
+            if body.get("code") not in (None, 0, 200, "0", "200") and body.get("success") is not True:
+                raise RuntimeError(f"Webhook code={body.get('code')}: {body.get('message', '')}")
+            if body.get("StatusCode") not in (None, 0, 200, "0", "200"):
+                raise RuntimeError(
+                    f"Webhook StatusCode={body.get('StatusCode')}: {body.get('StatusMessage', '')}"
+                )
+        return {"status_code": response.status_code, "response": body}
+
+
+def _row_to_result(row: dict, skipped_existing: bool = False) -> dict:
+    result = _json_loads(row.get("result_json", "{}"))
+    return {
+        "symbol": row["symbol"],
+        "status": row["status"],
+        "summary": row.get("summary", ""),
+        "error": row.get("error", ""),
+        "result": result,
+        "delivery": row.get("delivery_status", "pending"),
+        "delivery_status": row.get("delivery_status", "pending"),
+        "delivery_error": row.get("delivery_error", ""),
+        "skipped_existing": skipped_existing,
+        "updated_at": row.get("updated_at", ""),
+    }
+
+
+def _normalize_analysis(raw: Any) -> dict:
+    """把字符串或 dict 分析结果归一为 status/summary/result/error。"""
+    if isinstance(raw, str):
+        return {"status": "ok", "summary": raw.strip(), "result": {"text": raw}, "error": ""}
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {"text": str(raw)}
+    status = str(raw.get("status") or "").lower()
+    ok = raw.get("ok")
+    failed = ok is False or status in {"error", "failed", "failure"}
+    error = str(raw.get("error") or raw.get("reason") or raw.get("message") or "")
+    if failed:
+        return {
+            "status": "error",
+            "summary": str(raw.get("summary") or ""),
+            "result": raw,
+            "error": error or "分析器返回失败",
+        }
+    summary = ""
+    for key in ("summary", "thesis_digest", "conclusion", "review", "text"):
+        value = raw.get(key)
+        if isinstance(value, str) and value.strip():
+            summary = value.strip()
+            break
+    if not summary and raw.get("verdict"):
+        summary = f"结论：{raw['verdict']}"
+    degraded = bool(raw.get("degraded")) or status == "degraded"
+    if raw.get("errors"):
+        degraded = True
+    return {
+        "status": "degraded" if degraded else "ok",
+        "summary": summary,
+        "result": raw,
+        "error": "",
+    }
+
+
+def render_markdown(report: dict, *, include_delivery: bool = True) -> str:
+    day = report.get("review_date", "")
+    lines = [f"# 每日复盘 {day}", ""]
+    counts = report.get("summary") or {}
+    if report.get("reason"):
+        lines += [f"已跳过：`{report['reason']}`", ""]
+        return "\n".join(lines)
+    lines.append(
+        f"共 {counts.get('total', 0)} 只；成功/降级 {counts.get('succeeded', 0)}；"
+        f"失败 {counts.get('failed', 0)}；跳过已有 {counts.get('skipped_existing', 0)}。"
+    )
+    lines.append("")
+    if not report.get("results"):
+        lines += ["本次没有待复盘标的。", ""]
+    for item in report.get("results", []):
+        symbol = item.get("symbol", "")
+        status = item.get("status", "")
+        lines.append(f"## {symbol}（{status}）")
+        lines.append("")
+        if item.get("error"):
+            lines += [f"- 错误：{item['error']}", ""]
+        summary = item.get("summary") or "（分析器未提供摘要）"
+        lines += [summary, ""]
+        if item.get("skipped_existing"):
+            lines += ["_该标的当日已有成功结果，本次未重复分析。_", ""]
+    if include_delivery:
+        delivery = report.get("delivery") or report.get("delivery_status")
+        lines += [f"投递状态：`{delivery}`"]
+        if report.get("delivery_error"):
+            lines.append(f"投递错误：{report['delivery_error']}")
+        lines.append("")
+    lines += ["---", "仅为数据复盘记录，不构成投资建议。", ""]
+    return "\n".join(lines)
+
+
+class DailyReviewService:
+    def __init__(
+        self,
+        analyzer: Callable[..., Any] | None = None,
+        store: DailyReviewStore | Any | None = None,
+        *,
+        db: Any = None,
+        calendar: Any = None,
+        clock: Any = None,
+        output_dir: str | Path | None = None,
+        webhook_url: str | None = None,
+        webhook_sender: Any = None,
+        webhook_type: str = "generic",
+        webhook_transport: Any = None,
+        analyzer_factory: Callable[[], Callable[..., Any]] | None = None,
+        settings: Any = None,
+        include_news: bool = True,
+    ):
+        if store is None:
+            store = DailyReviewStore(db if db is not None else PROJECT_ROOT / "data" / "finagent.db")
+        elif not isinstance(store, DailyReviewStore) and not hasattr(store, "get"):
+            store = DailyReviewStore(store)
+        self.store = store
+        self.analyzer = analyzer
+        self.analyzer_factory = analyzer_factory
+        self.settings = settings
+        self.include_news = include_news
+        self.calendar = calendar
+        self.clock = clock
+        if output_dir is None:
+            db_path = getattr(getattr(store, "db", None), "path", None)
+            output_dir = Path(db_path).parent / "reviews" if db_path else PROJECT_ROOT / "data" / "reviews"
+        self.output_dir = Path(output_dir)
+        if webhook_url is None and webhook_sender is None:
+            for env_name in (
+                "FINAGENT_DAILY_REVIEW_WEBHOOK",
+                "FINAGENT_DAILY_REVIEW_WEBHOOK_URL",
+                "FINAGENT_WEBHOOK_URL",
+            ):
+                webhook_url = os.getenv(env_name, "")
+                if webhook_url:
+                    break
+        self.webhook_url = (webhook_url or "").strip()
+        self.webhook_sender = webhook_sender
+        self.webhook_type = webhook_type or os.getenv(
+            "FINAGENT_DAILY_REVIEW_WEBHOOK_TYPE", "generic"
+        )
+        self.webhook_transport = webhook_transport
+
+    async def run_scheduled(self, review_date: str | date | None = None,
+                            symbols: list[str] | None = None, **kwargs: Any) -> dict:
+        return await self.run(review_date, symbols, scheduled=True, **kwargs)
+
+    async def run(
+        self,
+        review_date: str | date | datetime | None = None,
+        symbols: str | list[str] | tuple[str, ...] | None = None,
+        *,
+        now: Any = None,
+        scheduled: bool = False,
+        rerun: bool = False,
+        force: bool | None = None,
+    ) -> dict:
+        if force is not None:
+            rerun = force
+        current = _resolve_now(now, self.clock)
+        day = normalize_review_date(review_date or current.date())
+        reason = review_skip_reason(
+            current, self.calendar, review_date=day, scheduled=scheduled
+        )
+        if reason:
+            return {
+                "ok": True,
+                "status": "skipped",
+                "reason": reason,
+                "review_date": day,
+                "summary": {"total": 0, "succeeded": 0, "failed": 0, "skipped_existing": 0},
+                "results": [],
+                "delivery": "skipped",
+                "delivery_status": "skipped",
+                "delivery_error": "",
+                "outputs": {},
+            }
+
+        watchlist_db = getattr(self.store, "db", None)
+        requested = (
+            normalize_symbols(symbols) if symbols is not None
+            else load_watchlist(watchlist_db) if watchlist_db is not None else []
+        )
+        skipped_existing: set[str] = set()
+        fresh_attempts = 0
+        persistence_errors: dict[str, str] = {}
+
+        for symbol in requested:
+            existing = None if rerun else self.store.get(day, symbol)
+            if existing and existing.get("status") in {"ok", "degraded"}:
+                skipped_existing.add(symbol)
+                continue
+            fresh_attempts += 1
+            try:
+                if self.analyzer is None:
+                    factory = self.analyzer_factory or (
+                        lambda: build_research_analyzer(
+                            self.settings, include_news=self.include_news
+                        )
+                    )
+                    self.analyzer = factory()
+                if isinstance(self.analyzer, ResearchDailyAnalyzer) and self.analyzer.now is None:
+                    self.analyzer.now = current
+                args = _call_args(self.analyzer, symbol, day)
+                raw = await _invoke(self.analyzer, *args)
+                normalized = _normalize_analysis(raw)
+            except Exception as exc:
+                logger.exception("每日复盘分析失败: %s %s", day, symbol)
+                normalized = {
+                    "status": "error",
+                    "summary": "",
+                    "result": {"ok": False},
+                    "error": _error_text(exc),
+                }
+            try:
+                self.store.save(
+                    day,
+                    symbol,
+                    status=normalized["status"],
+                    summary=normalized["summary"],
+                    result=normalized["result"],
+                    error=normalized["error"],
+                    now_text=current.strftime("%Y-%m-%d %H:%M:%S"),
+                )
+            except Exception as exc:
+                # 单票落库失败不能中断其余标的；错误仍进入本次返回与本地报告。
+                logger.exception("每日复盘落库失败: %s %s", day, symbol)
+                persistence_errors[symbol] = f"存储失败: {_error_text(exc)}"
+
+        rows = self.store.list_for_date(day, requested)
+        results = [
+            _row_to_result(row, row["symbol"] in skipped_existing)
+            for row in rows
+        ]
+        # 若落库失败导致某只不在 rows，也在内存中保留错误，不丢本次结果。
+        stored_symbols = {item["symbol"] for item in results}
+        for symbol in requested:
+            if symbol not in stored_symbols:
+                results.append({
+                    "symbol": symbol,
+                    "status": "error",
+                    "summary": "",
+                    "error": persistence_errors.get(symbol, "结果未能写入数据库"),
+                    "result": {},
+                    "delivery": "pending",
+                    "delivery_status": "pending",
+                    "delivery_error": "",
+                    "skipped_existing": False,
+                })
+
+        failed = sum(1 for item in results if item["status"] == "error")
+        total = len(requested)
+        succeeded = total - failed
+        if total == 0:
+            status = "empty"
+        elif failed == total:
+            status = "failed"
+        elif failed:
+            status = "partial"
+        else:
+            status = "completed"
+
+        report: dict[str, Any] = {
+            "ok": failed == 0,
+            "status": status,
+            "review_date": day,
+            "scheduled": scheduled,
+            "summary": {
+                "total": total,
+                "succeeded": succeeded,
+                "failed": failed,
+                "skipped_existing": len(skipped_existing),
+                "fresh_attempts": fresh_attempts,
+            },
+            "results": results,
+            "delivery": "pending",
+            "delivery_status": "pending",
+            "delivery_error": "",
+            "outputs": {},
+            "output_error": "",
+        }
+
+        await self._deliver(day, requested, report, skipped_existing, fresh_attempts, rerun)
+        report["delivery"] = report["delivery_status"]
+        if report["delivery_status"] == "failed":
+            report["ok"] = False
+            if status == "completed":
+                report["status"] = "partial"
+        for item in results:
+            if item["symbol"] in requested:
+                item["delivery"] = report["delivery_status"]
+                item["delivery_status"] = report["delivery_status"]
+                item["delivery_error"] = report["delivery_error"]
+
+        outputs = self._write_local(day, report)
+        report["outputs"] = outputs
+        return report
+
+    async def _deliver(
+        self,
+        day: str,
+        symbols: list[str],
+        report: dict,
+        skipped_existing: set[str],
+        fresh_attempts: int,
+        rerun: bool,
+    ) -> None:
+        configured = bool(self.webhook_sender is not None or self.webhook_url)
+        if not symbols:
+            delivery = "skipped_empty" if configured else "not_configured"
+            report["delivery_status"] = delivery
+            return
+        if not configured:
+            report["delivery_status"] = "not_configured"
+            self.store.mark_delivery(day, symbols, "not_configured")
+            return
+
+        rows = self.store.list_for_date(day, symbols)
+        already_sent = (
+            not rerun
+            and fresh_attempts == 0
+            and len(skipped_existing) == len(symbols)
+            and bool(rows)
+            and all(row.get("delivery_status") == "sent" for row in rows)
+        )
+        if already_sent:
+            report["delivery_status"] = "sent"
+            report["delivery_deduplicated"] = True
+            return
+
+        text = render_markdown(report, include_delivery=False)
+        sender = self.webhook_sender
+        try:
+            if sender is None:
+                sender = WebhookNotifier(
+                    self.webhook_url,
+                    kind=self.webhook_type,
+                    transport=self.webhook_transport,
+                )
+            send_fn = getattr(sender, "send", sender)
+            args = _webhook_args(send_fn, text, report)
+            response = await _invoke(send_fn, *args)
+            if response is False:
+                raise RuntimeError("Webhook 发送方返回 False")
+            if isinstance(response, dict) and response.get("ok") is False:
+                raise RuntimeError(str(response.get("error") or "Webhook 发送失败"))
+            report["delivery_status"] = "sent"
+            self.store.mark_delivery(day, symbols, "sent")
+        except Exception as exc:
+            error = _error_text(exc)
+            logger.warning("每日复盘 Webhook 投递失败: %s", error)
+            report["delivery_status"] = "failed"
+            report["delivery_error"] = error
+            try:
+                self.store.mark_delivery(day, symbols, "failed", error)
+            except Exception:
+                logger.exception("投递失败状态落库失败: %s", day)
+
+    def _write_local(self, day: str, report: dict) -> dict[str, str]:
+        try:
+            self.output_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            report["output_error"] = _error_text(exc)
+            logger.warning("每日复盘输出目录创建失败: %s", _error_text(exc))
+            return {}
+        stem = f"daily_review_{day}"
+        md_path = self.output_dir / f"{stem}.md"
+        json_path = self.output_dir / f"{stem}.json"
+        outputs = {"markdown": str(md_path), "json": str(json_path)}
+        report["outputs"] = outputs
+        try:
+            md_path.write_text(render_markdown(report), encoding="utf-8")
+        except OSError as exc:
+            outputs.pop("markdown", None)
+            report["output_error"] = _error_text(exc)
+            logger.warning("每日复盘 Markdown 写入失败: %s", _error_text(exc))
+        try:
+            # outputs 已确定，JSON 与调用方最终看到的路径保持一致。
+            json_path.write_text(_json_dumps(report), encoding="utf-8")
+        except OSError as exc:
+            outputs.pop("json", None)
+            report["output_error"] = _error_text(exc)
+            logger.warning("每日复盘 JSON 写入失败: %s", _error_text(exc))
+        return outputs
+
+
+def _webhook_args(sender: Callable[..., Any], text: str, report: dict) -> tuple[Any, ...]:
+    try:
+        params = list(inspect.signature(sender).parameters.values())
+    except (TypeError, ValueError):
+        return text, report
+    positional = [
+        p for p in params
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    if any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params) or len(positional) >= 2:
+        return text, report
+    if not positional:
+        return (report,)
+    name = positional[0].name.lower()
+    if name in {"payload", "report", "data", "body"}:
+        return (report,)
+    return (text,)
+
+
+async def run_daily_review(
+    symbols: str | list[str] | None = None,
+    review_date: str | date | datetime | None = None,
+    *,
+    analyzer: Callable[..., Any] | None = None,
+    db: Any = None,
+    store: DailyReviewStore | None = None,
+    calendar: Any = None,
+    now: Any = None,
+    clock: Any = None,
+    output_dir: str | Path | None = None,
+    webhook_url: str | None = None,
+    webhook_sender: Any = None,
+    scheduled: bool = False,
+    rerun: bool = False,
+    force: bool | None = None,
+    **kwargs: Any,
+) -> dict:
+    """一次性服务入口；参数顺序便于 ``run_daily_review(symbols, date)``。"""
+    if force is not None:
+        rerun = force
+    if clock is None and now is not None:
+        clock = now
+    service = DailyReviewService(
+        analyzer=analyzer,
+        store=store,
+        db=db,
+        calendar=calendar,
+        clock=clock,
+        output_dir=output_dir,
+        webhook_url=webhook_url,
+        webhook_sender=webhook_sender,
+        **kwargs,
+    )
+    return await service.run(
+        review_date, symbols, now=now, scheduled=scheduled, rerun=rerun
+    )
+
+
+async def daily_review_loop(
+    service: DailyReviewService,
+    *,
+    stop_event: Any = None,
+    poll_seconds: float = 60.0,
+) -> None:
+    """轻量调度循环；由主应用生命周期创建/取消，不负责修改 app.py。"""
+    import asyncio
+
+    while stop_event is None or not stop_event.is_set():
+        try:
+            await service.run_scheduled()
+        except Exception:
+            logger.exception("每日复盘调度循环异常")
+        if stop_event is None:
+            await asyncio.sleep(poll_seconds)
+            continue
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=poll_seconds)
+        except TimeoutError:
+            continue
+
+
+class ResearchDailyAnalyzer:
+    """复用行情、财务与新闻服务的确定性四维分析器（不调用 LLM）。"""
+
+    def __init__(self, market: Any, research: Any, search: Any = None, *,
+                 include_news: bool = True, now: Any = None):
+        self.market = market
+        self.research = research
+        self.search = search
+        self.include_news = include_news
+        self.now = now
+
+    async def __call__(self, symbol: str, review_date: str) -> dict:
+        errors: dict[str, str] = {}
+        dimensions: dict[str, Any] = {}
+        latest_date = ""
+
+        try:
+            df = await self.market.get_kline_raw(symbol, 250)
+            if df is None or df.empty or "close" not in df.columns:
+                raise ValueError("K线数据为空")
+            work = df.copy()
+            work["_review_date"] = work["date"].astype(str).str[:10]
+            hist = work[work["_review_date"] <= review_date].sort_values("_review_date")
+            if hist.empty:
+                raise ValueError(f"没有 {review_date} 及之前的K线")
+            close = hist["close"].astype(float).dropna()
+            if close.empty:
+                raise ValueError("K线收盘价为空")
+            last_close = float(close.iloc[-1])
+            prev_close = float(close.iloc[-2]) if len(close) >= 2 else None
+            latest_date = str(hist["_review_date"].iloc[-1])
+            change = (last_close / prev_close - 1) if prev_close else None
+            dimensions["market"] = {
+                "date": latest_date,
+                "close": round(last_close, 4),
+                "pct_chg": round(change * 100, 3) if change is not None else None,
+                "bars": len(hist),
+            }
+            from backend.data.precompute import compute_indicators
+
+            dimensions["technical"] = compute_indicators(hist.drop(columns=["_review_date"]))
+        except Exception as exc:
+            errors["market_technical"] = _error_text(exc)
+
+        is_historical = review_date != _resolve_now(self.now).date().isoformat()
+        if is_historical:
+            # Provider 的财务指标是当前最新快照，没有目标历史时点版本。
+            errors["fundamental"] = "历史日期复盘不注入当前财务快照，避免前视偏差"
+        else:
+            try:
+                financial = await self.research.get_financial(symbol)
+                dimensions["fundamental"] = financial
+                if isinstance(financial, dict) and financial.get("ok") is False:
+                    errors["fundamental"] = str(financial.get("reason") or "财务数据不可用")
+            except Exception as exc:
+                errors["fundamental"] = _error_text(exc)
+
+        if self.include_news and self.search is not None:
+            if is_historical:
+                # 搜索服务只有近 24/72 小时窗口，无法证明历史复盘当日的信息集。
+                errors["news"] = "历史日期复盘不注入实时新闻，避免前视偏差"
+            else:
+                try:
+                    news = await self.search.search_news(
+                        f"{symbol} 股票 新闻", symbol=symbol, hours=72, count=8
+                    )
+                    dimensions["news"] = news
+                    if isinstance(news, dict) and news.get("reason"):
+                        errors["news"] = str(news["reason"])
+                except Exception as exc:
+                    errors["news"] = _error_text(exc)
+
+        if not dimensions:
+            detail = "; ".join(f"{k}: {v}" for k, v in errors.items())
+            raise RuntimeError(f"所有分析维度均失败：{detail}")
+
+        summary_parts = [f"{symbol} 截至 {latest_date or review_date}"]
+        market_row = dimensions.get("market") or {}
+        if market_row.get("close") is not None:
+            line = f"收盘 {market_row['close']}"
+            if market_row.get("pct_chg") is not None:
+                line += f"，日涨跌 {market_row['pct_chg']:+.2f}%"
+            summary_parts.append(line)
+        technical = dimensions.get("technical") or {}
+        if technical.get("rsi14") is not None:
+            summary_parts.append(f"RSI14={technical['rsi14']}")
+        if technical.get("ma20") is not None:
+            summary_parts.append(f"MA20={technical['ma20']}")
+        news = dimensions.get("news") or {}
+        if news.get("ok") and news.get("aggregate_sentiment") is not None:
+            summary_parts.append(f"新闻情绪={news['aggregate_sentiment']}")
+        if errors:
+            summary_parts.append("降级维度：" + "、".join(sorted(errors)))
+        return {
+            "ok": True,
+            "degraded": bool(errors),
+            "summary": "；".join(summary_parts),
+            "review_date": review_date,
+            "data_as_of": latest_date or review_date,
+            "dimensions": dimensions,
+            "errors": errors,
+        }
+
+
+def build_research_analyzer(settings: Any = None, *, include_news: bool = True) -> ResearchDailyAnalyzer:
+    """从现有 Provider/ResearchTools/SearchService 组装真实分析器。"""
+    from backend.config import load_settings
+    from backend.data.precompute import PrecomputeService
+    from backend.data.providers import build_provider
+    from backend.data.ratelimit import TokenBucket
+    from backend.data.snapshot import SnapshotService
+    from backend.tools.market import MarketTools
+    from backend.tools.research import ResearchTools
+    from backend.tools.search import SearchService
+
+    if settings is None:
+        settings = load_settings()
+    provider = build_provider(settings)
+    bucket = TokenBucket(settings.data.rate_limit_rps, settings.data.rate_limit_burst)
+    snapshot = SnapshotService(settings, provider=provider)
+    market = MarketTools(
+        snapshot=snapshot,
+        bucket=bucket,
+        kline_cache_ttl=settings.data.kline_cache_ttl,
+        cassette_dir=settings.cassette_dir,
+        demo_mode=settings.app.demo_mode,
+        provider=provider,
+    )
+    from backend.security.keyring_loader import load_key
+
+    search = SearchService(settings, {
+        "bocha_key": load_key("bocha_key"),
+        "zhipu_search_key": load_key("zhipu_search_key"),
+    }, snapshot)
+    research = ResearchTools(market, search, PrecomputeService(), bucket=bucket)
+    return ResearchDailyAnalyzer(market, research, search, include_news=include_news)

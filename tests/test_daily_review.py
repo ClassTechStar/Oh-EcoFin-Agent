@@ -1,0 +1,346 @@
+"""T20 每日复盘：交易日门槛、幂等、部分失败、持久化与 Webhook（全离线）。"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+import httpx
+import pytest
+
+from backend.db import Database
+from backend.memory.daily_review import (
+    DailyReviewService,
+    DailyReviewStore,
+    review_skip_reason,
+    run_daily_review,
+)
+
+DAY = "2026-12-04"  # 周五
+AFTER_CLOSE = datetime(2026, 12, 4, 15, 30)
+
+
+class FakeAnalyzer:
+    def __init__(self, fail: set[str] | None = None):
+        self.fail = fail or set()
+        self.calls: list[tuple[str, str]] = []
+
+    async def __call__(self, symbol: str, review_date: str) -> dict:
+        self.calls.append((symbol, review_date))
+        if symbol in self.fail:
+            raise RuntimeError(f"fake failure {symbol}")
+        return {
+            "ok": True,
+            "verdict": "watch",
+            "summary": f"{symbol} 当日复盘摘要",
+            "dimensions": {"technical": {"rsi14": 50}},
+        }
+
+
+@pytest.fixture(autouse=True)
+def clean_review_env(monkeypatch):
+    """避免开发机已有 Webhook/自选股配置让单测产生真实出站请求。"""
+    for name in (
+        "FINAGENT_DAILY_REVIEW_WEBHOOK",
+        "FINAGENT_WEBHOOK_URL",
+        "FINAGENT_DAILY_REVIEW_WEBHOOK_TYPE",
+        "FINAGENT_DAILY_REVIEW_SYMBOLS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture()
+def review_db(tmp_path):
+    return Database(tmp_path / "review.db")
+
+
+@pytest.fixture()
+def store(review_db):
+    return DailyReviewStore(review_db)
+
+
+def service(tmp_path, store, analyzer, **kwargs):
+    return DailyReviewService(
+        analyzer=analyzer,
+        store=store,
+        calendar={DAY},
+        clock=lambda: AFTER_CLOSE,
+        output_dir=tmp_path / "reviews",
+        **kwargs,
+    )
+
+
+async def test_trade_day_before_1530_skips_and_at_1530_runs(tmp_path, store):
+    analyzer = FakeAnalyzer()
+    early = datetime(2026, 12, 4, 15, 29)
+    assert review_skip_reason(early, {DAY}) == "before_review_time"
+    assert review_skip_reason(AFTER_CLOSE, {DAY}) == ""
+
+    svc = service(tmp_path, store, analyzer)
+    report = await svc.run_scheduled(symbols=["600519"], now=early)
+    assert report["status"] == "skipped"
+    assert report["reason"] == "before_review_time"
+    assert analyzer.calls == []
+    assert store.count(DAY) == 0
+
+    report = await svc.run_scheduled(symbols=["600519"], now=AFTER_CLOSE)
+    assert report["status"] == "completed"
+    assert len(analyzer.calls) == 1
+    assert store.count(DAY) == 1
+
+
+async def test_non_trading_day_skips_even_manual(tmp_path, store):
+    analyzer = FakeAnalyzer()
+    svc = service(tmp_path, store, analyzer)
+    report = await svc.run(
+        "2026-12-05", ["600519"], now=datetime(2026, 12, 5, 20, 0)
+    )
+    assert report["status"] == "skipped"
+    assert report["reason"] == "non_trading_day"
+    assert report["delivery_status"] == "skipped"
+    assert analyzer.calls == []
+    assert store.count() == 0
+
+
+async def test_empty_watchlist_saves_nothing_and_is_explicit(tmp_path, store):
+    sender_calls = []
+
+    async def sender(text, report):
+        sender_calls.append(text)
+
+    store.save(DAY, "600519", status="ok", summary="已有记录", result={})
+    svc = service(tmp_path, store, FakeAnalyzer(), webhook_sender=sender)
+    report = await svc.run(DAY, [])
+    assert report["status"] == "empty"
+    assert report["summary"]["total"] == 0
+    assert report["results"] == []
+    assert report["delivery_status"] == "skipped_empty"
+    assert sender_calls == []
+    assert store.count(DAY) == 1  # 不删除、也不误把其他查询结果放进空报告
+    # 空列表也留一份日报，明确“没有标的”，而非静默无输出。
+    assert Path(report["outputs"]["markdown"]).exists()
+
+
+async def test_partial_failure_keeps_success_and_continues(tmp_path, store):
+    analyzer = FakeAnalyzer(fail={"000001"})
+    svc = service(tmp_path, store, analyzer)
+    report = await svc.run(DAY, ["600519", "000001", "300750"])
+
+    assert report["status"] == "partial"
+    assert report["ok"] is False
+    assert report["summary"] == {
+        "total": 3,
+        "succeeded": 2,
+        "failed": 1,
+        "skipped_existing": 0,
+        "fresh_attempts": 3,
+    }
+    assert [call[0] for call in analyzer.calls] == ["600519", "000001", "300750"]
+    rows = store.list_for_date(DAY)
+    assert {r["symbol"]: r["status"] for r in rows} == {
+        "000001": "error",
+        "300750": "ok",
+        "600519": "ok",
+    }
+    failed = store.get(DAY, "000001")
+    assert "fake failure 000001" in failed["error"]
+    assert failed["result_json"]
+
+
+async def test_same_day_symbol_idempotent_and_failed_retried(tmp_path, store):
+    analyzer = FakeAnalyzer(fail={"000001"})
+    svc = service(tmp_path, store, analyzer)
+    first = await svc.run(DAY, ["600519", "000001"])
+    assert first["status"] == "partial"
+
+    analyzer.fail.clear()
+    second = await svc.run(DAY, ["600519", "000001"])
+    assert second["status"] == "completed"
+    assert second["summary"]["skipped_existing"] == 1
+    assert second["summary"]["fresh_attempts"] == 1
+    assert [call[0] for call in analyzer.calls] == [
+        "600519", "000001", "000001",
+    ]
+    assert store.count(DAY) == 2
+
+    third = await svc.run(DAY, ["600519", "000001"])
+    assert third["summary"]["fresh_attempts"] == 0
+    assert third["summary"]["skipped_existing"] == 2
+    assert len(analyzer.calls) == 3
+
+    await svc.run(DAY, ["600519"], rerun=True)
+    assert len(analyzer.calls) == 4
+    assert store.count(DAY) == 2
+
+
+async def test_webhook_not_configured_is_honest_and_local_files_exist(tmp_path, store):
+    svc = service(tmp_path, store, FakeAnalyzer())
+    report = await svc.run(DAY, ["600519"])
+    assert report["delivery_status"] == "not_configured"
+    assert report["delivery"] == "not_configured"
+    assert report["delivery_error"] == ""
+    assert store.get(DAY, "600519")["delivery_status"] == "not_configured"
+
+    md_path = Path(report["outputs"]["markdown"])
+    json_path = Path(report["outputs"]["json"])
+    assert md_path.exists() and json_path.exists()
+    assert "not_configured" in md_path.read_text(encoding="utf-8")
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["delivery_status"] == "not_configured"
+    assert payload["results"][0]["summary"] == "600519 当日复盘摘要"
+
+
+async def test_webhook_success_with_mock_transport(tmp_path, store):
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"errcode": 0, "errmsg": "ok"})
+
+    transport = httpx.MockTransport(handler)
+    svc = service(
+        tmp_path, store, FakeAnalyzer(),
+        webhook_url="https://example.invalid/hook",
+        webhook_type="wecom",
+        webhook_transport=transport,
+    )
+    report = await svc.run(DAY, ["600519"])
+    assert report["delivery_status"] == "sent"
+    assert report["delivery_error"] == ""
+    assert store.get(DAY, "600519")["delivery_status"] == "sent"
+    assert len(requests) == 1
+    body = json.loads(requests[0].content)
+    assert body["msgtype"] == "markdown"
+    assert "600519" in body["markdown"]["text"]
+
+    # 同日重跑已成功且已送达：不重复推送。
+    again = await svc.run(DAY, ["600519"])
+    assert again["delivery_status"] == "sent"
+    assert again.get("delivery_deduplicated") is True
+    assert len(requests) == 1
+
+
+async def test_webhook_failure_recorded_but_review_and_other_symbols_kept(tmp_path, store):
+    async def sender(text, report):
+        raise ConnectionError("webhook down")
+
+    analyzer = FakeAnalyzer(fail={"000001"})
+    svc = service(tmp_path, store, analyzer, webhook_sender=sender)
+    report = await svc.run(DAY, ["600519", "000001", "300750"])
+
+    assert report["status"] == "partial"  # 分析结果不因推送失败变成成功
+    assert report["delivery_status"] == "failed"
+    assert "webhook down" in report["delivery_error"]
+    assert len(report["results"]) == 3
+    assert store.get(DAY, "600519")["status"] == "ok"
+    assert store.get(DAY, "600519")["delivery_status"] == "failed"
+    assert "webhook down" in store.get(DAY, "600519")["delivery_error"]
+    assert Path(report["outputs"]["json"]).exists()
+
+
+async def test_failed_webhook_retried_on_idempotent_rerun(tmp_path, store):
+    attempts = []
+
+    async def sender(text, report):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("temporary")
+
+    svc = service(tmp_path, store, FakeAnalyzer(), webhook_sender=sender)
+    first = await svc.run(DAY, ["600519"])
+    assert first["delivery_status"] == "failed"
+
+    second = await svc.run(DAY, ["600519"])
+    assert second["summary"]["fresh_attempts"] == 0
+    assert second["delivery_status"] == "sent"
+    assert len(attempts) == 2
+    assert store.count(DAY) == 1
+
+
+async def test_run_daily_review_accepts_db_path_and_cli_parser(
+    tmp_path, review_db, monkeypatch
+):
+    monkeypatch.delenv("FINAGENT_DAILY_REVIEW_SYMBOLS", raising=False)
+    report = await run_daily_review(
+        "600519",
+        DAY,
+        analyzer=FakeAnalyzer(),
+        db=review_db,
+        calendar={DAY},
+        now=AFTER_CLOSE,
+        output_dir=tmp_path / "reviews",
+    )
+    assert report["status"] == "completed"
+    assert DailyReviewStore(review_db).count(DAY) == 1
+
+    watchlist_report = await run_daily_review(
+        None,
+        DAY,
+        analyzer=FakeAnalyzer(),
+        db=review_db,
+        calendar={DAY},
+        now=AFTER_CLOSE,
+        output_dir=tmp_path / "reviews",
+    )
+    assert watchlist_report["summary"]["total"] == 1
+    assert watchlist_report["summary"]["skipped_existing"] == 1
+
+    from scripts.daily_review import build_parser
+
+    args = build_parser().parse_args([
+        "--date", DAY, "--symbols", "600519,000001", "--scheduled", "--json",
+    ])
+    assert args.review_date == DAY
+    assert args.symbols == "600519,000001"
+    assert args.scheduled is True
+
+
+async def test_research_analyzer_truncates_history_and_marks_unavailable_dimensions():
+    import pandas as pd
+
+    from backend.memory.daily_review import ResearchDailyAnalyzer
+
+    bars = pd.DataFrame({
+        "date": ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07"],
+        "open": [10, 11, 12, 13],
+        "high": [11, 12, 13, 14],
+        "low": [9, 10, 11, 12],
+        "close": [10, 11, 12, 13],
+        "volume": [1000, 1100, 1200, 1300],
+    })
+
+    class Market:
+        async def get_kline_raw(self, symbol, days):
+            assert symbol == "600519"
+            return bars
+
+    class Research:
+        async def get_financial(self, symbol):
+            raise AssertionError("历史复盘不应读取当前财务快照")
+
+    class Search:
+        async def search_news(self, *args, **kwargs):
+            raise AssertionError("历史复盘不应读取实时新闻")
+
+    later = datetime(2026, 12, 8, 15, 30)
+    analyzer = ResearchDailyAnalyzer(Market(), Research(), Search(), now=later)
+    result = await analyzer("600519", DAY)
+    assert result["degraded"] is True
+    assert result["dimensions"]["market"]["date"] == DAY
+    assert result["dimensions"]["market"]["close"] == 12
+    assert result["dimensions"]["market"]["bars"] == 3
+    assert "fundamental" not in result["dimensions"]
+    assert "news" not in result["dimensions"]
+    assert "前视偏差" in result["errors"]["fundamental"]
+    assert "前视偏差" in result["errors"]["news"]
+
+
+def test_symbol_and_date_normalization():
+    from backend.memory.daily_review import normalize_review_date, normalize_symbols
+
+    assert normalize_symbols("519, 000001；600519") == ["000519", "000001", "600519"]
+    assert normalize_symbols(["600519", "600519"]) == ["600519"]
+    assert normalize_review_date("20261204") == DAY
+    with pytest.raises(ValueError, match="非法股票代码"):
+        normalize_symbols(["ABC"])
