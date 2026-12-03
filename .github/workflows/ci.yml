@@ -29,6 +29,10 @@ jobs:
         run: python scripts/scan_future_functions.py
       - name: 前视偏差截断检验（方法级审计门禁）
         run: python scripts/audit_strategies.py
+      - name: 预置 Android pydantic v1（兼容层子进程测试）
+        # test_android_platform 的子进程会优先加载 .android-test-libs 的 pydantic 1.10；
+        # 该目录不入库（.gitignore），全新 runner 必须显式安装，否则会回退到 v2 导致用例失败。
+        run: python -m pip install --target .android-test-libs "pydantic==1.10.19"
       - name: 单测 + 卡带回放集成（CI 零密钥零成本）
         env:
           FINAGENT_DB_PATH: ${{ runner.temp }}/finagent-test.db

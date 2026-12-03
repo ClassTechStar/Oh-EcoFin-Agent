@@ -12,7 +12,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PYDANTIC_V1_DIR = PROJECT_ROOT / ".android-test-libs"
 
 # 占位符用 __NAME__ 形式 + replace 注入，避免 str.format 与脚本内花括号冲突
 ANDROID_SMOKE = '''
@@ -111,6 +114,12 @@ print("ANDROID_SMOKE_OK")
 
 
 def test_android_sqlite_bridge_end_to_end(tmp_path):
+    if not (PYDANTIC_V1_DIR / "pydantic").is_dir():
+        # 确定性缺失：明确失败并给出修复入口，不能跳过或伪装通过（否则 Android 兼容层
+        # 在 CI 上从未被真正验证）。CI 由「预置 Android pydantic v1」步骤安装。
+        pytest.fail(
+            "缺少 Android 兼容层测试依赖 pydantic v1（.android-test-libs 不入库）。\n"
+            "安装命令：python -m pip install --target .android-test-libs pydantic==1.10.19")
     csv_path = tmp_path / "sales.csv"
     csv_path.write_text(
         "date,region,amount,qty\n"
@@ -121,7 +130,7 @@ def test_android_sqlite_bridge_end_to_end(tmp_path):
         "2026-03-01,East,75,4\n",
         encoding="utf-8")
     script = (ANDROID_SMOKE
-              .replace("__PYDANTIC_V1__", str(PROJECT_ROOT / ".android-test-libs"))
+              .replace("__PYDANTIC_V1__", str(PYDANTIC_V1_DIR))
               .replace("__ROOT__", str(PROJECT_ROOT))
               .replace("__DB__", str(tmp_path / "a.db"))
               .replace("__TMP__", str(tmp_path))
