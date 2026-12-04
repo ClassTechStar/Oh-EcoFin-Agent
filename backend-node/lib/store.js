@@ -17,6 +17,8 @@ function defaultState() {
     risk_events: [],     // 风控事件
     broker: null,        // 模拟盘账户状态
     decisions: [],       // 决策记录
+    attributions: [],    // T+N 归因记录
+    debate_runs: [],     // 辩论运行与指标
     signals: [],         // 信号历史
     reports: {},         // rid -> spec（含 files 元信息）
     evidence: [],        // 证据账本

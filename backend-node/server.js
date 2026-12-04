@@ -1,6 +1,6 @@
 'use strict';
 /* Oh EcoFin Agent — Node.js 演示版后端（零第三方依赖，Node.js 20）
- * 静态托管 frontend/dist + 演示级全量 API（口径对齐 Python FastAPI 版 v1.1.2）。
+ * 静态托管 frontend/dist + 演示级全量 API（口径对齐 Python FastAPI 版 v1.1.3）。
  * 运行时写文件仅使用 ${TMPDIR:-/tmp}；PORT 环境变量决定监听端口（默认 8000）。 */
 const http = require('node:http');
 const fs = require('node:fs');
@@ -20,6 +20,8 @@ const signalsMod = require('./lib/signals');
 const keysMod = require('./lib/keys');
 const reportsMod = require('./lib/reports');
 const chatMod = require('./lib/chat');
+const attributionMod = require('./lib/attribution');
+const goalPlanner = require('./lib/goalplanner');
 
 // ---------- 运行时目录 ----------
 const RUNTIME_DIR = process.env.OHECOFIN_DATA ||
@@ -387,6 +389,12 @@ route('GET', '/api/decisions/{symbol}', p => {
   return { decisions, disclaimer: U.DISCLAIMER };
 });
 
+// ---------- T+N 归因统计（T08/T09） ----------
+
+route('GET', '/api/memory/attribution_stats', q => {
+  return attributionMod.stats(store, q);
+});
+
 // ---------- M1 目录 ----------
 
 route('GET', '/api/catalog/search', q => {
@@ -571,6 +579,34 @@ route('POST', '/api/advisor/statement', async (p, req) => {
   return advisorApi.statement(await readJson(req));
 });
 
+// 目标规划（T18/T19）：in 参数校验失败 → 400 三段式；成功顶层平铺 + plan 嵌套
+route('POST', '/api/advisor/goal', async (p, req) => {
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    throw new U.HttpError(400, {
+      code: 'INVALID_GOAL_JSON',
+      message: '请求体不是合法 JSON',
+      hint: '请发送 Content-Type: application/json 的合法 JSON 对象。',
+    });
+  }
+  try {
+    const result = goalPlanner.planGoal(body);
+    return { ok: true, plan: result, ...result };
+  } catch (e) {
+    if (e.isValueError) {
+      throw new U.HttpError(400, {
+        code: 'INVALID_GOAL_PARAMETERS',
+        message: e.message,
+        hint: 'target_amount 必须为正数，years 为 1-1000 的整数；初始本金/每期投入不能为负；'
+          + '定期投入须明确 monthly 或 annual；risk_level 使用 R1-R5。',
+      });
+    }
+    throw e;
+  }
+});
+
 // ---------- 聊天 SSE ----------
 
 route('POST', '/api/chat', async (p, req, res) => {
@@ -660,6 +696,22 @@ route('GET', '/api/chat/stream', (q, req, res) => {
 route('POST', '/api/chat/resume', async (p, req) => {
   await readJson(req);
   throw new U.HttpError(404, '无匹配的挂起提问（可能已超时）');
+});
+
+route('GET', '/api/debate/{run_id}', p => {
+  const row = chatMod.getDebateRun(ctx, p.run_id);
+  if (!row) throw new U.HttpError(404, 'debate_run 不存在: ' + p.run_id);
+  return {
+    ok: true,
+    run_id: row.run_id,
+    symbol: row.symbol,
+    verdict: row.verdict,
+    status: row.status,
+    report: row.report,
+    debate_metrics: row.debate_metrics,
+    created_at: row.created_at,
+    disclaimer: U.DISCLAIMER,
+  };
 });
 
 route('POST', '/api/debate/{run_id}/resume', () => {

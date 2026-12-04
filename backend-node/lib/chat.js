@@ -2,6 +2,7 @@
 /* M6 Agent 编排（演示版）：SSE 事件流 + LLM（OpenAI 兼容，GLM/DeepSeek）
  * + 无密钥时确定性降级应答。绑定关系对齐 backend/config.py 的 LLMConfig.bindings()。 */
 const { sseFrame, nowCST, randomHex, round } = require('./util');
+const debateMetrics = require('./debateMetrics');
 
 const DEBATE_KEYWORDS = ['辩论', '多空', '研判', 'bull', 'bear'];
 const ADVISOR_KEYWORDS = ['投顾', '配置', '组合', '资产配置', '理财', '风险测评'];
@@ -186,16 +187,60 @@ function demoAnswer(ctx, message, toolResults) {
   return lines.join('\n');
 }
 
+// 信源分级（L1 官方/交易所、L2 权威媒体、L3 主流财经、L4 自媒体）
+function demoNews(symbol, name) {
+  return [
+    {
+      title: name + '（' + symbol + '）交易所公告：最新披露文件已发布',
+      url: 'https://www.sse.com.cn/disclosure/' + symbol,
+      grade: 'L1', grade_reason: '交易所官方披露域名',
+    },
+    {
+      title: name + '获机构调研，行业景气度受关注',
+      url: 'https://www.cs.com.cn/stock/' + symbol,
+      grade: 'L2', grade_reason: '权威财经媒体',
+    },
+    {
+      title: name + '盘中走势与资金流向观察',
+      url: 'https://finance.eastmoney.com/a/' + symbol,
+      grade: 'L3', grade_reason: '主流财经门户',
+    },
+    {
+      title: '个人博主观点：' + name + '后市推演（仅供讨论）',
+      url: 'https://example-blog.local/' + symbol,
+      grade: 'L4', grade_reason: '自媒体来源，参考时需交叉验证',
+    },
+  ];
+}
+
 function demoDebateReport(ctx, symbol) {
   const bars = ctx.bars[symbol];
   const asOf = bars && bars.length ? bars[bars.length - 1].date : '2026-11-27';
   const inst = ctx.catalog.get('CN:' + symbol);
   const name = inst ? inst.name : symbol;
+  const industry = inst ? inst.industry : '行业';
   let pct = 0;
   if (bars && bars.length > 21) {
     pct = round((bars[bars.length - 1].close / bars[bars.length - 21].close - 1) * 100, 2);
   }
   const verdict = pct > 2 ? 'bullish' : (pct < -2 ? 'bearish' : 'neutral');
+
+  const analyst = '分析师取数：' + name + ' 近 20 日涨跌 ' + pct + '%，所属 ' + industry +
+    '；快照 as_of=' + asOf + '，成交与波动率为合成演示口径。';
+  const bullR1 = '多头：' + name + ' 近月动量向上，' + industry + '景气度支撑估值修复，量价配合，回调即买入机会。';
+  const bearR1 = '空头：短期涨幅已计入预期，估值分位偏高，波动率抬升，警惕均值回复与情绪退潮。';
+  const bullR2 = '多头回应：波动率抬升属正常换手，' + industry + '基本面未变，回撤幅度可控，维持逢低配置。';
+  const bearR2 = '空头回应：换手不等于承接，若量能萎缩则回撤放大；建议设置止损并降低仓位。';
+  const cio = '主持人综述：多空双方已就动量与波动展开交叉质询，综合确定性指标倾向' +
+    (verdict === 'bullish' ? '偏多' : verdict === 'bearish' ? '偏空' : '中性') +
+    '结论；供课程讨论，不构成投资建议。';
+  const changeReason = '空头二轮将论据由“估值分位”调整为“量能萎缩”，理由：首轮估值论据被多头用行业景气反驳。';
+
+  const metrics = debateMetrics.compute({
+    analyst, bull_r1: bullR1, bear_r1: bearR1,
+    bull_r2: bullR2, bear_r2: bearR2, cio, change_reason: changeReason,
+  });
+
   return {
     symbol,
     verdict,
@@ -203,13 +248,36 @@ function demoDebateReport(ctx, symbol) {
       (verdict === 'bullish' ? '动量占优，多头论据领先' :
         verdict === 'bearish' ? '回调压力显现，空头论据领先' : '多空均衡，维持中性'),
     sections: [
-      { role: 'bull', title: '多头陈述', text: '（演示数据）近月动量向上，量价配合，行业景气度支撑估值修复。' },
-      { role: 'bear', title: '空头质询', text: '（演示数据）短期涨幅已计入预期，波动率抬升，警惕均值回复。' },
-      { role: 'chair', title: '主持人综述', text: '综合双方论据与确定性指标，倾向' + (verdict === 'bullish' ? '偏多' : verdict === 'bearish' ? '偏空' : '中性') + '结论；供课程讨论，不构成投资建议。' },
+      { role: 'analyst', title: '分析师取数', text: analyst },
+      { role: 'bull', title: '多头陈述', text: bullR1 },
+      { role: 'bear', title: '空头质询', text: bearR1 },
+      { role: 'bull', title: '多头二轮', text: bullR2, round: 2 },
+      { role: 'bear', title: '空头二轮', text: bearR2, round: 2, change_reason: changeReason },
+      { role: 'chair', title: '主持人综述', text: cio },
     ],
-    verification_required: false,
-    meta: { data_as_of: asOf, symbol, engine: 'demo-fallback' },
+    citations: [
+      { n: 1, tool: 'search', args: { q: name + ' 公告' }, ts: asOf,
+        excerpt: '交易所公告披露文件', grade: 'L1', grade_reason: '交易所官方披露域名' },
+      { n: 2, tool: 'search', args: { q: name + ' 机构调研' }, ts: asOf,
+        excerpt: '机构调研与行业景气跟踪', grade: 'L2', grade_reason: '权威财经媒体' },
+      { n: 3, tool: 'search', args: { q: name + ' 资金流向' }, ts: asOf,
+        excerpt: '盘中资金流向观察', grade: 'L3', grade_reason: '主流财经门户' },
+      { n: 4, tool: 'search', args: { q: name + ' 后市观点' }, ts: asOf,
+        excerpt: '个人博主后市推演', grade: 'L4', grade_reason: '自媒体来源，需交叉验证' },
+    ],
+    debate_metrics: metrics,
+    risk_disclosure: '本报告由教学演示智能体生成，不构成任何投资建议。',
+    verification_required: metrics.needs_extra_round,
+    verification_note: metrics.needs_extra_round
+      ? '辩论指标偏低（' + Math.round(metrics.debate_score * 100) + '/100），建议加轮复核。'
+      : '',
+    meta: { data_as_of: asOf, symbol, name, engine: 'demo-fallback' },
   };
+}
+
+// 读取最近一次辩论（供 GET /api/debate/{run_id}）
+function getDebateRun(ctx, runId) {
+  return (ctx.store.state.debate_runs || []).find(r => r.run_id === runId) || null;
 }
 
 // ---------- Agent 运行 ----------
@@ -267,6 +335,22 @@ async function runChat(ctx, stream, sid, message, mode) {
         result_digest: '¥' + quote.price,
       });
     }
+    // 新闻检索：携带 L1–L4 信源分级（ToolTimeline 消费 grade/grade_reason）
+    const news = demoNews(symbol, ctx.catalog.get('CN:' + symbol)
+      ? ctx.catalog.get('CN:' + symbol).name : symbol);
+    const newsId = 'tc_' + randomHex(4);
+    toolCalls++;
+    stream.publish('tool_call', {
+      id: newsId, name: 'news_search', status: 'start',
+      args_digest: JSON.stringify({ q: symbol + ' 新闻' }), side_effect: 'none',
+    });
+    stream.publish('tool_call', {
+      id: newsId, name: 'news_search', status: 'done',
+      result_digest: news.length + ' items（L1-L4 已分级）',
+      news,
+    });
+    toolResults.push({ name: 'news_search', result: { news } });
+
     stream.publish('chart', {
       chart_type: 'kline', title: '合成演示行情',
       symbol,
@@ -319,17 +403,42 @@ async function runChat(ctx, stream, sid, message, mode) {
     }
   }
 
+  let debateMetricsPayload = null;
   if (mode === 'debate') {
     const symbol = symMatch ? symMatch[1] : '000001';
     const report = demoDebateReport(ctx, symbol);
-    stream.publish('message_delta', { text: JSON.stringify({ type: 'report', report }) });
+    report.debate_run_id = 'dbg_' + randomHex(6);
+    debateMetricsPayload = report.debate_metrics;
+    // 三路送达：独立事件 + report JSON + done
+    stream.publish('debate_metrics', {
+      metrics: report.debate_metrics,
+      debate_metrics: report.debate_metrics,
+      needs_extra_round: report.debate_metrics.needs_extra_round,
+      confidence_penalty: report.debate_metrics.confidence_penalty,
+      verification_note: report.verification_note,
+    });
+    stream.publish('message_delta', {
+      text: JSON.stringify({
+        type: 'report', report, debate_metrics: report.debate_metrics,
+      }),
+    });
+    const decisionId = ctx.store.state.decisions.length + 1;
     ctx.store.state.decisions.unshift({
-      id: 'dec_' + randomHex(5), symbol,
+      id: decisionId, symbol,
       verdict: report.verdict, thesis_digest: report.thesis_digest,
       snapshot_path: '', data_as_of: report.meta.data_as_of,
       horizon_days: 5, settled: 0, settled_at: null, reflection: null,
       created_at: nowCST(),
     });
+    if (!ctx.store.state.debate_runs) ctx.store.state.debate_runs = [];
+    ctx.store.state.debate_runs.unshift({
+      run_id: report.debate_run_id, symbol,
+      verdict: report.verdict, report,
+      debate_metrics: report.debate_metrics,
+      status: report.verification_required ? 'review' : 'ok',
+      created_at: nowCST(),
+    });
+    while (ctx.store.state.debate_runs.length > 50) ctx.store.state.debate_runs.pop();
   } else if (!usedLLM) {
     fullText = demoAnswer(ctx, message, toolResults);
     for (const chunk of splitChunks(fullText, 60)) {
@@ -348,6 +457,7 @@ async function runChat(ctx, stream, sid, message, mode) {
     cost_breakdown: {
       total_cny: round(ctx.store.state.llm_calls.reduce((a, c) => a + c.cost_cents, 0) / 100, 2),
     },
+    debate_metrics: debateMetricsPayload || undefined,
     disclaimer: require('./util').DISCLAIMER,
   });
 
@@ -397,5 +507,6 @@ function klineOption(bars, title) {
 }
 
 module.exports = {
-  Hub, runChat, llmBindings, DEBATE_KEYWORDS, ADVISOR_KEYWORDS, pickProvider,
+  Hub, runChat, llmBindings, getDebateRun,
+  DEBATE_KEYWORDS, ADVISOR_KEYWORDS, pickProvider,
 };
