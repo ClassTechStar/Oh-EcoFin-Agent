@@ -17,6 +17,8 @@ import hashlib
 import json
 import logging
 import math
+import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from enum import Enum
@@ -116,8 +118,15 @@ _PROMPT_RULES = """你是 A 股投研复盘归因器。只能依据下方证据�
 {"category":"DATA_STALE|DEBATE_BIAS|FORMULA_MISFIT|UNKNOWN",
  "evidence":"支持该分类的具体证据（只能来自下方材料）",
  "lesson":"下次可执行的改进教训"}
-evidence 与 lesson 必须是非空字符串；evidence 不超过 240 字，lesson 不超过 160 字。
-方向判断错误本身不等于任何一类系统性原因；证据不足时必须选 UNKNOWN。
+evidence 与 lesson 必须非空；evidence 不超过 240 字，lesson 不超过 160 字。
+evidence 必须逐字摘录下方原始材料（可省略空格/标点），不得概括、拼接或补充材料中
+不存在的公司、数字、引述。可返回字符串，或引用数组：
+[{"segment_id":"bear_r2","excerpt":"原文连续摘录"}]；
+也可用 {"turn_id":"bear:2","quote":"..."}。可用 segment_id 为六段名称，turn_id 为
+角色:轮次（如 bear:2、analyst:0、agent_run:<run_id>）；编号不能代替原文摘录。
+failure_reasons、change_reason、data_snapshot.datapack_excerpt 与 run 字段可直接引用。
+lesson 是改进建议，不能作为 evidence。证据不足时必须选 UNKNOWN。
+方向判断错误本身不等于任何一类系统性原因。
 """
 
 
@@ -217,12 +226,56 @@ def _parse_json_value(text: str) -> Any:
     raise AttributionValidationError("INVALID_JSON", "模型输出不是合法 JSON 对象")
 
 
+def _evidence_items(value: Any) -> list[Any]:
+    """evidence 可为字符串或带 segment/turn 定位的引用数组。"""
+    if isinstance(value, str):
+        if not value.strip():
+            raise AttributionValidationError(
+                "INVALID_EVIDENCE", "evidence 必须是非空字符串")
+        return [_clip(value, MAX_EVIDENCE_CHARS)]
+    if isinstance(value, Mapping):
+        if not value:
+            raise AttributionValidationError("INVALID_EVIDENCE", "evidence 引用不能为空")
+        return [dict(value)]
+    if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
+        items = [dict(item) if isinstance(item, Mapping) else item for item in value]
+        if not items or any(
+                not (isinstance(item, str) and item.strip()) and not isinstance(item, Mapping)
+                for item in items):
+            raise AttributionValidationError(
+                "INVALID_EVIDENCE", "evidence_items 必须是非空字符串或引用对象数组")
+        return items
+    raise AttributionValidationError(
+        "INVALID_EVIDENCE", "evidence 必须是非空字符串或证据引用数组")
+
+
 def _normalize_evidence(value: Any) -> tuple[str, list]:
-    if not isinstance(value, str) or not value.strip():
-        raise AttributionValidationError(
-            "INVALID_EVIDENCE", "evidence 必须是非空字符串")
-    evidence = _clip(value, MAX_EVIDENCE_CHARS)
-    return evidence, [evidence]
+    items = _evidence_items(value)
+    if isinstance(value, str):
+        evidence = items[0]
+    else:
+        texts = []
+        normalized_items = []
+        for item in items:
+            if isinstance(item, str):
+                texts.append(item)
+                normalized_items.append(item)
+                continue
+            text = item.get("quote", item.get(
+                "excerpt", item.get("text", item.get("evidence", item.get("content", "")))))
+            if not isinstance(text, str) or not text.strip():
+                raise AttributionValidationError(
+                    "INVALID_EVIDENCE", "证据引用必须包含非空 quote/excerpt/text")
+            text = _clip(text, MAX_EVIDENCE_CHARS)
+            texts.append(text)
+            normalized_item = dict(item)
+            for key in ("quote", "excerpt", "text", "evidence", "content"):
+                if isinstance(normalized_item.get(key), str):
+                    normalized_item[key] = _clip(normalized_item[key], MAX_EVIDENCE_CHARS)
+            normalized_items.append(normalized_item)
+        items = normalized_items
+        evidence = _clip(" | ".join(texts), MAX_EVIDENCE_CHARS)
+    return evidence, items
 
 
 def validate_attribution(payload: Any) -> dict:
@@ -331,6 +384,7 @@ def _normalize_turns(turns: Sequence) -> list[dict]:
         except (TypeError, ValueError):
             round_number = 0
         normalized.append({
+            "turn_id": str(item.get("turn_id") or item.get("id") or ""),
             "role": str(item.get("role") or ""),
             "round": round_number,
             "status": str(item.get("status") or ""),
@@ -399,6 +453,175 @@ def _normalize_transcript(source: Any) -> dict:
             segments[key] = turn["text"]
     present = bool(data) if not from_sections else True
     return {"present": present, "segments": segments, "turns": turns, "run": run}
+
+
+# ---------- 证据可核验性（防捏造） ----------
+
+# 比对键只去掉空白与排版标点，保留数字/小数点/百分号/正负号，
+# 避免把 "999.99" 与 "99999" 之类不同数值误判为同一证据。
+_MATCH_STRIP_RE = re.compile(r"[\s\u3000]+")
+_MATCH_PUNCT_RE = re.compile(r"[，。；：、,;:!?！？“”\"'‘’（）()\[\]【】<>《》…—～·|/\\]+")
+_REF_KEYS = ("segment_id", "segment", "segment_key", "turn_id", "turn",
+             "source_id", "id")
+_REF_ROLE_RE = re.compile(r"^([a-z_]+)[:_]?(\d+)$")
+
+
+def _match_key(text: Any) -> str:
+    """证据比对键：NFKC 归一 + 小写 + 去空白与排版标点。"""
+    if text is None:
+        return ""
+    normalized = unicodedata.normalize("NFKC", str(text)).lower()
+    normalized = _MATCH_STRIP_RE.sub("", normalized)
+    return _MATCH_PUNCT_RE.sub("", normalized)
+
+
+def _build_evidence_sources(context: Mapping, turns: Sequence) -> dict:
+    """建立可核验材料索引。
+
+    只收录"当时真实存在"的材料：六段原文、各轮发言/改判理由/失败原因、
+    run 失败字段、数据快照摘录与工具返回摘要。
+    明确排除 thesis_digest、lesson、actual_return 及收益口径摘要——它们是
+    本次归因的输入或产物，不能反过来充当证据来源。
+    """
+    segments = {str(key): str(value or "")
+                for key, value in (context.get("segments") or {}).items()}
+    by_turn: dict[str, list[str]] = {}
+    for turn in turns or []:
+        item = _mapping(turn)
+        if not item:
+            continue
+        role = str(item.get("role") or "")
+        try:
+            rnd = int(item.get("round") or 0)
+        except (TypeError, ValueError):
+            rnd = 0
+        bucket = by_turn.setdefault(f"{role}:{rnd}", [])
+        for field in ("text", "change_reason", "error"):
+            value = str(item.get(field) or "")
+            if value.strip():
+                bucket.append(value)
+        if role in ("analyst", "cio"):
+            segment_key = role
+        elif role in ("bull", "bear") and rnd in (1, 2):
+            segment_key = f"{role}_r{rnd}"
+        else:
+            segment_key = ""
+        if segment_key and segments.get(segment_key):
+            bucket.append(segments[segment_key])
+
+    others: list[str] = []
+    for change in context.get("change_reason") or []:
+        reason = str(_mapping(change).get("change_reason") or "")
+        if reason.strip():
+            others.append(reason)
+    for failure in context.get("failure_reasons") or []:
+        item = _mapping(failure)
+        for field in ("error", "stop_reason"):
+            value = str(item.get(field) or "")
+            if value.strip():
+                others.append(value)
+    run = _mapping(context.get("run"))
+    for field in ("error", "stop_reason", "summary", "self_critique"):
+        value = str(run.get(field) or "")
+        if value.strip():
+            others.append(value)
+    snapshot = _mapping(context.get("data_snapshot"))
+    for field in ("datapack_excerpt", "question", "data_as_of"):
+        value = str(snapshot.get(field) or "")
+        if value.strip():
+            others.append(value)
+    for tool in snapshot.get("tool_results") or []:
+        item = _mapping(tool)
+        for field in ("tool", "error", "data_as_of"):
+            value = str(item.get(field) or "")
+            if value.strip():
+                others.append(value)
+    return {"segments": segments, "turns": by_turn, "others": others}
+
+
+def _resolve_ref(sources: Mapping, ref: Any) -> list[str] | None:
+    """把 segment/turn 引用解析为候选原文；无法定位返回 None。"""
+    key = str(ref or "").strip()
+    if not key:
+        return None
+    segments = sources.get("segments") or {}
+    turns = sources.get("turns") or {}
+    for candidate in (key, key.lower(), re.sub(r"[\s\-]+", "_", key).lower()):
+        if candidate in segments:
+            text = str(segments.get(candidate) or "")
+            return [text] if text.strip() else []
+        if candidate in turns:
+            return [str(v) for v in turns[candidate]]
+    match = _REF_ROLE_RE.match(re.sub(r"[\s\-]+", "_", key).lower())
+    if match:
+        role, rnd = match.group(1), int(match.group(2))
+        turn_key = f"{role}:{rnd}"
+        if turn_key in turns:
+            return [str(v) for v in turns[turn_key]]
+        segment_key = f"{role}_r{rnd}" if role in ("bull", "bear") else role
+        if segment_key in segments:
+            text = str(segments.get(segment_key) or "")
+            return [text] if text.strip() else []
+    return None
+
+
+def _ground_evidence(parsed: Mapping, context: Mapping) -> tuple[bool, str]:
+    """要求每条证据都能在原始材料中**完整**定位。
+
+    严格包含式：证据必须整体出现在某份材料里，"部分重叠"（例如真实数字 +
+    捏造结论）一律拒绝；带引用的证据还必须在被引用来源内部命中。
+    """
+    sources = context.get("_evidence_sources") or _build_evidence_sources(context, [])
+    items = parsed.get("evidence_items") or []
+    if not items:
+        return False, "模型未提供可核验的证据项"
+    all_texts = [str(v) for v in (sources.get("segments") or {}).values()]
+    for bucket in (sources.get("turns") or {}).values():
+        all_texts.extend(str(v) for v in bucket)
+    all_texts.extend(str(v) for v in (sources.get("others") or []))
+    all_keys = [k for k in (_match_key(t) for t in all_texts) if k]
+    # 仅有来源标识（如 "bear_r2"）不构成证据：必须给出原文摘录。
+    ref_keys = {_match_key(k) for k in (sources.get("segments") or {})}
+    ref_keys |= {_match_key(k) for k in (sources.get("turns") or {})}
+    ref_keys.discard("")
+
+    for item in items:
+        if isinstance(item, str):
+            text, candidates, label = item, all_keys, "证据未出现在任何原始材料中"
+        else:
+            mapping = _mapping(item)
+            text = ""
+            for field in ("quote", "excerpt", "text", "evidence", "content"):
+                value = mapping.get(field)
+                if isinstance(value, str) and value.strip():
+                    text = value
+                    break
+            ref = ""
+            for field in _REF_KEYS:
+                value = mapping.get(field)
+                if isinstance(value, str) and value.strip():
+                    ref = value
+                    break
+            if ref:
+                resolved = _resolve_ref(sources, ref)
+                if resolved is None:
+                    return False, f"证据引用无法定位: {ref}"
+                candidates = [k for k in (_match_key(t) for t in resolved) if k]
+                if not candidates:
+                    return False, f"证据引用来源为空: {ref}"
+                label = f"被引用来源 {ref} 未包含该证据"
+            else:
+                candidates, label = all_keys, "证据未出现在任何原始材料中"
+        key = _match_key(text)
+        if not key:
+            return False, "证据文本为空"
+        if key in ref_keys:
+            return False, "证据只是来源标识，未提供原文摘录"
+        if not candidates:
+            return False, "缺少可核验的原始材料"
+        if not any(key in candidate for candidate in candidates):
+            return False, label
+    return True, ""
 
 
 def _load_debate_audit(db, run_id: str) -> dict | None:
@@ -568,7 +791,8 @@ def build_evidence_context(db: Any, decision: Any, *, actual_return: Any = None,
                         if c["role"] == "bull"), "")
     bear_change = next((c["change_reason"] for c in changes
                         if c["role"] == "bear"), "")
-    return {
+    snapshot_summary = _snapshot_summary(row.get("snapshot_path"), row, snapshot)
+    context = {
         "decision_id": decision_id,
         "symbol": symbol,
         "verdict": _clip(row.get("verdict"), 40),
@@ -598,9 +822,11 @@ def build_evidence_context(db: Any, decision: Any, *, actual_return: Any = None,
         "transcript_present": normalized["present"],
         "transcript_complete": normalized["present"] and not missing,
         "run": run_info,
-        "data_snapshot": _snapshot_summary(row.get("snapshot_path"), row, snapshot),
+        "data_snapshot": snapshot_summary,
         "link_warnings": warnings,
     }
+    context["_evidence_sources"] = _build_evidence_sources(context, normalized["turns"])
+    return context
 
 
 # 简短别名，便于后续调用方按语义取用。
@@ -908,6 +1134,13 @@ async def attribute_decision(db: Any, decision: Any, gateway: Any = None, *,
         return store.save(
             decision_id, category="UNKNOWN", status="unattributed",
             error_code=exc.code, error=str(exc), **base)
+    grounded, reason = _ground_evidence(parsed, context)
+    if not grounded:
+        # 证据无法在原始材料中定位 → 视为未归因，绝不把模型措辞当证据入库。
+        logger.warning("T+N 归因证据不可核验 decision=%s: %s", decision_id, reason)
+        return store.save(
+            decision_id, category="UNKNOWN", status="unattributed",
+            error_code="EVIDENCE_NOT_GROUNDED", error=reason, **base)
     return store.save(
         decision_id, category=parsed["category"], evidence=parsed["evidence"],
         lesson=parsed["lesson"], status="attributed", **base)

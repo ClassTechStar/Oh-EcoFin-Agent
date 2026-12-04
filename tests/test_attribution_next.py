@@ -26,6 +26,8 @@ from backend.memory.decisions import DecisionStore
 from backend.memory.reflections import settle_pending
 
 CATEGORIES_WITH_UNKNOWN = ("DATA_STALE", "DEBATE_BIAS", "FORMULA_MISFIT", "UNKNOWN")
+REAL_QUOTE = "数据时点为 2026-11-01；营业收入 128.4 亿元，同比增长 12.5%。"
+REAL_EXCERPT = "营业收入 128.4 亿元，同比增长 12.5%"
 
 
 class FakeAttributionGateway:
@@ -89,8 +91,9 @@ async def test_four_valid_categories_persist(tmp_db, tmp_path, category):
     decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
     did = _decision(decisions)
     _settle(tmp_db, did)
+    evidence = "bear_r2 原始论据"
     gateway = FakeAttributionGateway(json.dumps({
-        "category": category, "evidence": "bear_r2 指出数据滞后", "lesson": "复核时点"}))
+        "category": category, "evidence": evidence, "lesson": "复核时点"}))
 
     row = await attribute_decision(
         tmp_db, {"id": did}, gateway, actual_return=-0.04,
@@ -98,7 +101,7 @@ async def test_four_valid_categories_persist(tmp_db, tmp_path, category):
 
     assert row["category"] == category
     assert row["status"] == "attributed" and row["attributed"] is True
-    assert row["evidence"] == "bear_r2 指出数据滞后"
+    assert row["evidence"] == evidence
     assert row["lesson"] == "复核时点"
     assert row["actual_return"] == pytest.approx(-0.04)
     assert gateway.calls[0]["role"] == "attribution"
@@ -349,3 +352,134 @@ def test_missing_snapshot_is_visible_not_fabricated(tmp_db, tmp_path):
     assert snapshot["available"] is False
     assert snapshot["reason"] == "snapshot_file_missing"
     assert snapshot["datapack_excerpt"] == ""
+
+
+async def test_fabricated_company_number_and_quote_are_not_attributed(tmp_db, tmp_path):
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    transcript = _transcript()
+    transcript["segments"]["bear_r2"] = "营业收入 128.4 亿元，同比增长 12.5%。"
+    gateway = FakeAttributionGateway({
+        "category": "DATA_STALE",
+        "evidence": "贵州茅台宣布下月营收 999.99 亿元，董事长称“目标翻倍”。",
+        "lesson": "复核原始公告",
+    })
+
+    row = await attribute_decision(tmp_db, did, gateway, transcript=transcript)
+
+    assert row["category"] == "UNKNOWN"
+    assert row["status"] == "unattributed"
+    assert row["error_code"] == "EVIDENCE_NOT_GROUNDED"
+    assert row["evidence"] == "" and row["lesson"] == ""
+    assert row["evidence_items"] == []
+
+
+@pytest.mark.parametrize("evidence", [
+    REAL_EXCERPT,
+    "  营业收入 128．4亿元，同比增长 12．5％ 。 ",
+    {"segment_id": "bear_r2", "quote": REAL_EXCERPT},
+    {"turn_id": "bear:2", "excerpt": REAL_EXCERPT},
+    {"segment": "bear_r2", "text": REAL_EXCERPT},
+])
+async def test_real_quotes_and_explicit_source_refs_are_grounded(
+        tmp_db, tmp_path, evidence):
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    transcript = _transcript()
+    transcript["segments"]["bear_r2"] = REAL_QUOTE
+    gateway = FakeAttributionGateway({
+        "category": "DATA_STALE", "evidence": evidence, "lesson": "复核数据时点"})
+
+    row = await attribute_decision(tmp_db, did, gateway, transcript=transcript)
+
+    assert row["status"] == "attributed"
+    assert row["category"] == "DATA_STALE"
+    assert row["evidence_items"]
+
+
+@pytest.mark.parametrize("evidence", [
+    "贵州茅台营收 999.99 亿元",
+    "目标翻倍",
+    "营业收入 999.99 亿元",
+    "营业收入 128.4 亿元且董事长宣布目标翻倍",
+    "bear_r2",
+    {"segment_id": "bear_r2", "quote": "董事长宣布目标翻倍"},
+    {"turn_id": "bear:99", "excerpt": REAL_EXCERPT},
+    {"segment_id": "analyst", "quote": REAL_EXCERPT},
+])
+async def test_unsupported_or_unlocatable_evidence_is_rejected(
+        tmp_db, tmp_path, evidence):
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    transcript = _transcript()
+    transcript["segments"]["bear_r2"] = REAL_QUOTE
+    gateway = FakeAttributionGateway({
+        "category": "DATA_STALE", "evidence": evidence, "lesson": "不得使用教训作为证据"})
+
+    row = await attribute_decision(tmp_db, did, gateway, transcript=transcript)
+
+    assert row["category"] == "UNKNOWN"
+    assert row["status"] == "unattributed"
+    assert row["error_code"] == "EVIDENCE_NOT_GROUNDED"
+    assert row["evidence"] == "" and row["lesson"] == ""
+
+
+async def test_lesson_and_generated_return_summary_are_not_sources(tmp_db, tmp_path):
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    transcript = _transcript()
+    lesson_quote = "下次必须核对营业收入 128.4 亿元与同比增长 12.5%"
+    gateway = FakeAttributionGateway({
+        "category": "FORMULA_MISFIT",
+        "evidence": lesson_quote,
+        "lesson": lesson_quote,
+    })
+
+    row = await attribute_decision(tmp_db, did, gateway, transcript=transcript,
+                                   actual_return=-0.04)
+
+    assert row["error_code"] == "EVIDENCE_NOT_GROUNDED"
+    assert row["status"] == "unattributed"
+
+
+async def test_empty_materials_fail_closed_without_calling_model(tmp_db, tmp_path):
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    empty = {"segments": dict.fromkeys(("analyst", "bull_r1", "bear_r1", "bull_r2", "bear_r2", "cio"), ""),
+             "turns": [], "run": {}}
+    gateway = FakeAttributionGateway({
+        "category": "UNKNOWN", "evidence": "任意捏造", "lesson": "不阻断"})
+
+    row = await attribute_decision(tmp_db, did, gateway, transcript=empty)
+
+    assert row["status"] == "unattributed"
+    assert row["error_code"] == "INCOMPLETE_TRANSCRIPT"
+    assert gateway.calls == []
+
+
+async def test_grounding_failure_does_not_block_t_plus_n_settlement(
+        tmp_db, tmp_path):
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    close = pd.Series([10.0, 10.0, 10.0, 9.0],
+                      index=["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-06"])
+
+    class FlakyGroundingGateway(FakeAttributionGateway):
+        async def simple(self, messages, tier="economy", **kwargs):
+            if kwargs.get("role") == "attribution":
+                return {"category": "DATA_STALE", "evidence": "完全捏造",
+                        "lesson": "不应保存"}
+            return "旧短反思"
+
+    async def get_close(*_args):
+        return close
+
+    out = await settle_pending(decisions, get_close, FlakyGroundingGateway(),
+                               transcript=_transcript())
+
+    assert len(out) == 1 and out[0]["id"] == did
+    settled = tmp_db.query_one("SELECT settled FROM decisions WHERE id=?", (did,))
+    assert settled["settled"] == pytest.approx(-0.1)
+    attribution = AttributionStore(tmp_db).get(did)
+    assert attribution["status"] == "unattributed"
+    assert attribution["error_code"] == "EVIDENCE_NOT_GROUNDED"
