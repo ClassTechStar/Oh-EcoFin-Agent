@@ -28,7 +28,7 @@ SPOT_COLUMNS = [
 ]
 
 
-class ProviderUnavailable(Exception):
+class ProviderUnavailable(Exception):  # noqa: N818 - 保留既有公共异常名
     """数据源不可用或能力不支持（附可执行提示）。"""
 
     def __init__(self, message: str, hint: str = ""):
@@ -63,7 +63,7 @@ class MarketDataProvider(ABC):
     name: str = "base"
     #: 能力标签：spot_all / daily_bar / financial / valuation
     CAPABILITIES: frozenset[str] = frozenset()
-    #: 最近一次取数的实际来源（多源降级时用于诚实标注）
+    #: 兼容旧调用方的最近来源；单次取数结果应以 DataFrame.attrs["source"] 为准。
     last_source: str = "base"
 
     def supports(self, capability: str) -> bool:

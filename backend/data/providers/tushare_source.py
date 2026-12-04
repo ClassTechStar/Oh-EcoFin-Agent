@@ -228,10 +228,10 @@ class TushareSource(MarketDataProvider):
                 "adj_factor", params, "ts_code,trade_date,adj_factor")
             out = self._apply_adjustment(out, factors, adjust)
 
-        out = out.tail(days).reset_index(drop=True)
-        self.last_source = "tushare"
+        out = out.tail(days).reset_index(drop=True)[PRICE_COLUMNS].copy()
         out.attrs["source"] = "tushare"
-        return out[PRICE_COLUMNS]
+        self.last_source = "tushare"
+        return out
 
     @staticmethod
     def _apply_adjustment(out: pd.DataFrame, factors: pd.DataFrame,

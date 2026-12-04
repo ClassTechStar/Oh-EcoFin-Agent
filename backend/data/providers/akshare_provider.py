@@ -85,6 +85,7 @@ class AkshareProvider(MarketDataProvider):
         return bool(getattr(provider, "available", True))
 
     def _set_source(self, df: pd.DataFrame, source: str) -> pd.DataFrame:
+        # last_source 仅为快照旧调用方保留；单次结果只认 df.attrs，避免并发串源。
         self.last_source = source
         df.attrs["source"] = source
         return df
@@ -144,7 +145,8 @@ class AkshareProvider(MarketDataProvider):
             out = self.cassette.spot_all()
             if out is None or out.empty:
                 raise ProviderUnavailable("卡带返回空快照")
-            source = self.cassette.last_source or "cassette"
+            source = (out.attrs.get("source")
+                      or getattr(self.cassette, "name", "") or "cassette")
             return self._set_source(out, source)
         except Exception as e:
             errors.append(f"卡带:{type(e).__name__}")
@@ -235,7 +237,8 @@ class AkshareProvider(MarketDataProvider):
             out = self.cassette.daily_bar(code, days=days, adjust=adjust)
             if out is None or out.empty:
                 raise ProviderUnavailable("卡带日线返回空数据")
-            source = self.cassette.last_source or "cassette"
+            source = (out.attrs.get("source")
+                      or getattr(self.cassette, "name", "") or "cassette")
             return self._set_source(out, source)
         except Exception as e:
             errors.append(f"卡带:{type(e).__name__}")

@@ -67,7 +67,7 @@ class MarketTools:
             OfflineProvider(cassette_dir) if demo_mode
             else AkshareProvider(self.bucket)
         )
-        self._kline_df_cache: dict[str, pd.DataFrame] = {}
+        self._kline_df_cache: dict[str, tuple[pd.DataFrame, float]] = {}
 
     # ---------- get_quote ----------
 
@@ -123,6 +123,9 @@ class MarketTools:
             await self.bucket.acquire()
         df = await asyncio.get_running_loop().run_in_executor(
             None, lambda: self.provider.daily_bar(symbol, days, adjust))
+        if not df.attrs.get("source"):
+            # 兼容自定义/旧 Provider；不得用共享 last_source 推断并发单次结果。
+            df.attrs["source"] = getattr(self.provider, "name", "") or "unknown"
         self._kline_df_cache[cache_key] = (df, time.time())
         return df
 
@@ -133,8 +136,9 @@ class MarketTools:
 
     async def get_kline(self, symbol: str, days: int = 120, adjust: str = "hfq") -> dict:
         df = await self.get_kline_raw(symbol, days, adjust)
+        source = str(df.attrs.get("source") or "")
         if df.empty:
-            return {"ok": False, "reason": "K线数据为空"}
+            return {"ok": False, "reason": "K线数据为空", "source": source}
         bars = [
             {"date": str(r.get("date", ""))[:10], "open": float(r["open"]),
              "high": float(r["high"]), "low": float(r["low"]),
@@ -143,7 +147,7 @@ class MarketTools:
             if pd.notna(r.get("close"))
         ]
         return {"ok": True, "symbol": symbol, "adjust": adjust, "bars": bars,
-                **freshness(self.snapshot.as_of, True)}
+                "source": source, **freshness(self.snapshot.as_of, True)}
 
 
 def build_market_tools(snapshot, settings) -> MarketTools:

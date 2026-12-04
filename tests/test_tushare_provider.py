@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -441,3 +442,106 @@ def test_factory_keeps_demo_offline_and_allows_empty_tushare_token(tmp_path):
 
     settings.app.demo_mode = True
     assert isinstance(build_provider(settings), OfflineProvider)
+
+
+async def test_market_kline_response_carries_frame_source(tmp_path):
+    from backend.tools.market import MarketTools
+
+    provider = write_cassette(tmp_path)
+    market = MarketTools(
+        snapshot=SimpleNamespace(as_of=""), provider=provider, demo_mode=True)
+
+    raw = await market.get_kline_raw("600519", days=2)
+    assert raw.attrs["source"] == "cassette"
+
+    out = await market.get_kline("600519", days=2)
+    assert out["ok"] is True
+    assert out["source"] == "cassette"
+
+
+async def test_concurrent_kline_frames_keep_independent_sources():
+    from backend.tools.market import MarketTools
+
+    class ConcurrentProvider:
+        name = "shared-provider"
+        last_source = "stale-shared-value"
+
+        def __init__(self):
+            self.barrier = threading.Barrier(2)
+
+        def daily_bar(self, symbol, days=120, adjust="hfq"):
+            source = {"600519": "eastmoney", "000001": "sina"}[symbol]
+            self.barrier.wait(timeout=2)
+            frame = daily_frame()
+            frame.attrs["source"] = source
+            # 模拟旧实现的共享状态竞争；单次结果不得读取该值。
+            self.last_source = source
+            return frame
+
+    provider = ConcurrentProvider()
+    market = MarketTools(
+        snapshot=SimpleNamespace(as_of=""), provider=provider, demo_mode=True)
+    symbols = ["600519", "000001"]
+
+    raws = await asyncio.gather(*(market.get_kline_raw(s, days=2) for s in symbols))
+    assert [df.attrs["source"] for df in raws] == ["eastmoney", "sina"]
+    assert raws[0].attrs is not raws[1].attrs
+
+    market._kline_df_cache.clear()
+    outs = await asyncio.gather(*(market.get_kline(s, days=2) for s in symbols))
+    assert [out["source"] for out in outs] == ["eastmoney", "sina"]
+
+
+async def test_akshare_provider_concurrent_daily_sources_stay_on_own_frames(
+        monkeypatch):
+    from backend.tools.market import MarketTools
+
+    barrier = threading.Barrier(2)
+
+    def em_daily(**kwargs):
+        if kwargs["symbol"] == "600519":
+            barrier.wait(timeout=2)
+            frame = daily_frame().rename(columns={
+                "date": "日期", "open": "开盘", "high": "最高", "low": "最低",
+                "close": "收盘", "volume": "成交量", "amount": "成交额",
+            })
+            return frame
+        raise RuntimeError("unexpected eastmoney symbol")
+
+    def sina_daily(**kwargs):
+        if kwargs["symbol"] == "sz000001":
+            barrier.wait(timeout=2)
+            return daily_frame()
+        raise RuntimeError("unexpected sina symbol")
+
+    monkeypatch.setitem(sys.modules, "akshare", SimpleNamespace(
+        stock_zh_a_hist=em_daily, stock_zh_a_daily=sina_daily))
+    provider = AkshareProvider(
+        tushare=StubProvider("tushare", fail=True),
+        cassette=StubProvider("cassette", fail=True), tushare_token="")
+    market = MarketTools(
+        snapshot=SimpleNamespace(as_of=""), provider=provider, demo_mode=True)
+
+    async def fetch(symbol):
+        raw = await market.get_kline_raw(symbol, days=2)
+        out = await market.get_kline(symbol, days=2)
+        return raw.attrs["source"], out["source"]
+
+    results = await asyncio.gather(fetch("600519"), fetch("000001"))
+    assert results == [("eastmoney", "eastmoney"), ("sina", "sina")]
+
+
+async def test_market_kline_source_does_not_fall_back_to_last_source():
+    from backend.tools.market import MarketTools
+
+    class LegacyProvider:
+        name = "legacy-fixed-name"
+        last_source = "must-not-be-used"
+
+        def daily_bar(self, symbol, days=120, adjust="hfq"):
+            return daily_frame()
+
+    market = MarketTools(
+        snapshot=SimpleNamespace(as_of=""), provider=LegacyProvider(), demo_mode=True)
+    out = await market.get_kline("600519", days=2)
+    assert out["source"] == "legacy-fixed-name"

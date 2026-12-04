@@ -13,8 +13,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from backend.data.providers.base import (MarketDataProvider, ProviderUnavailable,
-                                         SPOT_COLUMNS, normalize_daily)
+from backend.data.providers.base import (
+    SPOT_COLUMNS,
+    MarketDataProvider,
+    ProviderUnavailable,
+    normalize_daily,
+)
 from backend.quant.fixtures import synthetic_ohlcv
 
 logger = logging.getLogger(__name__)
@@ -60,8 +64,10 @@ class OfflineProvider(MarketDataProvider):
         for col in SPOT_COLUMNS:
             if col not in df.columns:
                 df[col] = float("nan") if col not in ("name", "ts") else ""
+        result = df[SPOT_COLUMNS]
+        result.attrs["source"] = "cassette"
         self.last_source = "cassette"
-        return df[SPOT_COLUMNS]
+        return result
 
     # ---------- 日线 ----------
 
@@ -72,8 +78,10 @@ class OfflineProvider(MarketDataProvider):
             try:
                 rows = json.loads(path.read_text(encoding="utf-8"))
                 df = normalize_daily(pd.DataFrame(rows), {})
+                result = df.tail(days).reset_index(drop=True)
+                result.attrs["source"] = "cassette"
                 self.last_source = "cassette"
-                return df.tail(days).reset_index(drop=True)
+                return result
             except (json.JSONDecodeError, ProviderUnavailable) as e:
                 logger.warning("K线卡带不可用(%s): %s", symbol, e)
 
@@ -85,8 +93,10 @@ class OfflineProvider(MarketDataProvider):
         # 测试兜底：确定性合成（同标的同长度 → 逐字节一致）
         seed = zlib.crc32(symbol.encode()) % 1000
         df = synthetic_ohlcv(max(days, 120), seed=seed)
+        result = df.tail(days).reset_index(drop=True)
+        result.attrs["source"] = "synthetic"
         self.last_source = "synthetic"
-        return df.tail(days).reset_index(drop=True)
+        return result
 
     # ---------- 财务 ----------
 
