@@ -29,6 +29,8 @@ jobs:
         run: python scripts/scan_future_functions.py
       - name: 前视偏差截断检验（方法级审计门禁）
         run: python scripts/audit_strategies.py
+      - name: 消融产物防混淆校验（mock/real 不得混表）
+        run: python scripts/validate_eval_results.py eval/results
       - name: 预置 Android pydantic v1（兼容层子进程测试）
         # test_android_platform 的子进程会优先加载 .android-test-libs 的 pydantic 1.10；
         # 该目录不入库（.gitignore），全新 runner 必须显式安装，否则会回退到 v2 导致用例失败。
