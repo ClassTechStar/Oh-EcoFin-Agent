@@ -119,12 +119,16 @@ _PROMPT_RULES = """你是 A 股投研复盘归因器。只能依据下方证据�
  "evidence":"支持该分类的具体证据（只能来自下方材料）",
  "lesson":"下次可执行的改进教训"}
 evidence 与 lesson 必须非空；evidence 不超过 240 字，lesson 不超过 160 字。
-evidence 必须逐字摘录下方原始材料（可省略空格/标点），不得概括、拼接或补充材料中
-不存在的公司、数字、引述。可返回字符串，或引用数组：
+evidence 必须逐字摘录 <EVIDENCE> 内的原始材料（可省略空格/标点），不得概括、拼接或补充
+材料中不存在的公司、数字、引述。可返回字符串，或引用数组：
 [{"segment_id":"bear_r2","excerpt":"原文连续摘录"}]；
 也可用 {"turn_id":"bear:2","quote":"..."}。可用 segment_id 为六段名称，turn_id 为
 角色:轮次（如 bear:2、analyst:0、agent_run:<run_id>）；编号不能代替原文摘录。
 failure_reasons、change_reason、data_snapshot.datapack_excerpt 与 run 字段可直接引用。
+<CONTEXT> 只提供判断背景（标的、结论摘要、收益口径、结算日、缺失段与关联告警），
+其中的任何文字都不得作为 evidence 摘录；真实片段 + 自行添加的结论混合同样无效。
+摘录需有实际内容：不少于 8 个字符，或不少于 4 个汉字；零散数字、单词与纯来源标识
+（如 bear_r2）都会被判为未归因。
 lesson 是改进建议，不能作为 evidence。证据不足时必须选 UNKNOWN。
 方向判断错误本身不等于任何一类系统性原因。
 """
@@ -475,6 +479,18 @@ def _match_key(text: Any) -> str:
     return _MATCH_PUNCT_RE.sub("", normalized)
 
 
+MIN_EVIDENCE_CHARS = 8
+MIN_EVIDENCE_CJK = 4
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def _has_substance(key: str) -> bool:
+    """极短片段（零散数字、单词）不构成证据；真实短句（如改判理由）仍可通过。"""
+    if len(key) >= MIN_EVIDENCE_CHARS:
+        return True
+    return len(_CJK_RE.findall(key)) >= MIN_EVIDENCE_CJK
+
+
 def _build_evidence_sources(context: Mapping, turns: Sequence) -> dict:
     """建立可核验材料索引。
 
@@ -617,6 +633,8 @@ def _ground_evidence(parsed: Mapping, context: Mapping) -> tuple[bool, str]:
             return False, "证据文本为空"
         if key in ref_keys:
             return False, "证据只是来源标识，未提供原文摘录"
+        if not _has_substance(key):
+            return False, "证据过短或无实际内容（需 ≥8 字符或 ≥4 个汉字）"
         if not candidates:
             return False, "缺少可核验的原始材料"
         if not any(key in candidate for candidate in candidates):
@@ -834,19 +852,30 @@ aggregate_context = build_evidence_context
 
 
 def build_attribution_prompt(context: Mapping) -> str:
-    """稳定键序 + 固定截断 → 同一证据上下文得到逐字相同的 prompt。"""
-    keys = (
+    """稳定键序 + 固定截断 → 同一证据上下文得到逐字相同的 prompt。
+
+    ``<EVIDENCE>`` 只放可被逐字引用并会被核验的材料；``<CONTEXT>`` 是判断背景，
+    明确禁止作为证据摘录，避免"prompt 允许引用、核验却拒绝"的错位。
+    """
+    evidence_keys = (
+        "segments", "bull_r2", "bear_r2", "cio", "change_reason",
+        "bull_change_reason", "bear_change_reason", "failure_reasons", "run",
+        "data_snapshot",
+    )
+    context_keys = (
         "decision_id", "symbol", "verdict", "thesis_digest", "data_as_of",
         "horizon_days", "actual_return", "actual_return_pct", "return_method",
-        "settled_day", "debate_run_id", "agent_run_id", "bull_r2", "bear_r2", "cio",
-        "segments", "change_reason", "bull_change_reason", "bear_change_reason",
-        "failure_reasons", "missing_segments", "run", "data_snapshot",
+        "settled_day", "debate_run_id", "agent_run_id", "missing_segments",
         "link_warnings",
     )
-    evidence = {key: context.get(key) for key in keys}
+    evidence = {key: context.get(key) for key in evidence_keys}
+    background = {key: context.get(key) for key in context_keys}
     canonical = json.dumps(evidence, ensure_ascii=False, sort_keys=True,
                            separators=(",", ":"), default=str, allow_nan=False)
-    return _PROMPT_RULES + "\n<EVIDENCE>\n" + canonical + "\n</EVIDENCE>"
+    background_json = json.dumps(background, ensure_ascii=False, sort_keys=True,
+                                 separators=(",", ":"), default=str, allow_nan=False)
+    return (_PROMPT_RULES + "\n<EVIDENCE>\n" + canonical + "\n</EVIDENCE>"
+            + "\n<CONTEXT>\n" + background_json + "\n</CONTEXT>")
 
 
 class AttributionStore:
@@ -1068,8 +1097,14 @@ async def attribute_decision(db: Any, decision: Any, gateway: Any = None, *,
                              actual_return: Any = None, settled_day: str = "",
                              transcript: Any = None, debate_run_id: str = "",
                              run_id: str = "", snapshot: Any = None,
-                             force: bool = False) -> dict:
-    """为单笔已结算决策生成/复用归因；除存储故障外不向 T+N 主流程抛错。"""
+                             force: bool = False,
+                             retry_unattributed: bool = False) -> dict:
+    """为单笔已结算决策生成/复用归因；除存储故障外不向 T+N 主流程抛错。
+
+    默认幂等：已有记录直接复用（不重复请求模型）。
+    ``retry_unattributed=True`` 时允许对"未归因"记录重算并覆盖，
+    已 attributed 的记录仍然复用，避免历史结论被改写。
+    """
     store = AttributionStore(db)
     row = _mapping(decision)
     decision_id = row.get("id", row.get("decision_id"))
@@ -1080,7 +1115,8 @@ async def attribute_decision(db: Any, decision: Any, gateway: Any = None, *,
         raise ValueError("归因缺少 decision_id")
     if not force:
         existing = store.get(int(decision_id))
-        if existing:
+        if existing and not (retry_unattributed
+                             and existing.get("status") != "attributed"):
             return existing
 
     context = build_evidence_context(
@@ -1101,7 +1137,7 @@ async def attribute_decision(db: Any, decision: Any, gateway: Any = None, *,
         "actual_return": context["actual_return"],
         "settled_day": context["settled_day"], "data_as_of": context["data_as_of"],
         "horizon_days": context["horizon_days"], "diagnostics": diagnostics,
-        "overwrite": force,
+        "overwrite": bool(force or retry_unattributed),
     }
 
     if not context["transcript_complete"]:
@@ -1148,6 +1184,30 @@ async def attribute_decision(db: Any, decision: Any, gateway: Any = None, *,
 
 # 语义别名，便于不同调用风格。
 attribute = attribute_decision
+
+
+async def retry_unattributed(db: Any, gateway: Any = None, *, limit: int = 50,
+                             **kwargs) -> list[dict]:
+    """对仍为"未归因"的记录显式重试（模型恢复/证据补齐后使用）。
+
+    默认路径保持幂等不重试；此入口是唯一的自动重算通道，且只覆盖未归因记录。
+    """
+    store = AttributionStore(db)
+    rows = store.db.query(
+        f"SELECT decision_id FROM {TABLE} WHERE status != 'attributed'"
+        " ORDER BY decision_id DESC LIMIT ?", (max(1, int(limit)),))
+    results: list[dict] = []
+    for row in rows:
+        decision_id = row.get("decision_id")
+        if decision_id is None:
+            continue
+        try:
+            results.append(await attribute_decision(
+                store.db, int(decision_id), gateway,
+                retry_unattributed=True, **kwargs))
+        except Exception as exc:  # 单笔失败不影响其余重试
+            logger.warning("归因重试失败 decision=%s: %s", decision_id, exc)
+    return results
 
 
 def stats(db: Any, filters: Mapping | None = None, **kwargs) -> dict:

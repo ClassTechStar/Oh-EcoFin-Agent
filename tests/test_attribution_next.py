@@ -483,3 +483,80 @@ async def test_grounding_failure_does_not_block_t_plus_n_settlement(
     attribution = AttributionStore(tmp_db).get(did)
     assert attribution["status"] == "unattributed"
     assert attribution["error_code"] == "EVIDENCE_NOT_GROUNDED"
+
+
+@pytest.mark.parametrize("evidence", ["12.3", "公司", "128.4"])
+async def test_short_fragments_are_not_evidence(tmp_db, tmp_path, evidence):
+    """I-9：零散数字/单词即使出现在原文里也不构成证据。"""
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    transcript = _transcript()
+    transcript["segments"]["bear_r2"] = "公司 12.3 与 128.4 均出现在原文，但片段过短。"
+    gateway = FakeAttributionGateway({
+        "category": "DATA_STALE", "evidence": evidence, "lesson": "复核时点"})
+
+    row = await attribute_decision(tmp_db, did, gateway, transcript=transcript)
+
+    assert row["status"] == "unattributed"
+    assert row["error_code"] == "EVIDENCE_NOT_GROUNDED"
+
+
+@pytest.mark.parametrize("evidence", ["看好需求修复", "600519", "-4.00%"])
+async def test_context_only_quotes_are_rejected(tmp_db, tmp_path, evidence):
+    """I-10：<CONTEXT>（结论摘要/标的/收益口径）不得当作证据摘录。"""
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    gateway = FakeAttributionGateway({
+        "category": "DEBATE_BIAS", "evidence": evidence, "lesson": "复核口径"},
+        )
+
+    row = await attribute_decision(tmp_db, did, gateway, transcript=_transcript(),
+                                   actual_return=-0.04)
+
+    assert row["status"] == "unattributed"
+    assert row["error_code"] == "EVIDENCE_NOT_GROUNDED"
+
+
+def test_prompt_separates_evidence_and_context(tmp_db, tmp_path):
+    """I-10：prompt 必须区分可引用证据区与背景区。"""
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    context = build_evidence_context(tmp_db, did, transcript=_transcript(),
+                                     actual_return=-0.04)
+    prompt = build_attribution_prompt(context)
+    evidence_block = prompt.split("\n<EVIDENCE>\n")[1].split("\n</EVIDENCE>")[0]
+    context_block = prompt.split("\n<CONTEXT>\n")[1].split("\n</CONTEXT>")[0]
+    assert "看好需求修复" in context_block
+    assert "看好需求修复" not in evidence_block
+    assert "bear_r2 原始论据" in evidence_block
+    assert "<CONTEXT> 只提供判断背景" in prompt
+    assert "不得作为 evidence 摘录" in prompt
+
+
+async def test_unattributed_can_be_retried_but_attributed_is_not_overwritten(
+        tmp_db, tmp_path):
+    """I-10：未归因可重试；已归因保持幂等，不被后续重试改写。"""
+    from backend.memory.attribution import retry_unattributed
+
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    transcript = _transcript()
+    transcript["segments"]["bear_r2"] = REAL_QUOTE
+    bad = FakeAttributionGateway({
+        "category": "DATA_STALE", "evidence": "完全捏造", "lesson": "x"})
+    first = await attribute_decision(tmp_db, did, bad, transcript=transcript)
+    assert first["status"] == "unattributed"
+
+    good = FakeAttributionGateway({
+        "category": "DATA_STALE", "evidence": REAL_EXCERPT, "lesson": "复核时点"})
+    retried = await retry_unattributed(tmp_db, good, transcript=transcript)
+    assert len(retried) == 1 and retried[0]["status"] == "attributed"
+    assert retried[0]["evidence"] == REAL_EXCERPT
+
+    other = FakeAttributionGateway({
+        "category": "FORMULA_MISFIT", "evidence": REAL_EXCERPT, "lesson": "改写"})
+    again = await retry_unattributed(tmp_db, other, transcript=transcript)
+    assert again == []
+    assert other.calls == []
+    stored = AttributionStore(tmp_db).get(did)
+    assert stored["category"] == "DATA_STALE" and stored["lesson"] == "复核时点"
