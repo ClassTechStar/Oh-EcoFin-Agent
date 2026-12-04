@@ -579,6 +579,21 @@ async def test_prompt_evidence_block_matches_verifiable_sources(tmp_db, tmp_path
         "\n<CONTEXT>\n")[1]
 
 
+@pytest.mark.parametrize("evidence", ["12840000", "98765432", "123456789012"])
+async def test_pure_numbers_are_not_mistaken_for_dates(tmp_db, tmp_path, evidence):
+    """I-25：纯数字金额不得被误判为日期（月份/日期范围校验）。"""
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    transcript = _transcript()
+    transcript["segments"]["bear_r2"] = f"营业收入 {evidence} 元，同比增长 12.5%。"
+    gateway = FakeAttributionGateway({
+        "category": "DATA_STALE", "evidence": evidence, "lesson": "复核口径"})
+
+    row = await attribute_decision(tmp_db, did, gateway, transcript=transcript)
+
+    assert row["status"] == "attributed"
+
+
 async def test_unattributed_can_be_retried_but_attributed_is_not_overwritten(
         tmp_db, tmp_path):
     """I-10：未归因可重试；已归因保持幂等，不被后续重试改写。"""

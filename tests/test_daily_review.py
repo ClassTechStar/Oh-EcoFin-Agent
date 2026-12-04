@@ -241,6 +241,8 @@ async def test_batch_with_already_sent_symbol_still_delivers_new_symbol(tmp_path
     assert second["delivery_status"] == "sent"
     assert len(sent_texts) == 2
     assert "000001" in sent_texts[1]
+    # I-24：已 sent 标的的摘要不得再次出现在消息体
+    assert "600519 当日复盘摘要" not in sent_texts[1]
     rows = {row["symbol"]: row for row in store.list_for_date(DAY, ["600519", "000001"])}
     assert rows["600519"]["delivery_status"] == "sent"
     assert rows["000001"]["delivery_status"] == "sent"

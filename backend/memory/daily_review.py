@@ -1114,7 +1114,14 @@ class DailyReviewService:
             report["delivery_deduplicated"] = True
             return
 
-        text = render_markdown(report, include_delivery=False)
+        # 消息体只包含本次真正投递的标的，避免已 sent 标的摘要被重复推送。
+        target_set = set(targets)
+        payload = dict(report)
+        payload["results"] = [
+            item for item in (report.get("results") or [])
+            if str((item or {}).get("symbol")) in target_set
+        ]
+        text = render_markdown(payload, include_delivery=False)
         sender = self.webhook_sender
         try:
             # 发送前续期：租约已过期或被他人接管时放弃发送，避免重复推送。
@@ -1140,7 +1147,7 @@ class DailyReviewService:
                     transport=self.webhook_transport,
                 )
             send_fn = getattr(sender, "send", sender)
-            args = _webhook_args(send_fn, text, report)
+            args = _webhook_args(send_fn, text, payload)
             response = await _invoke(send_fn, *args)
             if response is False:
                 raise RuntimeError("Webhook 发送方返回 False")

@@ -487,20 +487,27 @@ MIN_EVIDENCE_CJK = 4
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _DATE_ONLY_RE = re.compile(
     r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}([ T]?\d{1,2}:?\d{2}(:?\d{2})?)?$")
-_DATE_COMPACT_RE = re.compile(r"^\d{4}[-/.]?\d{2}[-/.]?\d{2}(\d{4,6})?$")
+_DATE_DIGITS_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})(\d{4,6})?$")
 
 
 def _is_date_only(text: Any, key: str) -> bool:
     """纯日期/时点（含尾部标点、归一后粘连）不算证据内容。
 
-    同时检查原文、去排版后的紧凑形式与比对键，避免 "2026-11-01。" 之类绕过。
+    同时检查原文、去排版后的紧凑形式与比对键，避免 "2026-11-01。" 之类绕过；
+    纯数字形式必须落在合法月/日范围，避免把 "12840000" 这类金额误判为日期。
     """
     raw = str(text or "").strip()
     compact = _MATCH_PUNCT_RE.sub("", _MATCH_STRIP_RE.sub("", raw))
     for candidate in (raw, compact, key):
         if candidate and _DATE_ONLY_RE.match(candidate):
             return True
-    return bool(key and _DATE_COMPACT_RE.match(key))
+    if key:
+        match = _DATE_DIGITS_RE.match(key)
+        if match:
+            month, day = int(match.group(2)), int(match.group(3))
+            if 1 <= month <= 12 and 1 <= day <= 31:
+                return True
+    return False
 
 
 def _has_substance(key: str) -> bool:
