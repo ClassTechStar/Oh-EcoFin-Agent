@@ -1694,7 +1694,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stream = ctx.hub.get(sid)
         stream.persist_fn = _persist_event(sid)
         result = await _run_debate(sid, symbol, question, stream,
-                                   resume_datapack=datapack)
+                                   resume_datapack=datapack,
+                                   history_block=history_block(ctx.decisions, symbol))
         if "error" in result:
             raise HTTPException(502, result["error"])
         return {"ok": True, "resumed": True, "session_id": sid,
