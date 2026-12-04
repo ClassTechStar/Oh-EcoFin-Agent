@@ -1,0 +1,141 @@
+{
+  "status": "degraded",
+  "version": "1.1.2",
+  "platform": "android",
+  "missing_keys": [
+    "glm_key",
+    "deepseek_key"
+  ],
+  "demo_mode": true,
+  "lan_mode": false,
+  "snapshot": {
+    "as_of": "2026-12-04 06:32:52",
+    "source": "cassette",
+    "data_as_of": "2026-12-04 06:32:52",
+    "is_stale": true,
+    "freshness": "red"
+  },
+  "catalog": {
+    "instruments": 10,
+    "snapshots": 1
+  },
+  "datasets": {
+    "count": 0
+  },
+  "analysis": {
+    "modules": 7
+  },
+  "reports": {
+    "count": 0
+  },
+  "agent": {
+    "runs": 0,
+    "side_effects": {
+      "get_quote": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "get_kline": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "get_financial": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "get_valuation": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "get_indicator": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "search_news": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "get_correlation": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "ask_risk_question": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "submit_research_report": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "submit_risk_review": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "get_paper_account": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "submit_paper_order": {
+        "side_effect": "external",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      },
+      "catalog_search": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "dataset_list": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "dataset_profile": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "sql_query": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "analysis_modules": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "analysis_run": {
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      "report_compose": {
+        "side_effect": "workspace",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      }
+    }
+  },
+  "sandbox": {
+    "enabled": false,
+    "runs": 0
+  },
+  "data_dirs": {
+    "catalog": "/data/user/0/club.oh.ecofin.agent/files/catalog",
+    "datasets": "/data/user/0/club.oh.ecofin.agent/files/datasets",
+    "workspaces": "/data/user/0/club.oh.ecofin.agent/files/workspaces"
+  },
+  "disclaimer": "本报告由教学演示智能体生成，仅供课程学习使用，不构成任何投资建议；数据可能存在延迟或误差，请以交易所官方信息为准。"
+}
