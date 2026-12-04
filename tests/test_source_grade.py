@@ -429,3 +429,86 @@ def test_legacy_report_and_grade_less_citation_render_normally(tmp_path):
     assert "外部引用与信源等级" not in clean_html
     assert render_docx(no_citation_spec, tmp_path).is_file()
     assert render_xlsx(no_citation_spec, tmp_path).is_file()
+
+
+# ---------- I-3：submit_research_report 保留 url/title/grade ----------
+
+
+def _research_payload(citations: list[dict]) -> dict:
+    return {
+        "meta": {"symbol": "600519", "name": "贵州茅台",
+                 "data_as_of": "2026-12-04 10:00",
+                 "generated_at": "2026-12-04 10:05"},
+        "sections": [{"type": "text", "text": "a [1]"},
+                     {"type": "text", "text": "b [2] [3]"},
+                     {"type": "text", "text": "c [4]"}],
+        "citations": citations,
+        "verdict": "neutral",
+        "thesis_digest": "中性",
+        "risk_disclosure": "本报告由教学演示智能体生成，仅供课程学习使用，"
+                           "不构成任何投资建议；数据可能存在延迟或误差，"
+                           "请以交易所官方信息为准。",
+    }
+
+
+async def _submit(citations: list[dict]) -> dict:
+    from backend.tools.research import ResearchTools
+
+    return await ResearchTools(None, None, None).submit_research_report(
+        **_research_payload(citations))
+
+
+async def test_submit_research_report_keeps_source_fields_and_backfills_grade():
+    from backend.reports.models import report_citations
+
+    result = await _submit([
+        {"n": 1, "tool": "search_news", "ts": "2026-12-04", "excerpt": "公告",
+         "title": "上交所公告", "url": "https://www.sse.com.cn/disclosure",
+         "grade": "L1", "grade_reason": "官方/交易所域名: sse.com.cn"},
+        {"n": 2, "tool": "search_news", "ts": "2026-12-04", "excerpt": "观点",
+         "title": "雪球个人观点", "url": "https://xueqiu.com/123/456",
+         "grade": "L4", "grade_reason": "自媒体/博客域名: xueqiu.com"},
+        {"n": 3, "tool": "search_news", "ts": "2026-12-04", "excerpt": "披露",
+         "title": "巨潮公告", "url": "https://www.cninfo.com.cn/finalpage/1.PDF"},
+        {"n": 4, "tool": "get_financial", "ts": "2026-12-04", "excerpt": "营收"},
+    ])
+    assert result["ok"] is True
+    rows = {c["n"]: c for c in result["report"]["citations"]}
+    assert rows[1]["url"] == "https://www.sse.com.cn/disclosure"
+    assert rows[1]["title"] == "上交所公告"
+    assert rows[1]["grade"] == SourceGrade.L1 and rows[1]["grade_reason"]
+    assert rows[2]["grade"] == SourceGrade.L4 and rows[2]["grade_reason"]
+    # 缺 grade 但有 url → 按规则补分级（含 reason）
+    assert rows[3]["grade"] == SourceGrade.L1 and rows[3]["grade_reason"]
+    # 既无 url 也无 grade → 留空
+    assert (rows[4]["url"], rows[4]["title"]) == ("", "")
+    assert (rows[4]["grade"], rows[4]["grade_reason"]) == ("", "")
+
+    spec_rows = {c["n"]: c for c in report_citations({"final_report": result["report"]})}
+    assert spec_rows[1]["url"] == "https://www.sse.com.cn/disclosure"
+    assert spec_rows[1]["title"] == "上交所公告"
+    assert spec_rows[1]["grade"] == SourceGrade.L1
+    assert spec_rows[2]["grade"] == SourceGrade.L4
+    assert spec_rows[3]["grade"] == SourceGrade.L1
+    assert spec_rows[4]["grade"] == ""
+
+
+async def test_submit_research_report_legacy_citations_still_pass():
+    from backend.reports.models import report_citations
+    from backend.tools.research import Citation
+
+    result = await _submit([
+        {"n": n, "tool": "get_quote", "ts": "2026-12-04", "excerpt": f"e{n}"}
+        for n in (1, 2, 3, 4)
+    ])
+    assert result["ok"] is True
+    for row in result["report"]["citations"]:
+        assert (row["title"], row["url"]) == ("", "")
+        assert (row["grade"], row["grade_reason"]) == ("", "")
+    assert all(c["grade"] == "" for c in
+               report_citations({"final_report": result["report"]}))
+
+    old = Citation.model_validate({
+        "n": 1, "tool": "get_quote", "ts": "12:00:00", "excerpt": "旧引用",
+    })
+    assert (old.title, old.url, old.grade, old.grade_reason) == ("", "", "", "")

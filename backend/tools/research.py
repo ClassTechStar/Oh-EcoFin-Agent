@@ -10,6 +10,7 @@ import time
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.data.ratelimit import TokenBucket
+from backend.tools.source_grade import classify_source
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,11 @@ class Citation(BaseModel):
     args: str = ""
     ts: str
     excerpt: str = ""
+    # 信源展示字段：全部可选（默认空），旧提交不含这些键仍可反序列化。
+    title: str = ""
+    url: str = ""
+    grade: str = ""
+    grade_reason: str = ""
 
 
 class ReportMeta(BaseModel):
@@ -123,6 +129,18 @@ def cross_check_citations(text: str, citations: list[Citation]) -> list[str]:
     for n in sorted(declared - in_text):
         issues.append(f"citations 中的 [{n}] 未在正文使用")
     return issues
+
+
+def _apply_citation_grade(citation: Citation) -> Citation:
+    """缺失 grade 但有 url 时按信源规则补分级（含 reason）；两者皆无则保持留空。"""
+    if citation.grade.strip() or not citation.url.strip():
+        return citation
+    graded = classify_source(
+        citation.url,
+        " ".join(part for part in (citation.title, citation.excerpt) if part))
+    citation.grade = graded["grade"]
+    citation.grade_reason = graded["reason"]
+    return citation
 
 
 class ResearchTools:
@@ -249,6 +267,8 @@ class ResearchTools:
                     "hint": "请修正正文 [n] 与 citations 的对应关系后重新提交"}
         if not report.risk_disclosure or len(report.risk_disclosure) < 40:
             return {"ok": False, "error": "缺少合规免责声明", "hint": "risk_disclosure ≥40 字"}
+        for citation in report.citations:
+            _apply_citation_grade(citation)
         return {"ok": True, "report": report.model_dump()}
 
     # ---------- submit_risk_review ----------
