@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -344,3 +347,113 @@ def test_symbol_and_date_normalization():
     assert normalize_review_date("20261204") == DAY
     with pytest.raises(ValueError, match="非法股票代码"):
         normalize_symbols(["ABC"])
+
+
+def _run_in_two_threads(svc):
+    def run_one():
+        return asyncio.run(svc.run(DAY, ["600519"]))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(run_one) for _ in range(2)]
+        return [future.result(timeout=15) for future in futures]
+
+
+class RendezvousAnalyzer(FakeAnalyzer):
+    """让两个旧实现的调用都先通过 get，再同时继续。"""
+
+    def __init__(self, barrier: threading.Barrier):
+        super().__init__()
+        self.barrier = barrier
+
+    async def __call__(self, symbol: str, review_date: str) -> dict:
+        self.calls.append((symbol, review_date))
+        try:
+            self.barrier.wait(timeout=2)
+        except threading.BrokenBarrierError:
+            pass
+        return {
+            "ok": True,
+            "summary": f"{symbol} 并发复盘",
+            "result": {"symbol": symbol},
+        }
+
+
+async def test_two_threads_analyze_once_and_send_once(tmp_path, store):
+    analyzer = RendezvousAnalyzer(threading.Barrier(2))
+    sends: list[int] = []
+
+    async def sender(text, report):
+        sends.append(1)
+
+    svc = service(tmp_path, store, analyzer, webhook_sender=sender)
+    _run_in_two_threads(svc)
+
+    assert len(analyzer.calls) == 1
+    assert len(sends) == 1
+    row = store.get(DAY, "600519")
+    assert row["status"] == "ok"
+    assert row["delivery_status"] == "sent"
+
+    # 并发完成后的普通重跑仍只读跳过，不再次分析或推送。
+    again = await svc.run(DAY, ["600519"])
+    assert again["summary"]["fresh_attempts"] == 0
+    assert again["summary"]["skipped_existing"] == 1
+    assert again["delivery_deduplicated"] is True
+    assert len(analyzer.calls) == 1
+    assert len(sends) == 1
+
+
+async def test_two_threads_retry_failed_delivery_without_duplicate_send(tmp_path, store):
+    store.save(DAY, "600519", status="ok", summary="已有成功分析", result={})
+    store.mark_delivery(DAY, ["600519"], "failed", "previous failure")
+    analyzer = FakeAnalyzer()
+    barrier = threading.Barrier(2)
+    sends: list[int] = []
+
+    async def sender(text, report):
+        sends.append(1)
+        try:
+            barrier.wait(timeout=2)
+        except threading.BrokenBarrierError:
+            pass
+
+    svc = service(tmp_path, store, analyzer, webhook_sender=sender)
+    _run_in_two_threads(svc)
+
+    assert analyzer.calls == []
+    assert len(sends) == 1
+    assert store.get(DAY, "600519")["delivery_status"] == "sent"
+
+
+def test_legacy_daily_review_schema_is_migrated_in_place(review_db):
+    review_db.execute(
+        """
+        CREATE TABLE daily_reviews(
+          review_date TEXT NOT NULL,
+          symbol TEXT NOT NULL,
+          status TEXT NOT NULL,
+          summary TEXT NOT NULL DEFAULT '',
+          result_json TEXT NOT NULL DEFAULT '{}',
+          error TEXT NOT NULL DEFAULT '',
+          delivery_status TEXT NOT NULL DEFAULT 'pending',
+          delivery_error TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(review_date, symbol)
+        )
+        """
+    )
+    review_db.execute(
+        "INSERT INTO daily_reviews(review_date, symbol, status, created_at, updated_at) "
+        "VALUES(?, ?, 'ok', ?, ?)",
+        (DAY, "600519", AFTER_CLOSE.isoformat(), AFTER_CLOSE.isoformat()),
+    )
+
+    migrated = DailyReviewStore(review_db)
+    row = migrated.get(DAY, "600519")
+    assert row is not None
+    assert row["status"] == "ok"
+    assert row["claim_owner"] == ""
+    assert row["claim_expires_at"] == ""
+    assert row["delivery_owner"] == ""
+    assert row["delivery_expires_at"] == ""

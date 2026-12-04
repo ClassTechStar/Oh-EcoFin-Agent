@@ -4,9 +4,10 @@
 手动 ``run`` 只校验目标日期是否为交易日，不受当前时刻限制。显式传入历史
  ``review_date`` 的定时补跑也不被当前时刻阻塞。
 
-存储：``daily_reviews`` 以 (review_date, symbol) 为唯一键。默认重跑跳过已成功
-记录，失败记录会重试；``rerun=True`` 可强制重新分析。Webhook 未配置时状态为
-``not_configured``，报告仍保存到数据库及本地 Markdown/JSON。
+存储：``daily_reviews`` 以 (review_date, symbol) 为唯一键。分析与 Webhook 投递
+均通过 owner token + 过期租约原子认领；默认重跑跳过已成功记录，失败记录会重试，
+``rerun=True`` 可强制重新分析。Webhook 未配置时状态为 ``not_configured``，报告
+仍保存到数据库及本地 Markdown/JSON。
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import json
 import logging
 import os
 import re
+import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -38,25 +40,112 @@ CREATE TABLE IF NOT EXISTS daily_reviews(
   error TEXT NOT NULL DEFAULT '',
   delivery_status TEXT NOT NULL DEFAULT 'pending',
   delivery_error TEXT NOT NULL DEFAULT '',
+  claim_owner TEXT NOT NULL DEFAULT '',
+  claim_expires_at TEXT NOT NULL DEFAULT '',
+  delivery_owner TEXT NOT NULL DEFAULT '',
+  delivery_expires_at TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   PRIMARY KEY(review_date, symbol)
 )
 """
 
-_UPSERT = """
-INSERT INTO daily_reviews(
-  review_date, symbol, status, summary, result_json, error,
-  delivery_status, delivery_error, created_at, updated_at
-) VALUES(?, ?, ?, ?, ?, ?, 'pending', '', ?, ?)
-ON CONFLICT(review_date, symbol) DO UPDATE SET
-  status=excluded.status,
-  summary=excluded.summary,
-  result_json=excluded.result_json,
-  error=excluded.error,
-  delivery_status='pending',
-  delivery_error='',
-  updated_at=excluded.updated_at
+# 旧库增量迁移；只使用 ADD COLUMN，兼容 Android 内置 SQLite。
+_MIGRATION_COLUMNS = {
+    "claim_owner": "TEXT NOT NULL DEFAULT ''",
+    "claim_expires_at": "TEXT NOT NULL DEFAULT ''",
+    "delivery_owner": "TEXT NOT NULL DEFAULT ''",
+    "delivery_expires_at": "TEXT NOT NULL DEFAULT ''",
+}
+
+# 先以唯一键插入 error 占位，避免两个调用都看到“无记录”。
+_ENSURE_ROW = """
+INSERT OR IGNORE INTO daily_reviews(
+  review_date, symbol, status, created_at, updated_at
+) VALUES(?, ?, 'error', ?, ?)
+"""
+
+# 成功记录默认不可被其他执行者抢占；error/pending/running 过期后可重试。
+_CLAIM = """
+UPDATE daily_reviews SET
+  status='running', claim_owner=?, claim_expires_at=?, error='', updated_at=?
+WHERE review_date=? AND symbol=?
+  AND (? = 1 OR status NOT IN ('ok', 'degraded'))
+  AND (
+    status != 'running'
+    OR claim_owner = ?
+    OR claim_expires_at = ''
+    OR claim_expires_at <= ?
+  )
+  AND (
+    delivery_status != 'sending'
+    OR delivery_owner = ?
+    OR delivery_expires_at = ''
+    OR delivery_expires_at <= ?
+  )
+"""
+
+_FINISH_CLAIM = """
+UPDATE daily_reviews SET
+  status=?, summary=?, result_json=?, error=?,
+  delivery_status='pending', delivery_error='',
+  delivery_owner='', delivery_expires_at='',
+  claim_owner='', claim_expires_at='', updated_at=?
+WHERE review_date=? AND symbol=? AND claim_owner=?
+"""
+
+_RELEASE_CLAIM = """
+UPDATE daily_reviews SET
+  status='error', error=?, claim_owner='', claim_expires_at='', updated_at=?
+WHERE review_date=? AND symbol=? AND claim_owner=?
+"""
+
+# 一次 UPDATE 认领整份报告的全部待投递行；NOT EXISTS 防止两个执行者各领到一部分。
+_CLAIM_DELIVERY = """
+UPDATE daily_reviews SET
+  delivery_status='sending', delivery_owner=?, delivery_expires_at=?,
+  delivery_error='', updated_at=?
+WHERE review_date=? AND symbol IN ({placeholders})
+  AND status != 'running'
+  AND delivery_status != 'sent'
+  AND (
+    delivery_status != 'sending'
+    OR delivery_owner = ?
+    OR delivery_expires_at = ''
+    OR delivery_expires_at <= ?
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM daily_reviews AS other
+    WHERE other.review_date=? AND other.symbol IN ({placeholders})
+      AND other.status='running'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM daily_reviews AS other
+    WHERE other.review_date=? AND other.symbol IN ({placeholders})
+      AND other.delivery_status='sending'
+      AND other.delivery_owner != ?
+      AND other.delivery_expires_at > ?
+  )
+"""
+
+_FINISH_DELIVERY = """
+UPDATE daily_reviews SET
+  delivery_status=?, delivery_error=?, delivery_owner='', delivery_expires_at='',
+  updated_at=?
+WHERE review_date=? AND symbol IN ({placeholders}) AND delivery_owner=?
+"""
+
+_SAVE = """
+UPDATE daily_reviews SET
+  status=?, summary=?, result_json=?, error=?,
+  delivery_status='pending', delivery_error='',
+  claim_owner='', claim_expires_at='', updated_at=?
+WHERE review_date=? AND symbol=?
+"""
+
+_MARK_DELIVERY = """
+UPDATE daily_reviews SET delivery_status=?, delivery_error=?, updated_at=?
+WHERE review_date=? AND symbol IN ({placeholders})
 """
 
 
@@ -250,15 +339,182 @@ class DailyReviewStore:
             raise ValueError("DailyReviewStore 需要 Database 或数据库路径")
         self.db = db
         self.db.execute(_DDL)
+        self._migrate()
         self.db.execute(
             "CREATE INDEX IF NOT EXISTS idx_daily_reviews_date ON daily_reviews(review_date, symbol)"
         )
+
+    def _migrate(self) -> None:
+        """补齐旧库认领列；逐列检查，不能假设数据库支持 DROP/ADD COLUMN。"""
+        try:
+            columns = {
+                row["name"] for row in self.db.query("PRAGMA table_info(daily_reviews)")
+            }
+        except Exception:
+            logger.exception("读取 daily_reviews 表结构失败")
+            raise
+        for name, declaration in _MIGRATION_COLUMNS.items():
+            if name in columns:
+                continue
+            try:
+                self.db.execute(
+                    f"ALTER TABLE daily_reviews ADD COLUMN {name} {declaration}"
+                )
+            except Exception:
+                # 多进程同时初始化时，另一进程可能刚完成同一列迁移。
+                latest = {
+                    row["name"] for row in self.db.query("PRAGMA table_info(daily_reviews)")
+                }
+                if name not in latest:
+                    raise
+
+    def _update_rowcount(self, sql: str, params: tuple) -> int:
+        """条件 UPDATE 的命中行数；不能使用 Database.execute 的 lastrowid 返回值。"""
+        tx = getattr(self.db, "tx", None)
+        if callable(tx):
+            with tx() as conn:
+                return int(conn.execute(sql, params).rowcount)
+        return int(self.db.execute(sql, params))
+
+    @staticmethod
+    def _timestamp(now_text: str = "") -> str:
+        return now_text or datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S")
+
+    @staticmethod
+    def _lease_expires(timestamp: str, seconds: int) -> str:
+        try:
+            value = datetime.strptime(timestamp, "%Y-%m-%d %H:%M:%S").replace(tzinfo=CST)
+        except ValueError:
+            value = datetime.now(CST)
+        return (value + timedelta(seconds=seconds)).strftime("%Y-%m-%d %H:%M:%S")
 
     def get(self, review_date: str, symbol: str) -> dict | None:
         return self.db.query_one(
             "SELECT * FROM daily_reviews WHERE review_date=? AND symbol=?",
             (review_date, symbol),
         )
+
+    def claim(
+        self,
+        review_date: str,
+        symbol: str,
+        owner: str,
+        *,
+        rerun: bool = False,
+        now_text: str = "",
+        lease_now_text: str = "",
+        lease_seconds: int = 900,
+    ) -> tuple[bool, dict | None]:
+        """原子认领一个标的；返回 (是否获得执行权, 当前记录)。
+
+        新行先 INSERT OR IGNORE，再由条件 UPDATE 竞争。成功者状态为 running；
+        ok/degraded 默认不让后来者重跑，error 与过期 running 可重新认领。
+        """
+        timestamp = self._timestamp(now_text)
+        lease_time = lease_now_text or self._timestamp()
+        expires = self._lease_expires(lease_time, lease_seconds)
+        self.db.execute(_ENSURE_ROW, (review_date, symbol, timestamp, timestamp))
+        changed = self._update_rowcount(
+            _CLAIM,
+            (
+                owner, expires, timestamp, review_date, symbol, int(rerun),
+                owner, lease_time, owner, lease_time,
+            ),
+        )
+        row = self.get(review_date, symbol)
+        return changed == 1, row
+
+    def finish_claim(
+        self,
+        review_date: str,
+        symbol: str,
+        owner: str,
+        *,
+        status: str,
+        summary: str = "",
+        result: Any = None,
+        error: str = "",
+        now_text: str = "",
+    ) -> bool:
+        """仅持有者可落分析结果，避免过期执行者覆盖新认领。"""
+        timestamp = self._timestamp(now_text)
+        changed = self._update_rowcount(
+            _FINISH_CLAIM,
+            (
+                status, mask_text(summary)[:10000],
+                _json_dumps(result if result is not None else {}),
+                mask_text(error)[:4000], timestamp,
+                review_date, symbol, owner,
+            ),
+        )
+        return changed == 1
+
+    def release_claim(
+        self,
+        review_date: str,
+        symbol: str,
+        owner: str,
+        error: str,
+        *,
+        now_text: str = "",
+    ) -> bool:
+        timestamp = self._timestamp(now_text)
+        changed = self._update_rowcount(
+            _RELEASE_CLAIM,
+            (mask_text(error)[:4000], timestamp, review_date, symbol, owner),
+        )
+        return changed == 1
+
+    def claim_delivery(
+        self,
+        review_date: str,
+        symbols: list[str],
+        owner: str,
+        *,
+        now_text: str = "",
+        lease_now_text: str = "",
+        lease_seconds: int = 300,
+    ) -> int:
+        if not symbols:
+            return 0
+        timestamp = self._timestamp(now_text)
+        lease_time = lease_now_text or self._timestamp()
+        expires = self._lease_expires(lease_time, lease_seconds)
+        placeholders = ",".join("?" for _ in symbols)
+        sql = _CLAIM_DELIVERY.format(placeholders=placeholders)
+        changed = self._update_rowcount(
+            sql,
+            (
+                owner, expires, timestamp, review_date, *symbols,
+                owner, lease_time, review_date, *symbols,
+                review_date, *symbols, owner, lease_time,
+            ),
+        )
+        return int(changed)
+
+    def finish_delivery(
+        self,
+        review_date: str,
+        symbols: list[str],
+        owner: str,
+        status: str,
+        error: str = "",
+        *,
+        now_text: str = "",
+    ) -> int:
+        if not symbols:
+            return 0
+        timestamp = self._timestamp(now_text)
+        placeholders = ",".join("?" for _ in symbols)
+        sql = _FINISH_DELIVERY.format(placeholders=placeholders)
+        changed = self._update_rowcount(
+            sql,
+            (
+                status, mask_text(error)[:4000], timestamp,
+                review_date, *symbols, owner,
+            ),
+        )
+        return int(changed)
 
     def list_for_date(self, review_date: str, symbols: list[str] | None = None) -> list[dict]:
         if symbols is not None and not symbols:
@@ -287,13 +543,14 @@ class DailyReviewStore:
         error: str = "",
         now_text: str = "",
     ) -> None:
-        timestamp = now_text or datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S")
+        timestamp = self._timestamp(now_text)
+        self.db.execute(_ENSURE_ROW, (review_date, symbol, timestamp, timestamp))
         self.db.execute(
-            _UPSERT,
+            _SAVE,
             (
-                review_date, symbol, status, mask_text(summary)[:10000],
-                _json_dumps(result if result is not None else {}), mask_text(error)[:4000],
-                timestamp, timestamp,
+                status, mask_text(summary)[:10000],
+                _json_dumps(result if result is not None else {}),
+                mask_text(error)[:4000], timestamp, review_date, symbol,
             ),
         )
 
@@ -577,11 +834,21 @@ class DailyReviewService:
         skipped_existing: set[str] = set()
         fresh_attempts = 0
         persistence_errors: dict[str, str] = {}
+        now_text = current.strftime("%Y-%m-%d %H:%M:%S")
+        owner = uuid.uuid4().hex
 
         for symbol in requested:
-            existing = None if rerun else self.store.get(day, symbol)
-            if existing and existing.get("status") in {"ok", "degraded"}:
-                skipped_existing.add(symbol)
+            try:
+                claimed, existing = self.store.claim(
+                    day, symbol, owner, rerun=rerun, now_text=now_text
+                )
+            except Exception as exc:
+                logger.exception("每日复盘认领失败: %s %s", day, symbol)
+                persistence_errors[symbol] = f"存储失败: {_error_text(exc)}"
+                continue
+            if not claimed:
+                if existing and existing.get("status") in {"ok", "degraded"}:
+                    skipped_existing.add(symbol)
                 continue
             fresh_attempts += 1
             try:
@@ -606,19 +873,28 @@ class DailyReviewService:
                     "error": _error_text(exc),
                 }
             try:
-                self.store.save(
+                saved = self.store.finish_claim(
                     day,
                     symbol,
+                    owner,
                     status=normalized["status"],
                     summary=normalized["summary"],
                     result=normalized["result"],
                     error=normalized["error"],
-                    now_text=current.strftime("%Y-%m-%d %H:%M:%S"),
+                    now_text=now_text,
                 )
+                if not saved:
+                    logger.warning("复盘结果已被其他租约接管: %s %s", day, symbol)
             except Exception as exc:
                 # 单票落库失败不能中断其余标的；错误仍进入本次返回与本地报告。
                 logger.exception("每日复盘落库失败: %s %s", day, symbol)
                 persistence_errors[symbol] = f"存储失败: {_error_text(exc)}"
+                try:
+                    self.store.release_claim(
+                        day, symbol, owner, persistence_errors[symbol], now_text=now_text
+                    )
+                except Exception:
+                    logger.exception("释放复盘认领失败: %s %s", day, symbol)
 
         rows = self.store.list_for_date(day, requested)
         results = [
@@ -673,7 +949,7 @@ class DailyReviewService:
             "output_error": "",
         }
 
-        await self._deliver(day, requested, report, skipped_existing, fresh_attempts, rerun)
+        await self._deliver(day, requested, report)
         report["delivery"] = report["delivery_status"]
         if report["delivery_status"] == "failed":
             report["ok"] = False
@@ -694,9 +970,6 @@ class DailyReviewService:
         day: str,
         symbols: list[str],
         report: dict,
-        skipped_existing: set[str],
-        fresh_attempts: int,
-        rerun: bool,
     ) -> None:
         configured = bool(self.webhook_sender is not None or self.webhook_url)
         if not symbols:
@@ -708,17 +981,23 @@ class DailyReviewService:
             self.store.mark_delivery(day, symbols, "not_configured")
             return
 
-        rows = self.store.list_for_date(day, symbols)
-        already_sent = (
-            not rerun
-            and fresh_attempts == 0
-            and len(skipped_existing) == len(symbols)
-            and bool(rows)
-            and all(row.get("delivery_status") == "sent" for row in rows)
-        )
-        if already_sent:
-            report["delivery_status"] = "sent"
-            report["delivery_deduplicated"] = True
+        owner = uuid.uuid4().hex
+        now_text = datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            claimed = self.store.claim_delivery(day, symbols, owner, now_text=now_text)
+        except Exception as exc:
+            report["delivery_status"] = "failed"
+            report["delivery_error"] = _error_text(exc)
+            logger.warning("每日复盘投递认领失败: %s", report["delivery_error"])
+            return
+        if claimed == 0:
+            current = self.store.list_for_date(day, symbols)
+            if current and all(row.get("delivery_status") == "sent" for row in current):
+                report["delivery_status"] = "sent"
+                report["delivery_deduplicated"] = True
+            else:
+                report["delivery_status"] = "pending"
+                report["delivery_deduplicated"] = True
             return
 
         text = render_markdown(report, include_delivery=False)
@@ -738,14 +1017,20 @@ class DailyReviewService:
             if isinstance(response, dict) and response.get("ok") is False:
                 raise RuntimeError(str(response.get("error") or "Webhook 发送失败"))
             report["delivery_status"] = "sent"
-            self.store.mark_delivery(day, symbols, "sent")
+            try:
+                self.store.finish_delivery(day, symbols, owner, "sent", now_text=now_text)
+            except Exception:
+                # 远端已成功；保留 sending 租约，过期后重试属于无法避免的至少一次语义。
+                logger.exception("投递成功状态落库失败: %s", day)
         except Exception as exc:
             error = _error_text(exc)
             logger.warning("每日复盘 Webhook 投递失败: %s", error)
             report["delivery_status"] = "failed"
             report["delivery_error"] = error
             try:
-                self.store.mark_delivery(day, symbols, "failed", error)
+                self.store.finish_delivery(
+                    day, symbols, owner, "failed", error, now_text=now_text
+                )
             except Exception:
                 logger.exception("投递失败状态落库失败: %s", day)
 
