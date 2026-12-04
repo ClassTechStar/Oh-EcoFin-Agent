@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import logging
@@ -866,6 +867,25 @@ class DailyReviewService:
                             symbols: list[str] | None = None, **kwargs: Any) -> dict:
         return await self.run(review_date, symbols, scheduled=True, **kwargs)
 
+    async def _claim_heartbeat(self, review_date: str, symbol: str, owner: str,
+                               interval: float = 60.0) -> None:
+        """分析执行期间周期性续期，覆盖长耗时窗口。
+
+        续期失败（租约过期或已被接管）即停止心跳，由 ``finish_claim`` 的 owner
+        条件兜底；仍存在至多一次窗口：执行者崩溃时租约过期后他人可能重跑一次。
+        """
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                if not self.store.renew_claim(review_date, symbol, owner):
+                    logger.warning("复盘租约心跳续期失败，停止心跳: %s %s",
+                                   review_date, symbol)
+                    return
+            except Exception:
+                logger.warning("复盘租约心跳异常: %s %s", review_date, symbol,
+                               exc_info=True)
+                return
+
     async def run(
         self,
         review_date: str | date | datetime | None = None,
@@ -933,7 +953,12 @@ class DailyReviewService:
                 if isinstance(self.analyzer, ResearchDailyAnalyzer) and self.analyzer.now is None:
                     self.analyzer.now = current
                 args = _call_args(self.analyzer, symbol, day)
-                raw = await _invoke(self.analyzer, *args)
+                heartbeat = asyncio.create_task(
+                    self._claim_heartbeat(day, symbol, owner))
+                try:
+                    raw = await _invoke(self.analyzer, *args)
+                finally:
+                    heartbeat.cancel()
                 normalized = _normalize_analysis(raw)
             except Exception as exc:
                 logger.exception("每日复盘分析失败: %s %s", day, symbol)
@@ -1088,10 +1113,13 @@ class DailyReviewService:
             report["delivery_error"] = _error_text(exc)
             logger.warning("每日复盘投递续期失败: %s", report["delivery_error"])
             return
-        if renewed == 0:
+        if renewed != len(symbols):
+            # 只有全部标的的投递租约都在手时才允许整批发送；部分续期意味着
+            # 已有标的被他人接管或已 sent，整批推送会造成重复投递。
             report["delivery_status"] = "pending"
             report["delivery_deduplicated"] = True
-            logger.warning("投递租约已失效，放弃本次发送以避免重复推送: %s", day)
+            logger.warning("投递租约未全量续期（%s/%s），放弃本次发送以避免重复推送: %s",
+                           renewed, len(symbols), day)
             return
         try:
             if sender is None:
