@@ -39,6 +39,38 @@ def test_quintile_layers_and_long_short_return():
     json.dumps(out, allow_nan=False)
 
 
+def test_long_short_endpoints_stay_fixed_when_extreme_layers_empty():
+    """I-2：端点层为空时不得用 Q2/Q4 冒充 Q1/Q5，标签必须与收益一致。"""
+    symbols = [f"S{i:02d}" for i in range(1, 11)]
+    factor_full = pd.Series(np.arange(1, 11, dtype=float), index=symbols)
+    forward_full = pd.Series(np.arange(1, 11, dtype=float) / 100.0, index=symbols)
+    # 第二期：Q1(S01,S02) 与 Q5(S09,S10) 缺前瞻收益 → 端点层为空
+    forward_thin = forward_full.copy()
+    forward_thin.loc[["S01", "S02", "S09", "S10"]] = np.nan
+
+    out = quantile_layer_backtest(
+        {"2026-01-02": factor_full, "2026-01-09": factor_full},
+        {"2026-01-02": forward_full, "2026-01-09": forward_thin},
+    )
+
+    assert out["ok"] is True
+    thin = next(p for p in out["periods"] if p["date"] == "2026-01-09")
+    assert thin["long_short"] is None
+    assert thin["layers"][0]["sample_count"] == 0
+    assert thin["layers"][-1]["sample_count"] == 0
+    # 任何期间都不得出现非 Q1/Q5 的多空端点
+    for period in out["periods"]:
+        spread = period["long_short"]
+        if spread is not None:
+            assert (spread["short_layer"], spread["long_layer"]) == (1, 5)
+    assert out["long_short"]["short_layer"] == 1
+    assert out["long_short"]["long_layer"] == 5
+    assert out["long_short"]["period_count"] == 1
+    assert out["long_short"]["endpoint_missing_periods"] == 1
+    assert out["long_short"]["mean_return"] == pytest.approx(0.08)
+    json.dumps(out, allow_nan=False)
+
+
 def test_configurable_group_count():
     factor = pd.Series(np.arange(12, dtype=float))
     forward = pd.Series(np.arange(12, dtype=float))

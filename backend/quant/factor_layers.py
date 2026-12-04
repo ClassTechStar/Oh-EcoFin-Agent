@@ -110,10 +110,11 @@ def _period_returns(
             }
         )
 
-    nonempty = [row for row in layer_rows if row["sample_count"] > 0]
+    # 多空端点固定为最低层（Q1）与最高层（Qn）；端点层为空时该期不产生多空收益，
+    # 避免"用 Q2/Q4 冒充 Q1/Q5"导致收益与标签不一致。
+    short_row, long_row = layer_rows[0], layer_rows[-1]
     long_short = None
-    if len(nonempty) >= 2:
-        short_row, long_row = nonempty[0], nonempty[-1]
+    if short_row["sample_count"] > 0 and long_row["sample_count"] > 0:
         long_mean = long_row["mean_return"]
         short_mean = short_row["mean_return"]
         spread = long_mean - short_mean
@@ -182,7 +183,8 @@ def quantile_layer_backtest(
 
     返回：
         ``ok``、总样本量、各层样本量/平均收益、多空收益、逐期结果和跳过期间。
-        多期 ``mean_return`` 按有效期等权平均；空层不参与当期多空端点。
+        多期 ``mean_return`` 按有效期等权平均；多空端点固定为 Q1 与 Qn，
+        端点层为空的期间不计入多空，并在 ``endpoint_missing_periods`` 披露。
     """
     if isinstance(n_groups, bool) or not isinstance(n_groups, (int, np.integer)):
         raise ValueError("n_groups 必须是 >=2 的整数")
@@ -257,11 +259,11 @@ def quantile_layer_backtest(
         )
 
     spreads = [p["long_short"]["mean_return"] for p in periods if p["long_short"]]
+    available = [p["long_short"] for p in periods if p["long_short"]]
     long_short = None
-    if spreads:
-        available = [p["long_short"] for p in periods if p["long_short"]]
-        nonempty_layers = [row for row in aggregate_layers if row["sample_count"] > 0]
-        long_row, short_row = nonempty_layers[-1], nonempty_layers[0]
+    if available:
+        # 标签始终取固定端点层；只统计端点齐备的期间，缺口数量显式披露。
+        long_row, short_row = aggregate_layers[-1], aggregate_layers[0]
         long_returns = [p["long_return"] for p in available]
         short_returns = [p["short_return"] for p in available]
         long_short = {
@@ -273,6 +275,7 @@ def quantile_layer_backtest(
             "win_rate": _rounded(np.mean([value > 0 for value in spreads])),
             "sample_count": int(sum(p["sample_count"] for p in available)),
             "period_count": len(spreads),
+            "endpoint_missing_periods": len(periods) - len(available),
         }
 
     ok = bool(periods)
