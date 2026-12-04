@@ -1086,40 +1086,51 @@ class DailyReviewService:
 
         owner = uuid.uuid4().hex
         now_text = datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S")
+        # 已 sent 的标的永不重复推送：先剔除，再只对剩余标的认领/续期/发送，
+        # 否则"批次含已 sent 标的"会让续期数恒小于批大小，剩余标的永久卡在 pending。
         try:
-            claimed = self.store.claim_delivery(day, symbols, owner, now_text=now_text)
+            current = self.store.list_for_date(day, symbols)
+        except Exception as exc:
+            report["delivery_status"] = "failed"
+            report["delivery_error"] = _error_text(exc)
+            logger.warning("每日复盘投递状态读取失败: %s", report["delivery_error"])
+            return
+        sent_symbols = {str(row.get("symbol")) for row in current
+                        if row.get("delivery_status") == "sent"}
+        targets = [s for s in symbols if s not in sent_symbols]
+        if not targets:
+            report["delivery_status"] = "sent"
+            report["delivery_deduplicated"] = True
+            return
+        try:
+            claimed = self.store.claim_delivery(day, targets, owner, now_text=now_text)
         except Exception as exc:
             report["delivery_status"] = "failed"
             report["delivery_error"] = _error_text(exc)
             logger.warning("每日复盘投递认领失败: %s", report["delivery_error"])
             return
         if claimed == 0:
-            current = self.store.list_for_date(day, symbols)
-            if current and all(row.get("delivery_status") == "sent" for row in current):
-                report["delivery_status"] = "sent"
-                report["delivery_deduplicated"] = True
-            else:
-                report["delivery_status"] = "pending"
-                report["delivery_deduplicated"] = True
+            report["delivery_status"] = "pending"
+            report["delivery_deduplicated"] = True
             return
 
         text = render_markdown(report, include_delivery=False)
         sender = self.webhook_sender
         try:
-            # 发送前续期：租约已过期或被接管时放弃发送，避免重复推送。
-            renewed = self.store.renew_delivery(day, symbols, owner, now_text=now_text)
+            # 发送前续期：租约已过期或被他人接管时放弃发送，避免重复推送。
+            renewed = self.store.renew_delivery(day, targets, owner, now_text=now_text)
         except Exception as exc:
             report["delivery_status"] = "failed"
             report["delivery_error"] = _error_text(exc)
             logger.warning("每日复盘投递续期失败: %s", report["delivery_error"])
             return
-        if renewed != len(symbols):
-            # 只有全部标的的投递租约都在手时才允许整批发送；部分续期意味着
-            # 已有标的被他人接管或已 sent，整批推送会造成重复投递。
+        if renewed != len(targets):
+            # 只有本次认领到的全部标的租约都在手时才允许发送；缺一说明有标的被
+            # 他人接管，整批推送会造成重复投递。
             report["delivery_status"] = "pending"
             report["delivery_deduplicated"] = True
             logger.warning("投递租约未全量续期（%s/%s），放弃本次发送以避免重复推送: %s",
-                           renewed, len(symbols), day)
+                           renewed, len(targets), day)
             return
         try:
             if sender is None:
@@ -1137,7 +1148,7 @@ class DailyReviewService:
                 raise RuntimeError(str(response.get("error") or "Webhook 发送失败"))
             report["delivery_status"] = "sent"
             try:
-                self.store.finish_delivery(day, symbols, owner, "sent", now_text=now_text)
+                self.store.finish_delivery(day, targets, owner, "sent", now_text=now_text)
             except Exception:
                 # 远端已成功；保留 sending 租约，过期后重试属于无法避免的至少一次语义。
                 logger.exception("投递成功状态落库失败: %s", day)
@@ -1148,7 +1159,7 @@ class DailyReviewService:
             report["delivery_error"] = error
             try:
                 self.store.finish_delivery(
-                    day, symbols, owner, "failed", error, now_text=now_text
+                    day, targets, owner, "failed", error, now_text=now_text
                 )
             except Exception:
                 logger.exception("投递失败状态落库失败: %s", day)

@@ -224,6 +224,33 @@ async def test_webhook_success_with_mock_transport(tmp_path, store):
     assert len(requests) == 1
 
 
+async def test_batch_with_already_sent_symbol_still_delivers_new_symbol(tmp_path, store):
+    """I-21：批次含已 sent 标的时，剩余标的必须能投递（不得永久卡 pending）。"""
+    sent_texts: list[str] = []
+
+    async def sender(text, report):
+        sent_texts.append(text)
+        return True
+
+    svc = service(tmp_path, store, FakeAnalyzer(), webhook_sender=sender)
+    first = await svc.run(DAY, ["600519"])
+    assert first["delivery_status"] == "sent"
+    assert len(sent_texts) == 1
+
+    second = await svc.run(DAY, ["600519", "000001"])
+    assert second["delivery_status"] == "sent"
+    assert len(sent_texts) == 2
+    assert "000001" in sent_texts[1]
+    rows = {row["symbol"]: row for row in store.list_for_date(DAY, ["600519", "000001"])}
+    assert rows["600519"]["delivery_status"] == "sent"
+    assert rows["000001"]["delivery_status"] == "sent"
+
+    third = await svc.run(DAY, ["600519", "000001"])
+    assert third["delivery_status"] == "sent"
+    assert third.get("delivery_deduplicated") is True
+    assert len(sent_texts) == 2
+
+
 async def test_webhook_failure_recorded_but_review_and_other_symbols_kept(tmp_path, store):
     async def sender(text, report):
         raise ConnectionError("webhook down")
