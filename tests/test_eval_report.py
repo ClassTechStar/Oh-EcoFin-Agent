@@ -94,6 +94,34 @@ def test_generate_without_existing_markdown_and_dynamic_template(tmp_path):
     assert "独立重复 3 次" not in text
     assert "3 个标准任务" in text and "独立重复 2 次" in text
     assert "结果行 6" in text
+    # I-13：仅 A 组时不得输出 A/B、A/C 等不存在的比较
+    assert "比较 A/B" not in text and "比较 A/C" not in text
+    assert "缺少成对对照组" in text
+
+
+def test_analysis_section_follows_present_configs(tmp_path):
+    """I-13：配置齐备时输出对应比较行。"""
+    results = _make_results(tmp_path, mode="real")
+    meta = json.loads((results / "meta.json").read_text(encoding="utf-8"))
+    meta["configs"] = ["A", "B", "C", "D", "E"]
+    (results / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    rows = [json.loads(line) for line in
+            (results / "ablation_results.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+    for row in rows:
+        row["config"] = "A"
+    rows.append({**rows[0], "config": "B"})
+    rows.append({**rows[0], "config": "C"})
+    rows.append({**rows[0], "config": "D"})
+    rows.append({**rows[0], "config": "E"})
+    (results / "ablation_results.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n",
+        encoding="utf-8")
+    summary = generate(results, tmp_path / "out")
+    text = Path(summary["markdown"]).read_text(encoding="utf-8")
+    for pair in ("A/B", "A/C", "A/D", "A/E"):
+        assert f"比较 {pair}" in text
+    assert "缺少成对对照组" not in text
 
 
 def test_generate_real_report(tmp_path):

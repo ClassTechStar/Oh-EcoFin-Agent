@@ -150,17 +150,26 @@ def render_report(meta: dict, table: dict, source_dir: Path) -> str:
     repeats = meta.get("repeat") or max(
         (int(row["n_repeats"]) for row in table.values()), default=0)
     configs = ", ".join(meta.get("configs", [])) or "、".join(sorted(table)) or "未知"
+    present = {str(c).strip().upper() for c in (meta.get("configs") or list(table))}
+    analysis_lines = []
+    for pair, topic in (
+        (("A", "B"), "不同模型对完成率、溯源与成本的影响"),
+        (("A", "C"), "无工具直出组的数字溯源命中率与编造样例"),
+        (("A", "D"), "单轮与多轮辩论对结论质量的影响"),
+        (("A", "E"), "上下文压缩对工具召回、成本与轮次的影响"),
+    ):
+        if set(pair) <= present:
+            analysis_lines.append(f"{len(analysis_lines) + 1}. 比较 {pair[0]}/{pair[1]}：{topic}；")
+    if not analysis_lines:
+        analysis_lines.append(
+            f"1. 本次仅包含 {configs} 配置，缺少成对对照组；请补齐对照后再写结论。")
     lines += ["", "## 论文实验章节模板", "",
               "### 实验设置",
               f"本实验在 {tasks} 个标准任务上比较 {configs} 配置，"
               f"每个配置独立重复 {repeats} 次（结果行 {rows}）。"
               "报告完成率、数字溯源命中率、工具召回率、轮次、token 与成本；"
               "以 repeat 为统计单位报告均值±标准差。", "",
-              "### 结果分析",
-              "1. 比较 A/B：不同模型对完成率、溯源与成本的影响；",
-              "2. 比较 A/C：无工具直出组的数字溯源命中率与编造样例；",
-              "3. 比较 A/D：单轮与多轮辩论对结论质量的影响；",
-              "4. 比较 A/E：上下文压缩对工具召回、成本与轮次的影响。", "",
+              "### 结果分析", *analysis_lines, "",
               "> 只有 mode=real 且任务完整的运行才能填入论文结论；mock 报告仅用于管线自检。",
               ""]
     return "\n".join(lines)
