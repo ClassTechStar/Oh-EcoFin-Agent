@@ -625,7 +625,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settle_task.cancel()
         await ctx.snapshot.stop()
 
-    app = FastAPI(title="Oh EcoFin Agent", version="1.1.2",
+    app = FastAPI(title="Oh EcoFin Agent", version="1.1.3",
                   description="教学演示用 A 股投研智能体；所有输出不构成投资建议。",
                   lifespan=lifespan)
     app.state.ctx = ctx

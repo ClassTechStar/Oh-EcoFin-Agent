@@ -50,8 +50,8 @@ android {
         applicationId "club.oh.ecofin.agent"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 10003
-        versionName "1.1.2"
+        versionCode 10004
+        versionName "1.1.3"
         ndk {
             // arm64-v8a：真机；x86_64：模拟器验证
             abiFilters "arm64-v8a", "x86_64"

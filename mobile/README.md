@@ -58,7 +58,7 @@ cd mobile\android && JAVA_HOME=<jdk21> .\gradlew assembleDebug / assembleRelease
 |---|---|
 | applicationId | `club.oh.ecofin.agent` |
 | 应用名 | 哦经金智能体 |
-| versionCode / versionName | 10003 / 1.1.2 |
+| versionCode / versionName | 10004 / 1.1.3 |
 | minSdk / targetSdk | 26（Android 8.0）/ 36 |
 | 权限 | 仅 `INTERNET`（最小化） |
 | 明文 HTTP | base-config 放行（内嵌后端 localhost 与可选局域网配对均依赖；生产形态请改白名单制） |

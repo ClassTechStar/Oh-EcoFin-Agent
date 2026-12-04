@@ -1,6 +1,6 @@
 ; Oh EcoFin Agent — Windows 安装包（Inno Setup 7）
 ; 编译：ISCC.exe installer\windows\oh-ecofin-agent.iss
-; 产物：installer\windows\out\OhEcoFinAgent-Setup-1.1.2.exe
+; 产物：installer\windows\out\OhEcoFinAgent-Setup-1.1.3.exe
 ;
 ; 打包内容：desktop\dist\finagent（PyInstaller onedir，含 backend + frontend/dist
 ; + 冻结卡带 + 迷你目录 seed + WebView2 引导安装器）。
@@ -9,7 +9,7 @@
 
 #define MyAppName "Oh EcoFin Agent"
 #define MyAppNameCN "哦经金智能体"
-#define MyAppVersion "1.1.2"
+#define MyAppVersion "1.1.3"
 #define MyAppExeName "finagent.exe"
 #define MyAppId "{8E4F2A90-3D6C-4B7A-9E1F-2C5A7D8B9C01}"
 
