@@ -83,7 +83,19 @@ class SnapshotService:
 
     # ---------- 写侧 ----------
 
-    def _swap(self, df: pd.DataFrame, source: str) -> None:
+    def _resolve_source(self, df: pd.DataFrame) -> str:
+        """本次快照来源：只认本次返回帧的 attrs，缺失才回退共享 last_source。
+
+        Provider 已在 `_set_source` 写入 `df.attrs["source"]`；并发 daily_bar 会改写
+        共享 `provider.last_source`，因此不能用它标注单次快照来源。
+        """
+        attrs = getattr(df, "attrs", None) or {}
+        source = str(attrs.get("source") or "").strip()
+        if source:
+            return source
+        return str(getattr(self.provider, "last_source", "") or "").strip() or "none"
+
+    def _swap(self, df: pd.DataFrame, source: str = "") -> None:
         missing = validate_snapshot_df(df)
         if missing:
             raise ValueError(f"快照缺关键列: {missing}")
@@ -92,7 +104,7 @@ class SnapshotService:
         self._df = df
         self._as_of = now_cst().strftime("%Y-%m-%d %H:%M:%S")
         self._stale = False
-        self._source = source
+        self._source = str(source or "").strip() or self._resolve_source(df)
         self._fail_count = 0
         self._backoff = 1.0
 
@@ -113,7 +125,7 @@ class SnapshotService:
             if df is None or df.empty:
                 raise ValueError("Provider 返回空快照")
             legacy = spot_to_legacy(df)
-            self._swap(legacy, self.provider.last_source)
+            self._swap(legacy, self._resolve_source(df))
             if self.settings.app.demo_mode:
                 self._stale = True  # 冻结数据永远标记 stale（诚实降级）
             return True

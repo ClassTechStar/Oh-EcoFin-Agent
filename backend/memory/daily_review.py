@@ -100,6 +100,21 @@ UPDATE daily_reviews SET
 WHERE review_date=? AND symbol=? AND claim_owner=?
 """
 
+# 续期：只有仍持有租约（owner 匹配、状态未变）且租约尚未过期时才延长；
+# 条件更新保证不会复活已被他人接管的租约，旧表/Android SQLite 均可执行。
+_RENEW_CLAIM = """
+UPDATE daily_reviews SET claim_expires_at=?, updated_at=?
+WHERE review_date=? AND symbol=? AND claim_owner=? AND status='running'
+  AND claim_expires_at != '' AND claim_expires_at > ?
+"""
+
+_RENEW_DELIVERY = """
+UPDATE daily_reviews SET delivery_expires_at=?, updated_at=?
+WHERE review_date=? AND symbol IN ({placeholders})
+  AND delivery_owner=? AND delivery_status='sending'
+  AND delivery_expires_at != '' AND delivery_expires_at > ?
+"""
+
 # 一次 UPDATE 认领整份报告的全部待投递行；NOT EXISTS 防止两个执行者各领到一部分。
 _CLAIM_DELIVERY = """
 UPDATE daily_reviews SET
@@ -465,6 +480,32 @@ class DailyReviewStore:
         )
         return changed == 1
 
+    def renew_claim(
+        self,
+        review_date: str,
+        symbol: str,
+        owner: str,
+        *,
+        now_text: str = "",
+        lease_now_text: str = "",
+        lease_seconds: int = 900,
+    ) -> bool:
+        """长任务续期：仅当仍持有该行（owner 匹配、running 且租约未过期）时延长租约。
+
+        条件更新保证不会复活已被他人接管的租约；返回 False 说明租约已过期或已被
+        接管，调用方不应再写入结果（``finish_claim`` 的 owner 条件同样会拒绝）。
+        仍存在的至多一次窗口：续期只发生在调用点，若执行者在两次续期之间崩溃、
+        或续期/落库失败，租约过期后其他执行者仍可能重跑同一标的（分析至多重复一次）。
+        """
+        timestamp = self._timestamp(now_text)
+        lease_time = lease_now_text or self._timestamp()
+        expires = self._lease_expires(lease_time, lease_seconds)
+        changed = self._update_rowcount(
+            _RENEW_CLAIM,
+            (expires, timestamp, review_date, symbol, owner, lease_time),
+        )
+        return changed == 1
+
     def claim_delivery(
         self,
         review_date: str,
@@ -489,6 +530,36 @@ class DailyReviewStore:
                 owner, lease_time, review_date, *symbols,
                 review_date, *symbols, owner, lease_time,
             ),
+        )
+        return int(changed)
+
+    def renew_delivery(
+        self,
+        review_date: str,
+        symbols: list[str],
+        owner: str,
+        *,
+        now_text: str = "",
+        lease_now_text: str = "",
+        lease_seconds: int = 300,
+    ) -> int:
+        """投递租约续期；返回续期成功的行数（0 表示租约已过期或已被接管）。
+
+        仅 owner 匹配、状态仍为 sending 且租约未过期的行会被延长；已 ``sent`` 的行
+        不参与，续期失败时调用方应放弃发送以免重复推送。
+        仍存在的至多一次窗口：Webhook 远端已成功但状态落库失败/进程崩溃时，租约
+        过期后其他执行者仍可能重发一次；已 ``sent`` 的记录不会重复推送。
+        """
+        if not symbols:
+            return 0
+        timestamp = self._timestamp(now_text)
+        lease_time = lease_now_text or self._timestamp()
+        expires = self._lease_expires(lease_time, lease_seconds)
+        placeholders = ",".join("?" for _ in symbols)
+        sql = _RENEW_DELIVERY.format(placeholders=placeholders)
+        changed = self._update_rowcount(
+            sql,
+            (expires, timestamp, review_date, *symbols, owner, lease_time),
         )
         return int(changed)
 
@@ -873,6 +944,13 @@ class DailyReviewService:
                     "error": _error_text(exc),
                 }
             try:
+                # 分析已完成、结果尚未落库：先续期，避免长任务跨过租约后被他人接管。
+                if not self.store.renew_claim(day, symbol, owner, now_text=now_text):
+                    logger.warning("复盘租约续期失败，可能已被其他执行者接管: %s %s",
+                                   day, symbol)
+            except Exception:
+                logger.warning("复盘租约续期异常: %s %s", day, symbol, exc_info=True)
+            try:
                 saved = self.store.finish_claim(
                     day,
                     symbol,
@@ -1002,6 +1080,19 @@ class DailyReviewService:
 
         text = render_markdown(report, include_delivery=False)
         sender = self.webhook_sender
+        try:
+            # 发送前续期：租约已过期或被接管时放弃发送，避免重复推送。
+            renewed = self.store.renew_delivery(day, symbols, owner, now_text=now_text)
+        except Exception as exc:
+            report["delivery_status"] = "failed"
+            report["delivery_error"] = _error_text(exc)
+            logger.warning("每日复盘投递续期失败: %s", report["delivery_error"])
+            return
+        if renewed == 0:
+            report["delivery_status"] = "pending"
+            report["delivery_deduplicated"] = True
+            logger.warning("投递租约已失效，放弃本次发送以避免重复推送: %s", day)
+            return
         try:
             if sender is None:
                 sender = WebhookNotifier(

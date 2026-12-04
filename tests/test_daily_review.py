@@ -6,7 +6,7 @@ import asyncio
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -457,3 +457,148 @@ def test_legacy_daily_review_schema_is_migrated_in_place(review_db):
     assert row["claim_expires_at"] == ""
     assert row["delivery_owner"] == ""
     assert row["delivery_expires_at"] == ""
+
+
+CST = timezone(timedelta(hours=8))
+
+
+def lease_text(seconds: int, base: datetime | None = None) -> str:
+    """相对 base（默认当前时刻）的租约时间戳，用于模拟长任务跨过租约。"""
+    start = base or datetime.now(CST)
+    return (start + timedelta(seconds=seconds)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def test_renew_claim_extends_lease_and_blocks_other_owner(store):
+    base = datetime.now(CST)
+    assert store.claim(
+        DAY, "600519", "owner-a", lease_now_text=lease_text(0, base), lease_seconds=900
+    )[0] is True
+
+    # 长任务在租约内续期成功，租约被延长到原过期点之后。
+    assert store.renew_claim(
+        DAY, "600519", "owner-a", lease_now_text=lease_text(800, base), lease_seconds=900
+    ) is True
+    assert store.get(DAY, "600519")["claim_expires_at"] == lease_text(800 + 900, base)
+
+    # 续期后其他执行者在原过期点之后无法抢占，持有者仍可落库。
+    claimed, row = store.claim(
+        DAY, "600519", "owner-b", lease_now_text=lease_text(960, base))
+    assert claimed is False
+    assert row["claim_owner"] == "owner-a"
+    assert store.finish_claim(DAY, "600519", "owner-a", status="ok", summary="s") is True
+
+
+def test_expired_claim_cannot_be_renewed_but_can_be_retried(store):
+    base = datetime.now(CST)
+    assert store.claim(
+        DAY, "600519", "owner-a", lease_now_text=lease_text(0, base), lease_seconds=60
+    )[0] is True
+
+    # 租约已过期：旧 owner 不能续期，也不会覆盖新认领者。
+    assert store.renew_claim(
+        DAY, "600519", "owner-a", lease_now_text=lease_text(120, base)) is False
+    claimed, row = store.claim(
+        DAY, "600519", "owner-b", lease_now_text=lease_text(120, base))
+    assert claimed is True
+    assert row["claim_owner"] == "owner-b"
+    assert store.finish_claim(DAY, "600519", "owner-a", status="ok") is False
+    assert store.renew_claim(
+        DAY, "600519", "owner-b", lease_now_text=lease_text(120, base)) is True
+
+
+def test_renew_delivery_extends_lease_and_blocks_second_sender(store):
+    base = datetime.now(CST)
+    store.save(DAY, "600519", status="ok", summary="已有成功分析", result={})
+    assert store.claim_delivery(
+        DAY, ["600519"], "owner-a", lease_now_text=lease_text(0, base)) == 1
+
+    assert store.renew_delivery(
+        DAY, ["600519"], "owner-a", lease_now_text=lease_text(250, base)) == 1
+    # 续期后他人在原过期点之后无法抢占；非持有者续期无效。
+    assert store.claim_delivery(
+        DAY, ["600519"], "owner-b", lease_now_text=lease_text(360, base)) == 0
+    assert store.renew_delivery(
+        DAY, ["600519"], "owner-b", lease_now_text=lease_text(360, base)) == 0
+    assert store.finish_delivery(DAY, ["600519"], "owner-a", "sent") == 1
+
+
+def test_sent_delivery_is_not_renewed_or_reclaimed(store):
+    store.save(DAY, "600519", status="ok", summary="已有成功分析", result={})
+    assert store.claim_delivery(DAY, ["600519"], "owner-a") == 1
+    assert store.finish_delivery(DAY, ["600519"], "owner-a", "sent") == 1
+
+    assert store.renew_delivery(DAY, ["600519"], "owner-a") == 0
+    assert store.claim_delivery(DAY, ["600519"], "owner-b") == 0
+    assert store.get(DAY, "600519")["delivery_status"] == "sent"
+
+
+def test_expired_delivery_lease_can_be_retried(store):
+    base = datetime.now(CST)
+    store.save(DAY, "600519", status="ok", summary="已有成功分析", result={})
+    assert store.claim_delivery(
+        DAY, ["600519"], "owner-a", lease_now_text=lease_text(0, base),
+        lease_seconds=60) == 1
+    assert store.renew_delivery(
+        DAY, ["600519"], "owner-a", lease_now_text=lease_text(120, base)) == 0
+    assert store.claim_delivery(
+        DAY, ["600519"], "owner-b", lease_now_text=lease_text(120, base)) == 1
+
+
+class CompetingStore(DailyReviewStore):
+    """续期后立刻让另一执行者尝试抢占，验证长任务不会被接管。"""
+
+    def __init__(self, db):
+        super().__init__(db)
+        self.steal_attempts: list[tuple[str, bool]] = []
+
+    def renew_claim(self, review_date, symbol, owner, **kwargs):
+        base = datetime.now(CST)
+        # 在原 900s 租约内续期，随后模拟他人在原过期点之后尝试抢占。
+        renewed = super().renew_claim(
+            review_date, symbol, owner, lease_now_text=lease_text(800, base))
+        stolen, _ = self.claim(
+            review_date, symbol, "other-owner", lease_now_text=lease_text(960, base))
+        self.steal_attempts.append(("claim", stolen))
+        return renewed
+
+    def renew_delivery(self, review_date, symbols, owner, **kwargs):
+        base = datetime.now(CST)
+        # 在原 300s 租约内续期，随后模拟他人在原过期点之后尝试抢占。
+        renewed = super().renew_delivery(
+            review_date, symbols, owner, lease_now_text=lease_text(250, base))
+        stolen = self.claim_delivery(
+            review_date, symbols, "other-owner", lease_now_text=lease_text(360, base))
+        self.steal_attempts.append(("delivery", bool(stolen)))
+        return renewed
+
+
+async def test_service_renews_before_persist_and_before_send(tmp_path, review_db):
+    store = CompetingStore(review_db)
+    sends: list[int] = []
+
+    async def sender(text, report):
+        sends.append(1)
+
+    svc = DailyReviewService(
+        analyzer=FakeAnalyzer(),
+        store=store,
+        calendar={DAY},
+        clock=lambda: AFTER_CLOSE,
+        output_dir=tmp_path / "reviews",
+        webhook_sender=sender,
+    )
+    report = await svc.run(DAY, ["600519"])
+
+    # 分析落库前与 Webhook 发送前各续期一次，且续期后均未被抢占。
+    assert store.steal_attempts == [("claim", False), ("delivery", False)]
+    assert report["status"] == "completed"
+    assert report["delivery_status"] == "sent"
+    assert len(sends) == 1
+    row = store.get(DAY, "600519")
+    assert row["status"] == "ok"
+    assert row["delivery_status"] == "sent"
+
+    # 已 sent 的记录重跑仍不重复推送。
+    again = await svc.run(DAY, ["600519"])
+    assert again["delivery_deduplicated"] is True
+    assert len(sends) == 1
