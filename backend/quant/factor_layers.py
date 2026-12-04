@@ -293,6 +293,8 @@ def quantile_layer_backtest(
         "sample_count": total_samples,
         "factor_sample_count": total_factor_samples,
         "used_sample_count": int(sum(p["sample_count"] for p in periods)),
+        # 端点层缺失的期间数始终披露，即使所有期间都缺（此时 long_short 为 None）。
+        "endpoint_missing_periods": len(periods) - len(available),
         "layers": aggregate_layers,
         "groups": aggregate_layers,
         "sample_sizes": {row["name"]: row["sample_count"] for row in aggregate_layers},

@@ -71,6 +71,20 @@ def test_long_short_endpoints_stay_fixed_when_extreme_layers_empty():
     json.dumps(out, allow_nan=False)
 
 
+def test_endpoint_missing_periods_always_disclosed():
+    """I-15：所有期间端点都缺失时，顶层仍披露缺口期数。"""
+    symbols = [f"S{i:02d}" for i in range(1, 11)]
+    factor = pd.Series(np.arange(1, 11, dtype=float), index=symbols)
+    forward = pd.Series(np.arange(1, 11, dtype=float) / 100.0, index=symbols)
+    forward.loc[["S01", "S02", "S09", "S10"]] = np.nan
+
+    out = quantile_layer_backtest(factor, forward)
+
+    assert out["long_short"] is None
+    assert out["endpoint_missing_periods"] == 1
+    json.dumps(out, allow_nan=False)
+
+
 def test_configurable_group_count():
     factor = pd.Series(np.arange(12, dtype=float))
     forward = pd.Series(np.arange(12, dtype=float))
