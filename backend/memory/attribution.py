@@ -486,7 +486,21 @@ MIN_EVIDENCE_CHARS = 8
 MIN_EVIDENCE_CJK = 4
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _DATE_ONLY_RE = re.compile(
-    r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}([ T]\d{1,2}:\d{2}(:\d{2})?)?$")
+    r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}([ T]?\d{1,2}:?\d{2}(:?\d{2})?)?$")
+_DATE_COMPACT_RE = re.compile(r"^\d{4}[-/.]?\d{2}[-/.]?\d{2}(\d{4,6})?$")
+
+
+def _is_date_only(text: Any, key: str) -> bool:
+    """纯日期/时点（含尾部标点、归一后粘连）不算证据内容。
+
+    同时检查原文、去排版后的紧凑形式与比对键，避免 "2026-11-01。" 之类绕过。
+    """
+    raw = str(text or "").strip()
+    compact = _MATCH_PUNCT_RE.sub("", _MATCH_STRIP_RE.sub("", raw))
+    for candidate in (raw, compact, key):
+        if candidate and _DATE_ONLY_RE.match(candidate):
+            return True
+    return bool(key and _DATE_COMPACT_RE.match(key))
 
 
 def _has_substance(key: str) -> bool:
@@ -507,6 +521,7 @@ def _build_evidence_sources(context: Mapping, turns: Sequence) -> dict:
     segments = {str(key): str(value or "")
                 for key, value in (context.get("segments") or {}).items()}
     by_turn: dict[str, list[str]] = {}
+    turn_discrete: list[str] = []
     for turn in turns or []:
         item = _mapping(turn)
         if not item:
@@ -521,6 +536,9 @@ def _build_evidence_sources(context: Mapping, turns: Sequence) -> dict:
             value = str(item.get(field) or "")
             if value.strip():
                 bucket.append(value)
+                # 各轮失败原因（含第 9 条以后）是离散事实，允许作为短证据引用。
+                if field == "error":
+                    turn_discrete.append(value)
         if role in ("analyst", "cio"):
             segment_key = role
         elif role in ("bull", "bear") and rnd in (1, 2):
@@ -531,7 +549,7 @@ def _build_evidence_sources(context: Mapping, turns: Sequence) -> dict:
             bucket.append(segments[segment_key])
 
     others: list[str] = []
-    discrete: list[str] = []
+    discrete: list[str] = list(turn_discrete)
     for change in context.get("change_reason") or []:
         reason = str(_mapping(change).get("change_reason") or "")
         if reason.strip():
@@ -666,7 +684,7 @@ def _ground_evidence(parsed: Mapping, context: Mapping) -> tuple[bool, str]:
             return False, "证据只是来源标识，未提供原文摘录"
         if key in tool_keys:
             return False, "证据只是工具名，未提供原文摘录"
-        if _DATE_ONLY_RE.match(str(text).strip()):
+        if _is_date_only(text, key):
             return False, "证据只是日期/时点，未提供原文摘录"
         if key not in discrete_keys and not _has_substance(key):
             return False, "证据过短或无实际内容（需 ≥8 字符或 ≥4 个汉字）"

@@ -533,9 +533,11 @@ def test_prompt_separates_evidence_and_context(tmp_db, tmp_path):
     assert "不得作为 evidence 摘录" in prompt
 
 
-@pytest.mark.parametrize("evidence", ["2026-11-01", "get_quote", "600519"])
+@pytest.mark.parametrize("evidence", ["2026-11-01", "get_quote", "600519",
+                                      "2026-11-01。", "2026-11-01；", "2026-11-01,",
+                                      "2026-11-01 15:00:00"])
 async def test_metadata_only_evidence_is_rejected(tmp_db, tmp_path, evidence):
-    """I-16：纯日期、工具名等元数据即使存在于材料中也不构成证据。"""
+    """I-16/I-22：纯日期（含尾部标点/时点）、工具名等元数据不构成证据。"""
     decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
     did = _decision(decisions)
     gateway = FakeAttributionGateway({
