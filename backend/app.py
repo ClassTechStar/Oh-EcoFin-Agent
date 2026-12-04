@@ -1500,7 +1500,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if mode == "debate":
                     symbol = _extract_symbol(req.message)
                     runner = asyncio.create_task(
-                        _run_debate_guarded(sid, symbol, req.message, stream))
+                        _run_debate_guarded(sid, symbol, req.message, stream,
+                                            history_block=history_block_text))
                 else:
                     runner = asyncio.create_task(ctx.react.run(task, stream))
                 done_seen = False
@@ -1542,9 +1543,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return StreamingResponse(gen(), media_type="text/event-stream",
                                  headers=_sse_headers())
 
-    async def _run_debate_guarded(sid: str, symbol: str, question: str, stream):
+    async def _run_debate_guarded(sid: str, symbol: str, question: str, stream,
+                                  history_block: str = ""):
         try:
-            return await _run_debate(sid, symbol, question, stream)
+            return await _run_debate(sid, symbol, question, stream,
+                                     history_block=history_block)
         except Exception as e:
             logger.exception("辩论运行异常")
             stream.publish("error", {
@@ -1558,10 +1561,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return {"error": str(e)}
 
     async def _run_debate(sid: str, symbol: str, question: str, stream,
-                          resume_datapack: str | None = None):
+                          resume_datapack: str | None = None,
+                          history_block: str = ""):
         result = await ctx.debate.run(sid, [symbol] if symbol else ["000001"],
                                       question, stream,
-                                      resume_datapack=resume_datapack)
+                                      resume_datapack=resume_datapack,
+                                      history_block=history_block)
         # 六段原文 + context_id + DataPack checkpoint 落库（报告 5.9 debate_runs；
         # checkpoint 供 Step 2/3 失败后续跑，不重复最贵的分析师取数）
         transcript = result.get("transcript")

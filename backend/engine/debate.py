@@ -39,12 +39,16 @@ from backend.engine.prompts import (
     RISK_REVIEW_PROMPT,
     SYNTHESIS_PROMPT,
 )
+from backend.memory.attribution import DEFAULT_HISTORY_CHARS
 from backend.memory.summarize import estimate_tokens
 from backend.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
 
 DP_TAIL_RE = re.compile(r"DATA:\s*$", re.MULTILINE)
+
+#: 同标的归因记忆小节标题（无历史时不注入，prompt 与无记忆版本逐字一致）
+HISTORY_SECTION_TITLE = "同标的历史归因记忆"
 
 
 class DebateOrchestrator:
@@ -67,16 +71,28 @@ class DebateOrchestrator:
         self.analyst_max_rounds = analyst_max_rounds
         self.analyst_tool_token_budget = analyst_tool_token_budget
 
+    # ---------- 同标的归因记忆注入 ----------
+
+    @staticmethod
+    def _history_section(history_block: str) -> str:
+        """同标的历史归因记忆小节；无历史时返回空串（prompt 与现状逐字一致）。"""
+        text = (history_block or "").strip()
+        if not text:
+            return ""
+        return f"\n\n【{HISTORY_SECTION_TITLE}】\n{text[:DEFAULT_HISTORY_CHARS]}"
+
     # ---------- Step 1 分析师 ----------
 
     async def _analyst(self, session_id: str, symbols: list[str],
-                       stream: SessionStream | None) -> tuple[str, list[dict], dict]:
+                       stream: SessionStream | None,
+                       history_block: str = "") -> tuple[str, list[dict], dict]:
         """分析师 ReAct 循环（轮次 + 工具 token 双预算）→ DataPack 文本。
 
         返回 (dp_text, raw_results, budget_used)；预算触顶时诚实截断并在 DataPack 尾注。
         """
         prompt = ANALYST_PROMPT.format(
             symbols=", ".join(symbols), data_as_of_hint="由工具返回的 data_as_of 注明")
+        prompt += self._history_section(history_block)
         messages = [
             {"role": "system", "content": "你是投研分析师，只收集数据不判断。"},
             {"role": "user", "content": prompt},
@@ -149,11 +165,13 @@ class DebateOrchestrator:
 
     async def _debate_round(self, session_id: str, dp_text: str,
                             opponent_args: str, perspective: str,
-                            evidence_guide: str = "") -> tuple[str, dict]:
+                            evidence_guide: str = "",
+                            history_block: str = "") -> tuple[str, dict]:
         """单辩论角色一次调用（economy，稳定前缀缓存命中）。"""
         template = BULL_PROMPT if perspective == "bull" else BEAR_PROMPT
         prompt = template.replace("{dp}", "")
         content = prompt + f"\n\nDataPack:\n{dp_text}"
+        content += self._history_section(history_block)
         if evidence_guide:
             content += f"\n\n信源权威度使用规则：\n{evidence_guide}"
         if opponent_args:
@@ -165,9 +183,11 @@ class DebateOrchestrator:
 
     async def _debate_text(self, session_id: str, dp_text: str,
                            opponent_args: str, perspective: str,
-                           evidence_guide: str = "") -> str:
+                           evidence_guide: str = "",
+                           history_block: str = "") -> str:
         text, _ = await self._debate_round(
-            session_id, dp_text, opponent_args, perspective, evidence_guide)
+            session_id, dp_text, opponent_args, perspective, evidence_guide,
+            history_block)
         return text
 
     @staticmethod
@@ -191,7 +211,8 @@ class DebateOrchestrator:
             f"本次检索分级计数：{counts}。不得删除原始编号或把低权威来源说成官方事实。")
 
     async def _risk_review(self, session_id: str, dp_text: str,
-                           bull: str, bear: str) -> tuple[dict, str]:
+                           bull: str, bear: str,
+                           history_block: str = "") -> tuple[dict, str]:
         """风控经理：submit_risk_review 强约束提交（Schema 违例重试 1 次）+ 原始文本留痕。
 
         升级路径：正则提 JSON → Function Calling Schema 约束（与 submit_research_report
@@ -199,6 +220,7 @@ class DebateOrchestrator:
         """
         prompt = RISK_REVIEW_PROMPT.format(dp="", bull=bull, bear=bear)
         content = prompt + f"\n\nDataPack:\n{dp_text}"
+        content += self._history_section(history_block)
         messages = [{"role": "user", "content": content}]
         raw_text = ""
         for _attempt in range(2):
@@ -248,12 +270,14 @@ class DebateOrchestrator:
     # ---------- Step 3 综合研判 ----------
 
     async def _synthesize(self, session_id: str, symbols: list[str], dp_text: str,
-                          bull: str, bear: str, risk: dict) -> tuple[dict, list[dict]]:
+                          bull: str, bear: str, risk: dict,
+                          history_block: str = "") -> tuple[dict, list[dict]]:
         """primary 模型 + submit_research_report 强约束提交。"""
         unsupported = risk.get("unsupported", [])
         synthesis = SYNTHESIS_PROMPT + (
             f"\n\n风控标记为无数据支撑、禁止作为结论依据的编号: {unsupported}" if unsupported else "")
-        user = (f"标的: {', '.join(symbols)}\n\nDataPack:\n{dp_text}\n\n"
+        user = (f"标的: {', '.join(symbols)}\n\nDataPack:\n{dp_text}"
+                f"{self._history_section(history_block)}\n\n"
                 f"多方论据:\n{bull}\n\n空方论据:\n{bear}\n\n风控意见:\n"
                 f"{json.dumps(risk, ensure_ascii=False)}")
         report_raw: dict | None = None
@@ -343,11 +367,14 @@ class DebateOrchestrator:
 
     async def run(self, session_id: str, symbols: list[str],
                   user_question: str, stream: SessionStream | None = None,
-                  *, resume_datapack: str | None = None) -> dict:
+                  *, resume_datapack: str | None = None,
+                  history_block: str = "") -> dict:
         """辩论主入口。
 
         resume_datapack：checkpoint 续跑——Step 2/3 失败时从已固化的 DataPack 重试，
         不再全链重跑（辩论是最贵链路；断网/模型抖动的现场救命机制）。
+        history_block：同标的已结算归因教训，注入分析师/多空/风控/CIO 角色 prompt；
+        为空时各角色 prompt 与无记忆版本完全一致。
         """
         t0 = time.perf_counter()
         resumed = bool((resume_datapack or "").strip())
@@ -359,7 +386,7 @@ class DebateOrchestrator:
             raw_results: list[dict] = []  # 原始返回不可再得：诚实留痕，溯源以 checkpoint 为准
         else:
             dp_text, raw_results, budget_used = await self._analyst(
-                session_id, symbols, stream)
+                session_id, symbols, stream, history_block)
         # 溯源落库（原始返回为准）
         if stream is not None:
             for r in raw_results:
@@ -386,7 +413,8 @@ class DebateOrchestrator:
                 # 降级：多空合并一次调用，role prompting 区分视角（ TradingAgents 1 轮结论仍成立）
                 merged = (f"你先以多方研究员身份论证看多，再以空方研究员身份论证看空。\n"
                           f"输出 JSON: {{\"bull\": [...], \"bear\": [...]}}，"
-                          f"每个论据引用 DataPack 编号 [n]。\n\nDataPack:\n{dp_text}")
+                          f"每个论据引用 DataPack 编号 [n]。\n\nDataPack:\n{dp_text}"
+                          f"{self._history_section(history_block)}")
                 text = await self._run_role(
                     transcript, "merged", 1,
                     lambda: self.gw.simple(
@@ -414,17 +442,18 @@ class DebateOrchestrator:
                 transcript, "bull", i + 1,
                 lambda: self._debate_text(session_id, dp_text,
                                           prev_bear if i else "", "bull",
-                                          evidence_guide))
+                                          evidence_guide, history_block))
             bear = await self._run_role(
                 transcript, "bear", i + 1,
                 lambda: self._debate_text(session_id, dp_text,
                                           prev_bull if i else "", "bear",
-                                          evidence_guide))
+                                          evidence_guide, history_block))
 
         # 风控复核（独立闸门；失败/解析失败都要抬升 verification_required）
         t_risk = time.perf_counter()
         try:
-            risk, risk_raw = await self._risk_review(session_id, dp_text, bull, bear)
+            risk, risk_raw = await self._risk_review(session_id, dp_text, bull, bear,
+                                                     history_block)
             transcript.ok_turn("risk", 1, risk_raw,
                                latency_ms=int((time.perf_counter() - t_risk) * 1000))
         except Exception as e:
@@ -439,7 +468,8 @@ class DebateOrchestrator:
         t_cio = time.perf_counter()
         try:
             report, _synth_log = await self._synthesize(session_id, symbols, dp_text,
-                                                        bull, bear, risk)
+                                                        bull, bear, risk,
+                                                        history_block)
             transcript.ok_turn(
                 "cio", 0, json.dumps(report, ensure_ascii=False, default=str),
                 latency_ms=int((time.perf_counter() - t_cio) * 1000))

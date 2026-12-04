@@ -310,3 +310,95 @@ def test_source_grade_guide_injected_into_debate_prompt():
     text = asyncio.run(orch._debate_text("s", "datapack", "", "bull", guide))
     assert text == "多方论据"
     assert "信源权威度使用规则" in captured[0] and "L4" in captured[0]
+
+
+# ---------- I-6：同标的归因记忆注入辩论角色 prompt ----------
+
+HISTORY_TEXT = ("【同标的 T+N 归因记忆（仅引用已发生决策）】\n"
+                "- 2026-12-01 判断 bullish，T+N -4.00%，归因 DATA_STALE，"
+                "改进: 下次复核数据时点")
+
+
+class _RecordingDebateGateway:
+    """无密钥剧本网关：按角色记录收到的全部 prompt 文本。"""
+
+    def __init__(self):
+        self.prompts: dict[str, list[str]] = {}
+
+    def _record(self, role: str, messages) -> None:
+        text = "\n".join(str(m.get("content") or "") for m in messages)
+        self.prompts.setdefault(role, []).append(text)
+
+    async def chat(self, messages, tools=None, tier="primary", *, session_id="",
+                   role="chat", **kwargs):
+        self._record(role, messages)
+        if role == "debate:analyst":
+            text = "DATA_AS_OF: 2026-12-01\n[1] 行情证据"
+        elif role == "debate:risk":
+            text = json.dumps({"supported": [1], "unsupported": [], "concerns": []})
+        else:
+            text = "综合现有证据，维持谨慎。"
+        return LLMResult(text=text, model="fake", tier=tier)
+
+    async def simple(self, messages, tier="economy", **kwargs):
+        self._record(str(kwargs.get("role") or "simple"), messages)
+        return json.dumps([{"claim": "论据", "cites": [1], "strength": "medium"}],
+                          ensure_ascii=False)
+
+
+async def test_history_block_enters_every_debate_role_prompt():
+    gateway = _RecordingDebateGateway()
+    orch = DebateOrchestrator(gateway, ToolRegistry(), debate_rounds=2)
+    out = await orch.run("hist", ["600519"], "600519 值得买吗",
+                         history_block=HISTORY_TEXT)
+    assert out["ok"] is True
+    for role in ("debate:analyst", "debate:bull", "debate:bear",
+                 "debate:risk", "debate:synthesis"):
+        prompts = gateway.prompts.get(role) or []
+        assert prompts, role
+        assert any("同标的历史归因记忆" in p for p in prompts), role
+        assert any(HISTORY_TEXT in p for p in prompts), role
+
+
+async def test_no_history_block_keeps_role_prompts_without_section():
+    gateway = _RecordingDebateGateway()
+    orch = DebateOrchestrator(gateway, ToolRegistry(), debate_rounds=2)
+    await orch.run("nohist", ["600519"], "600519 值得买吗")
+    assert gateway.prompts
+    for role, prompts in gateway.prompts.items():
+        assert all("同标的历史归因记忆" not in p for p in prompts), role
+
+
+async def test_debate_api_injects_same_symbol_attribution_history(api):
+    client, ctx = api
+    _save_attribution(ctx, "600519", "DATA_STALE", -0.04)
+    gateway = _RecordingDebateGateway()
+    ctx.debate = DebateOrchestrator(gateway, ToolRegistry(), debate_rounds=1)
+
+    response = client.post("/api/chat", json={
+        "message": "600519 值得买吗", "session_id": "debate-history",
+        "mode": "debate"})
+    assert response.status_code == 200, response.text
+    assert _done_event(response.text)["stop_reason"] == "debate_answer"
+
+    merged = gateway.prompts.get("debate:merged") or []
+    assert merged
+    assert any("同标的历史归因记忆" in p for p in merged)
+    assert any("DATA_STALE" in p and "下次复核数据时点" in p for p in merged)
+
+
+async def test_debate_api_without_same_symbol_history_has_no_section(api):
+    client, ctx = api
+    _save_attribution(ctx, "600519", "DATA_STALE", -0.04)
+    gateway = _RecordingDebateGateway()
+    ctx.debate = DebateOrchestrator(gateway, ToolRegistry(), debate_rounds=1)
+
+    response = client.post("/api/chat", json={
+        "message": "000001 值得买吗", "session_id": "debate-no-history",
+        "mode": "debate"})
+    assert response.status_code == 200, response.text
+    assert _done_event(response.text)["stop_reason"] == "debate_answer"
+
+    assert gateway.prompts
+    for role, prompts in gateway.prompts.items():
+        assert all("同标的历史归因记忆" not in p for p in prompts), role
