@@ -65,15 +65,35 @@ def test_aggregate_rejects_missing_config_or_bad_number():
         aggregate_rows([{"config": "A", "repeat": 0, "rounds": "many"}])
 
 
-def test_generate_mock_report_and_pdf_missing_is_explicit(tmp_path):
+def test_generate_mock_report_and_pdf_status_is_honest(tmp_path):
+    """PDF 状态必须与环境一致：装了 Pandoc 就真实生成，否则明确未生成/未验证。"""
     results = _make_results(tmp_path)
     out = tmp_path / "docs"
     summary = generate(results, out, pdf=True)
     text = Path(summary["markdown"]).read_text(encoding="utf-8")
     assert "mock 管线验证报告" in text and "不得作为论文" in text
     assert "0.510±" in text or "0.520±" in text
-    assert summary["pdf"] == ""
-    assert "未" in summary["pdf_status"]
+    if summary["pdf"]:
+        assert Path(summary["pdf"]).is_file()
+        assert "已生成" in summary["pdf_status"]
+    else:
+        assert "未" in summary["pdf_status"] and "Pandoc" in summary["pdf_status"]
+
+
+def test_generate_without_existing_markdown_and_dynamic_template(tmp_path):
+    """I-4/I-8：目录尚无 ablation_*.md 时也能生成；模板不得硬编码 20×3。"""
+    results = _make_results(tmp_path)
+    for md in results.glob("ablation_*.md"):
+        md.unlink()
+    with pytest.raises(ValidationError):
+        validate_results_dir(results)  # 产物门禁仍然严格
+
+    summary = generate(results, tmp_path / "out")
+    text = Path(summary["markdown"]).read_text(encoding="utf-8")
+    assert "20 个标准任务" not in text
+    assert "独立重复 3 次" not in text
+    assert "3 个标准任务" in text and "独立重复 2 次" in text
+    assert "结果行 6" in text
 
 
 def test_generate_real_report(tmp_path):

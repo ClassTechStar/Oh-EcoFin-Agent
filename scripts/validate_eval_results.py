@@ -45,8 +45,13 @@ def _markdown_files(results_dir: Path) -> list[Path]:
 
 
 def validate_results_dir(results_dir: Path, *, require_real: bool = False,
-                         legacy_mode: str = "") -> dict:
-    """校验结果目录，返回摘要；失败抛 ValidationError。"""
+                         legacy_mode: str = "", require_markdown: bool = True) -> dict:
+    """校验结果目录，返回摘要；失败抛 ValidationError。
+
+    ``require_markdown=False`` 用于"报告生成前"的校验：此时目录里可能还没有
+    ablation_*.md（它正是待生成/待归档的产物），只校验 meta 与 JSONL。
+    产物门禁（CI / 论文引用）必须保持默认 True。
+    """
     if not results_dir.is_dir():
         raise ValidationError(f"结果目录不存在: {results_dir}")
 
@@ -97,7 +102,8 @@ def validate_results_dir(results_dir: Path, *, require_real: bool = False,
 
     markdowns = _markdown_files(results_dir)
     if not markdowns:
-        raise ValidationError("缺少 ablation_*.md 结果表")
+        if require_markdown:
+            raise ValidationError("缺少 ablation_*.md 结果表")
     for md in markdowns:
         text = md.read_text(encoding="utf-8")
         lowered = text.lower()

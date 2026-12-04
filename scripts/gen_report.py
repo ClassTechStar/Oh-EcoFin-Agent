@@ -144,9 +144,16 @@ def render_report(meta: dict, table: dict, source_dir: Path) -> str:
         lines.append(f"| {cfg} | {row['n_tasks']} | {row['n_repeats']} | "
                      f"{row['n_rows']} | " + " | ".join(cells) + " |")
 
+    rows = sum(int(row["n_rows"]) for row in table.values()) or 0
+    tasks = meta.get("tasks") or max(
+        (int(row["n_tasks"]) for row in table.values()), default=0)
+    repeats = meta.get("repeat") or max(
+        (int(row["n_repeats"]) for row in table.values()), default=0)
+    configs = ", ".join(meta.get("configs", [])) or "、".join(sorted(table)) or "未知"
     lines += ["", "## 论文实验章节模板", "",
               "### 实验设置",
-              "本实验在 20 个标准任务上比较 A–E 五种配置，每个配置独立重复 3 次。"
+              f"本实验在 {tasks} 个标准任务上比较 {configs} 配置，"
+              f"每个配置独立重复 {repeats} 次（结果行 {rows}）。"
               "报告完成率、数字溯源命中率、工具召回率、轮次、token 与成本；"
               "以 repeat 为统计单位报告均值±标准差。", "",
               "### 结果分析",
@@ -178,7 +185,10 @@ def build_pdf(md_path: Path, pdf_path: Path) -> tuple[bool, str]:
 
 def generate(results_dir: Path, out_dir: Path, *, require_real: bool = False,
              pdf: bool = False) -> dict:
-    summary = validate_results_dir(results_dir, require_real=require_real)
+    # 报告生成前目录可能还没有 ablation_*.md（待归档产物），只校验 meta 与 JSONL；
+    # 产物门禁仍由 validate_eval_results.py 默认 require_markdown=True 把关。
+    summary = validate_results_dir(results_dir, require_real=require_real,
+                                   require_markdown=False)
     meta = json.loads((results_dir / "meta.json").read_text(encoding="utf-8")) \
         if (results_dir / "meta.json").exists() else {"mode": summary["mode"]}
     rows = [json.loads(line) for line in
