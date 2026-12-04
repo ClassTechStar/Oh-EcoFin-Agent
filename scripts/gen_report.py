@@ -149,8 +149,9 @@ def render_report(meta: dict, table: dict, source_dir: Path) -> str:
         (int(row["n_tasks"]) for row in table.values()), default=0)
     repeats = meta.get("repeat") or max(
         (int(row["n_repeats"]) for row in table.values()), default=0)
-    configs = ", ".join(meta.get("configs", [])) or "、".join(sorted(table)) or "未知"
-    present = {str(c).strip().upper() for c in (meta.get("configs") or list(table))}
+    configs = ", ".join(sorted(table)) or ", ".join(meta.get("configs", [])) or "未知"
+    # 只按实际存在的结果组生成比较项，避免计划配置与实际结果不一致。
+    present = {str(c).strip().upper() for c in table}
     analysis_lines = []
     for pair, topic in (
         (("A", "B"), "不同模型对完成率、溯源与成本的影响"),

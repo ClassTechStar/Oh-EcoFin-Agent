@@ -99,6 +99,27 @@ def test_generate_without_existing_markdown_and_dynamic_template(tmp_path):
     assert "缺少成对对照组" in text
 
 
+def test_analysis_section_uses_actual_rows_not_planned_configs(tmp_path):
+    """I-20：meta 计划 A–E 但结果只有 A/B 时，不得输出 A/C、A/D、A/E 比较。"""
+    results = _make_results(tmp_path, mode="real")
+    meta = json.loads((results / "meta.json").read_text(encoding="utf-8"))
+    meta["configs"] = ["A", "B", "C", "D", "E"]
+    (results / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    rows = [json.loads(line) for line in
+            (results / "ablation_results.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+    rows.append({**rows[0], "config": "B"})
+    (results / "ablation_results.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n",
+        encoding="utf-8")
+
+    text = Path(generate(results, tmp_path / "out")["markdown"]).read_text(
+        encoding="utf-8")
+    assert "比较 A/B" in text
+    for pair in ("A/C", "A/D", "A/E"):
+        assert f"比较 {pair}" not in text
+
+
 def test_analysis_section_follows_present_configs(tmp_path):
     """I-13：配置齐备时输出对应比较行。"""
     results = _make_results(tmp_path, mode="real")
