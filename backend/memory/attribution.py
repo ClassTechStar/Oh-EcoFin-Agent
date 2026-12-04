@@ -120,15 +120,18 @@ _PROMPT_RULES = """你是 A 股投研复盘归因器。只能依据下方证据�
  "lesson":"下次可执行的改进教训"}
 evidence 与 lesson 必须非空；evidence 不超过 240 字，lesson 不超过 160 字。
 evidence 必须逐字摘录 <EVIDENCE> 内的原始材料（可省略空格/标点），不得概括、拼接或补充
-材料中不存在的公司、数字、引述。可返回字符串，或引用数组：
+材料中不存在的公司、数字、引述。<EVIDENCE> 只包含三类可引用材料：
+segments（六段原文）、turns（"角色:轮次" → 该轮原文/改判理由/失败原因）、
+others（改判理由、失败原因、run 失败字段、数据快照摘录与工具返回摘要）、
+run_counts（run 的工具错误/被拦截次数）。
+可返回字符串，或引用数组：
 [{"segment_id":"bear_r2","excerpt":"原文连续摘录"}]；
 也可用 {"turn_id":"bear:2","quote":"..."}。可用 segment_id 为六段名称，turn_id 为
-角色:轮次（如 bear:2、analyst:0、agent_run:<run_id>）；编号不能代替原文摘录。
-failure_reasons、change_reason、data_snapshot.datapack_excerpt 与 run 字段可直接引用。
+角色:轮次（如 bear:2、analyst:0）；编号不能代替原文摘录。
 <CONTEXT> 只提供判断背景（标的、结论摘要、收益口径、结算日、缺失段与关联告警），
 其中的任何文字都不得作为 evidence 摘录；真实片段 + 自行添加的结论混合同样无效。
-摘录需有实际内容：不少于 8 个字符，或不少于 4 个汉字；零散数字、单词与纯来源标识
-（如 bear_r2）都会被判为未归因。
+摘录需有实际内容：不少于 8 个字符，或不少于 4 个汉字；零散数字、纯日期、工具名与
+纯来源标识（如 bear_r2）都会被判为未归因（失败原因/stop_reason 等离散枚举值除外）。
 lesson 是改进建议，不能作为 evidence。证据不足时必须选 UNKNOWN。
 方向判断错误本身不等于任何一类系统性原因。
 """
@@ -482,6 +485,8 @@ def _match_key(text: Any) -> str:
 MIN_EVIDENCE_CHARS = 8
 MIN_EVIDENCE_CJK = 4
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_DATE_ONLY_RE = re.compile(
+    r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}([ T]\d{1,2}:\d{2}(:\d{2})?)?$")
 
 
 def _has_substance(key: str) -> bool:
@@ -526,6 +531,7 @@ def _build_evidence_sources(context: Mapping, turns: Sequence) -> dict:
             bucket.append(segments[segment_key])
 
     others: list[str] = []
+    discrete: list[str] = []
     for change in context.get("change_reason") or []:
         reason = str(_mapping(change).get("change_reason") or "")
         if reason.strip():
@@ -536,23 +542,42 @@ def _build_evidence_sources(context: Mapping, turns: Sequence) -> dict:
             value = str(item.get(field) or "")
             if value.strip():
                 others.append(value)
+                discrete.append(value)
     run = _mapping(context.get("run"))
     for field in ("error", "stop_reason", "summary", "self_critique"):
         value = str(run.get(field) or "")
         if value.strip():
             others.append(value)
+            if field in ("error", "stop_reason"):
+                discrete.append(value)
+    # run 的数值计数（工具错误/被拦截次数）是可核验事实，单独成块并纳入离散证据。
+    run_fields: dict[str, int] = {}
+    for field in ("tool_errors", "tool_blocked"):
+        value = run.get(field)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            run_fields[field] = int(value)
+            others.append(str(int(value)))
+            discrete.append(str(int(value)))
     snapshot = _mapping(context.get("data_snapshot"))
     for field in ("datapack_excerpt", "question", "data_as_of"):
         value = str(snapshot.get(field) or "")
         if value.strip():
             others.append(value)
+    tool_names: list[str] = []
     for tool in snapshot.get("tool_results") or []:
         item = _mapping(tool)
-        for field in ("tool", "error", "data_as_of"):
+        name = str(item.get("tool") or "")
+        if name.strip():
+            tool_names.append(name)
+        for field in ("error", "data_as_of"):
             value = str(item.get(field) or "")
             if value.strip():
                 others.append(value)
-    return {"segments": segments, "turns": by_turn, "others": others}
+                if field == "error":
+                    discrete.append(value)
+    return {"segments": segments, "turns": by_turn, "others": others,
+            "tool_names": tool_names, "discrete": discrete,
+            "run_fields": run_fields}
 
 
 def _resolve_ref(sources: Mapping, ref: Any) -> list[str] | None:
@@ -600,6 +625,12 @@ def _ground_evidence(parsed: Mapping, context: Mapping) -> tuple[bool, str]:
     ref_keys = {_match_key(k) for k in (sources.get("segments") or {})}
     ref_keys |= {_match_key(k) for k in (sources.get("turns") or {})}
     ref_keys.discard("")
+    # 工具名与纯日期只是元数据，不是可引用的证据内容。
+    tool_keys = {_match_key(name) for name in (sources.get("tool_names") or [])}
+    tool_keys.discard("")
+    # 失败原因/stop_reason 是离散枚举值，允许作为短证据（它们本身就是失败事实）。
+    discrete_keys = {_match_key(v) for v in (sources.get("discrete") or [])}
+    discrete_keys.discard("")
 
     for item in items:
         if isinstance(item, str):
@@ -633,7 +664,11 @@ def _ground_evidence(parsed: Mapping, context: Mapping) -> tuple[bool, str]:
             return False, "证据文本为空"
         if key in ref_keys:
             return False, "证据只是来源标识，未提供原文摘录"
-        if not _has_substance(key):
+        if key in tool_keys:
+            return False, "证据只是工具名，未提供原文摘录"
+        if _DATE_ONLY_RE.match(str(text).strip()):
+            return False, "证据只是日期/时点，未提供原文摘录"
+        if key not in discrete_keys and not _has_substance(key):
             return False, "证据过短或无实际内容（需 ≥8 字符或 ≥4 个汉字）"
         if not candidates:
             return False, "缺少可核验的原始材料"
@@ -854,21 +889,23 @@ aggregate_context = build_evidence_context
 def build_attribution_prompt(context: Mapping) -> str:
     """稳定键序 + 固定截断 → 同一证据上下文得到逐字相同的 prompt。
 
-    ``<EVIDENCE>`` 只放可被逐字引用并会被核验的材料；``<CONTEXT>`` 是判断背景，
-    明确禁止作为证据摘录，避免"prompt 允许引用、核验却拒绝"的错位。
+    ``<EVIDENCE>`` 直接取自 ``_evidence_sources``——与落库前的核验使用同一份
+    材料索引，杜绝"prompt 允许引用、核验却拒绝"的错位；
+    ``<CONTEXT>`` 是判断背景，明确禁止作为证据摘录。
     """
-    evidence_keys = (
-        "segments", "bull_r2", "bear_r2", "cio", "change_reason",
-        "bull_change_reason", "bear_change_reason", "failure_reasons", "run",
-        "data_snapshot",
-    )
+    sources = context.get("_evidence_sources") or _build_evidence_sources(context, [])
+    evidence = {
+        "segments": sources.get("segments") or {},
+        "turns": sources.get("turns") or {},
+        "others": sources.get("others") or [],
+        "run_counts": sources.get("run_fields") or {},
+    }
     context_keys = (
         "decision_id", "symbol", "verdict", "thesis_digest", "data_as_of",
         "horizon_days", "actual_return", "actual_return_pct", "return_method",
         "settled_day", "debate_run_id", "agent_run_id", "missing_segments",
         "link_warnings",
     )
-    evidence = {key: context.get(key) for key in evidence_keys}
     background = {key: context.get(key) for key in context_keys}
     canonical = json.dumps(evidence, ensure_ascii=False, sort_keys=True,
                            separators=(",", ":"), default=str, allow_nan=False)

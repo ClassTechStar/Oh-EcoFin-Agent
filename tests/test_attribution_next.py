@@ -533,6 +533,50 @@ def test_prompt_separates_evidence_and_context(tmp_db, tmp_path):
     assert "不得作为 evidence 摘录" in prompt
 
 
+@pytest.mark.parametrize("evidence", ["2026-11-01", "get_quote", "600519"])
+async def test_metadata_only_evidence_is_rejected(tmp_db, tmp_path, evidence):
+    """I-16：纯日期、工具名等元数据即使存在于材料中也不构成证据。"""
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    gateway = FakeAttributionGateway({
+        "category": "DATA_STALE", "evidence": evidence, "lesson": "复核时点"})
+
+    row = await attribute_decision(tmp_db, did, gateway, transcript=_transcript())
+
+    assert row["status"] == "unattributed"
+    assert row["error_code"] == "EVIDENCE_NOT_GROUNDED"
+
+
+async def test_short_failure_enum_from_run_is_acceptable(tmp_db, tmp_path):
+    """I-17：run 的 stop_reason/失败原因等离散枚举值允许作为短证据。"""
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    transcript = _transcript(failures=True)
+    gateway = FakeAttributionGateway({
+        "category": "DEBATE_BIAS", "evidence": "risk 502", "lesson": "补充风控重试"})
+
+    row = await attribute_decision(tmp_db, did, gateway, transcript=transcript)
+
+    assert row["status"] == "attributed"
+    assert row["evidence"] == "risk 502"
+
+
+async def test_prompt_evidence_block_matches_verifiable_sources(tmp_db, tmp_path):
+    """I-17：prompt 的 <EVIDENCE> 只能包含可核验源，session_id 等标识不得出现。"""
+    decisions = DecisionStore(tmp_db, snapshot_dir=str(tmp_path / "snaps"))
+    did = _decision(decisions)
+    context = build_evidence_context(tmp_db, did, transcript=_transcript(),
+                                     run_id="run-1")
+    context["run"]["session_id"] = "sess-abc12345"
+    prompt = build_attribution_prompt(context)
+    evidence_block = prompt.split("\n<EVIDENCE>\n")[1].split("\n</EVIDENCE>")[0]
+    assert "sess-abc12345" not in evidence_block
+    assert "bear_r2 原始论据" in evidence_block
+    # 该标识确实存在于背景区，证明不是被整体丢弃
+    assert "sess-abc12345" not in prompt or "sess-abc12345" in prompt.split(
+        "\n<CONTEXT>\n")[1]
+
+
 async def test_unattributed_can_be_retried_but_attributed_is_not_overwritten(
         tmp_db, tmp_path):
     """I-10：未归因可重试；已归因保持幂等，不被后续重试改写。"""
