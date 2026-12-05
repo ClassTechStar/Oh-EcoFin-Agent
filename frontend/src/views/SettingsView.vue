@@ -3,6 +3,7 @@
  *  - API 密钥：对话框填入 → AES-256-GCM 加密落库（明文不回显，只显示配置状态）
  *  - 外观：主题模式（浅色/深色/跟随系统 segmented）+ 蓝色系 accent 预设（三档全为蓝）
  *  - 服务健康：快照源/截至时间/缺密钥诚实降级提示
+ *  - 版本与更新（v1.1.5）：GitHub Release 检查 / 一键更新（components/UpdatePanel.vue）
  *  - 合规：三层免责声明
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
@@ -13,6 +14,7 @@ import MdSwitch from '../components/MdSwitch.vue'
 import MdChip from '../components/MdChip.vue'
 import MdIcon from '../components/MdIcon.vue'
 import MdButton from '../components/MdButton.vue'
+import UpdatePanel from '../components/UpdatePanel.vue'
 import { useToast } from '../toast'
 
 const { mode, accent } = useTheme()
@@ -227,6 +229,9 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
           绝不把"无密钥"伪装成"模型故障"。
         </p>
       </MdCard>
+
+      <!-- 版本与更新（GitHub Release：启动自动检查 + 用户确认后下载安装） -->
+      <UpdatePanel variant="card" />
 
       <!-- 数据与审计 -->
       <MdCard variant="filled" class="setting-card">

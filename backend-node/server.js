@@ -1,6 +1,6 @@
 'use strict';
 /* Oh EcoFin Agent — Node.js 演示版后端（零第三方依赖，Node.js 20）
- * 静态托管 frontend/dist + 演示级全量 API（口径对齐 Python FastAPI 版 v1.1.3）。
+ * 静态托管 frontend/dist + 演示级全量 API（口径对齐 Python FastAPI 版 v1.1.5）。
  * 运行时写文件仅使用 ${TMPDIR:-/tmp}；PORT 环境变量决定监听端口（默认 8000）。 */
 const http = require('node:http');
 const fs = require('node:fs');

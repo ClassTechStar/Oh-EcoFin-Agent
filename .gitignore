@@ -48,6 +48,8 @@ mobile/www/
 desktop/build/
 desktop/dist/
 *.spec.bak
+# finagent.exe 版本资源（desktop/gen_version_info.py 由 backend/version.py 生成）
+desktop/version_info.txt
 
 # 系统
 .DS_Store

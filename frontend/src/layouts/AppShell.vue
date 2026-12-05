@@ -3,6 +3,7 @@
  *  - 桌面 ≥768px：左侧 NavigationRail（dock 模式，188px 带标签 / 64px 收窄）
  *  - 移动 <768px：底部 NavigationBar（MD3，64px）
  *  - 顶栏 56px：品牌 + 快照新鲜度徽章 + 主题切换（MD3 top app bar 交互）
+ *  - 更新横幅（v1.1.5）：启动自动检查 GitHub Release，有新版本时一行提醒（src/update.ts）
  *  - 无路由依赖：mode 切换 + Page 档位过渡（CyreneCompass mode-surface 模式）
  */
 import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
@@ -12,6 +13,8 @@ import MdIcon from '../components/MdIcon.vue'
 import MdIconButton from '../components/MdIconButton.vue'
 import MdButton from '../components/MdButton.vue'
 import MdProgress from '../components/MdProgress.vue'
+import UpdatePanel from '../components/UpdatePanel.vue'
+import { checkForUpdate, isAndroidNative, showUpdateStrip, updateState } from '../update'
 
 const props = defineProps<{ active: string }>()
 const emit = defineEmits<{ (e: 'navigate', id: string): void }>()
@@ -85,6 +88,10 @@ const freshnessMeta = computed(() => {
 
 const demoMode = computed(() => !!health.value?.demo_mode)
 
+// 更新横幅：有未忽略的新版本 / 更新进行中 / 本会话更新失败时显示
+const updateStrip = computed(() => showUpdateStrip())
+let updateTimer: number | undefined
+
 function cycleTheme() {
   theme.setMode(isDark.value ? 'light' : 'dark')
 }
@@ -99,6 +106,9 @@ onMounted(async () => {
   if (!health.value) pairOpen.value = true
   // 持续巡检：后端中途退出/换实例时徽章立即转「未连接」，恢复后自动还原
   timer = window.setInterval(() => { void probeHealth() }, 20000)
+  // 应用内更新：后端就绪后静默检查一次（Android 原生壳不依赖后端，启动即查），此后每小时复查
+  if (health.value) void checkForUpdate()
+  updateTimer = window.setInterval(() => { void checkForUpdate() }, 60 * 60 * 1000)
 })
 
 /** 探测一次 health：失败即清空（徽章转「未连接」），避免展示陈旧「盘中」状态。 */
@@ -112,7 +122,10 @@ async function probeHealth(): Promise<boolean> {
   }
 }
 
-onUnmounted(() => { if (timer) window.clearInterval(timer) })
+onUnmounted(() => {
+  if (timer) window.clearInterval(timer)
+  if (updateTimer) window.clearInterval(updateTimer)
+})
 </script>
 
 <template>
@@ -139,6 +152,9 @@ onUnmounted(() => { if (timer) window.clearInterval(timer) })
                       :size="20" @click="cycleTheme" />
       </div>
     </header>
+
+    <!-- 应用内更新横幅（仅在需要时渲染） -->
+    <UpdatePanel v-if="updateStrip" variant="strip" />
 
     <div class="shell__body">
       <!-- 桌面侧栏（dock 模式）：主功能 + 高级分组（默认收起） -->
@@ -246,13 +262,17 @@ onUnmounted(() => { if (timer) window.clearInterval(timer) })
 </template>
 
 <style scoped>
-.shell { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+/* 安全区：顶栏底色延伸到状态栏之后并留出其高度（Android 15+ edge-to-edge / 刘海屏；桌面为 0） */
+.shell {
+  height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+  padding-left: var(--safe-area-inset-left); padding-right: var(--safe-area-inset-right);
+}
 
 /* 顶栏 */
 .topbar {
-  height: 56px; flex: 0 0 auto;
+  height: calc(56px + var(--safe-area-inset-top)); flex: 0 0 auto;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 var(--space-4);
+  padding: var(--safe-area-inset-top) var(--space-4) 0;
   background: var(--md-surface-container-lowest);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -376,11 +396,14 @@ onUnmounted(() => { if (timer) window.clearInterval(timer) })
 .navbar {
   display: none;
   height: 64px; flex: 0 0 auto;
+  box-sizing: content-box;   /* 高度只算内容：底部的安全区内边距另计 */
   background: var(--md-surface-container);
   border-top: 1px solid var(--border-subtle);
   overflow-x: auto; scrollbar-width: none;
 }
 .navbar::-webkit-scrollbar { display: none; }
+/* 底部安全区（手势条 / 三键导航栏）：由位于最底部的底栏或降级提示条承接 */
+.navbar:last-child, .stale-strip:last-child { padding-bottom: var(--safe-area-inset-bottom); }
 .navbar__item {
   flex: 0 0 58px; display: flex; flex-direction: column; align-items: center;
   gap: 2px; padding-top: 8px;
@@ -408,7 +431,7 @@ onUnmounted(() => { if (timer) window.clearInterval(timer) })
 @media (max-width: 768px) {
   .rail { display: none; }
   .navbar { display: flex; }
-  .topbar { padding: 0 var(--space-3); }
+  .topbar { padding: var(--safe-area-inset-top) var(--space-3) 0; }
 }
 @media (min-width: 769px) {
   .mobile-only { display: none !important; }

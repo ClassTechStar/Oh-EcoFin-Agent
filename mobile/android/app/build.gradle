@@ -1,11 +1,22 @@
 apply plugin: 'com.android.application'
 apply plugin: 'com.chaquo.python'
 
-// release 签名（signing/signing.properties 不入库；缺失时回退 debug 签名以保证可构建）
+// release 签名（签名材料不入库）。查找顺序：
+//   FINAGENT_SIGNING_PROPERTIES → ~/.oh-ecofin-signing/signing.properties → mobile/signing/signing.properties
+// 密钥遗失 = 老用户无法覆盖升级（1.1.3 → 1.1.5 因旧库丢失而换钥），务必放在仓库外的持久目录并离线备份；
+// 指纹固化在 mobile/release-signing.json，由 scripts/verify_apk.py 在发版构建后校验。
 def signingProps = new Properties()
-def signingPropsFile = rootProject.file("../signing/signing.properties")
-if (signingPropsFile.exists()) {
+def signingPropsFile = [
+        System.getenv("FINAGENT_SIGNING_PROPERTIES"),
+        "${System.getProperty('user.home')}/.oh-ecofin-signing/signing.properties",
+        "../signing/signing.properties",
+].findAll { it }.collect { rootProject.file(it) }.find { it.exists() }
+if (signingPropsFile != null) {
     signingPropsFile.withInputStream { signingProps.load(it) }
+} else if (project.findProperty("finagentRequireReleaseSigning") == "true") {
+    // 正式发版构建（mobile/build_android.ps1）：绝不允许静默回退到 debug 签名
+    throw new GradleException("缺少 release 签名配置：请设置 FINAGENT_SIGNING_PROPERTIES，"
+            + "或放置 ~/.oh-ecofin-signing/signing.properties（密钥库须在仓库外的持久目录）")
 }
 
 // 构建机 Python（Chaquopy pip 解析用）
@@ -50,10 +61,11 @@ android {
         applicationId "club.oh.ecofin.agent"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 10004
-        versionName "1.1.3"
+        versionCode 10006
+        versionName "1.1.5"
         ndk {
             // arm64-v8a：真机；x86_64：模拟器验证
+            // 最低支持 Android 8.0（API 26）：versionCode 每个发布版本 +1（1.1.5 = 10006）
             abiFilters "arm64-v8a", "x86_64"
         }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

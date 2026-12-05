@@ -6,7 +6,7 @@ const DISCLAIMER =
   '本报告由教学演示智能体生成，仅供课程学习使用，不构成任何投资建议；' +
   '数据可能存在延迟或误差，请以交易所官方信息为准。';
 
-const VERSION = '1.1.3-node';
+const VERSION = '1.1.5-node';
 
 function nowCST() {
   // 东八区时间字符串（与 Python 后端口径一致）

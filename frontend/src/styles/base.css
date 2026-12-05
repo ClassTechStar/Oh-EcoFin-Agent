@@ -3,6 +3,15 @@
 * { box-sizing: border-box; }
 html, body, #app { margin: 0; padding: 0; height: 100%; }
 
+/* 系统栏安全区：Capacitor 8（Android 15+ 强制 edge-to-edge）向 <html> 注入 --safe-area-inset-*，
+   iOS WebView 提供 env()；桌面/浏览器两者皆无 → 0。顶栏/底栏据此留白（见 layouts/AppShell.vue）。 */
+:root {
+  --safe-area-inset-top: env(safe-area-inset-top, 0px);
+  --safe-area-inset-right: env(safe-area-inset-right, 0px);
+  --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-inset-left: env(safe-area-inset-left, 0px);
+}
+
 body {
   font-family: var(--font-ui);
   font-size: var(--type-body);

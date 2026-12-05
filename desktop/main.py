@@ -228,6 +228,20 @@ def main() -> None:
     stop = threading.Event()
     threading.Thread(target=_watch_backend, args=(window, url, stop),
                      name="finagent-watchdog", daemon=True).start()
+
+    # 应用内更新（v1.1.5）：后端下载并校验完安装包、拉起安装器后，经 EXIT_HOOK 关窗退出；
+    # 随后由安装器（/UPDATERESTART=1）完成覆盖安装并重新拉起应用。钩子失效时更新器有硬退出兜底。
+    import backend.ops.updater as updater
+
+    def _close_for_update() -> None:
+        _log("应用内更新：关闭窗口以完成安装")
+        stop.set()
+        try:
+            window.destroy()
+        except Exception:
+            _log("更新关窗失败:\n" + traceback.format_exc())
+
+    updater.EXIT_HOOK = _close_for_update
     try:
         webview.start()
     finally:

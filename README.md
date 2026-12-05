@@ -4,7 +4,7 @@
 > **实盘能力默认关闭**：实盘券商通道（QMT / HTTP 网关）出厂即 `LIVE_ENABLED=0`，本仓库定位为课程教学演示，请勿用于真实资金交易。
 > 全栈国产化 A 股投研智能体：国产模型（GLM-5.3-Flash / DeepSeek）+ 国产数据源（AKShare/东财）+ A 股 + 国产新闻源。
 > 平台：Windows 桌面端（pywebview）+ Android（Capacitor + Chaquopy 内嵌 Python 后端，**APK 独立运行无需电脑**）+ 浏览器，**一套前端三端可达**。
-> 当前版本：**v1.1.3**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.3)）。
+> 当前版本：**v1.1.5**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.5)）。
 
 ## 快速开始：双端安装包（推荐）
 
@@ -12,14 +12,18 @@
 
 | 文件 | 平台 | 获取方式 |
 |---|---|---|
-| `OhEcoFinAgent-Setup-1.1.3.exe` | Windows 10/11 (x64) | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.3/OhEcoFinAgent-Setup-1.1.3.exe) |
-| `OhEcoFin-Agent-1.1.3.apk` | Android 8.0+ | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.3/OhEcoFin-Agent-1.1.3.apk) |
+| `OhEcoFinAgent-Setup-1.1.5.exe` | Windows 10/11 (x64) | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.5/OhEcoFinAgent-Setup-1.1.5.exe) |
+| `OhEcoFin-Agent-1.1.5.apk` | Android 8.0+ | [Release 下载](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/download/1.1.5/OhEcoFin-Agent-1.1.5.apk) |
 
 **Windows 端**：双击安装器（自动装 WebView2 运行时）→ 启动「哦经金智能体」→ 首次进入「设置」页填 API 密钥 → 开始使用。
 若启动时后端尚未就绪（如端口被上一个实例占用），窗口先显示「正在启动本地服务…」引导页，就绪后自动进入；后端中途恢复也会自动刷新页面——无需手动重启。
 
 **Android 端**：安装 APK（允许安装未知来源）→ 打开即自动启动内嵌 Python 后端（首次冷启动约 10~40 秒，前端会自动等待）→ 「设置」页填 API 密钥 → 开始使用。**全程无需电脑**；
 未填密钥时以 DEMO_MODE（冻结卡带）运行，核心功能（数据分析/图表/演示对话）开箱即用。
+
+**应用内更新（双端）**：启动后自动检查 GitHub Release（`ClassTechStar/Oh-EcoFin-Agent`），有新版本时顶栏出现提醒；
+Windows 安装版可一键下载 → SHA-256 校验 → 静默覆盖安装 → 自动重启（需管理员授权）；Android 下载 APK 并校验后拉起系统安装器
+（首次需授予「安装未知应用」，系统安装确认不可跳过）。也可在「设置 → 版本与更新」手动检查或打开发布页。
 
 ## 完整使用工作流
 
@@ -230,16 +234,15 @@ copy .env.example .env
 ### 2) 打双端安装包
 
 ```bash
-# Windows：PyInstaller onedir + Inno Setup（产物 installer/windows/out/*.exe）
-#   前置：frontend/dist 已构建 + pip install pyinstaller；spec 会把前端与冻结卡带一并打入
+# Windows：前端 → PyInstaller onedir → Inno Setup（一条命令，产物 release\OhEcoFinAgent-Setup-<版本>.exe）
+#   前置：.venv（requirements.txt + pyinstaller）+ Inno Setup 7（默认 ISCC 路径可 -Iscc 覆盖）
 powershell -File desktop\build.ps1
-& "C:\Program Files\Inno Setup 7\ISCC.exe" installer\windows\oh-ecofin-agent.iss
 
-# Android：前端构建 → dist 同步 www → stage 后端进 Chaquopy → cap sync → Gradle
+# Android：前端构建 → dist 同步 www → stage 后端进 Chaquopy → cap sync → Gradle → 发版校验
 #   debug 包：mobile\android\app\build\outputs\apk\debug\app-debug.apk
-#   release 包：...\release\app-release.apk（签名配置在 mobile/signing/signing.properties，本地保留不入库）
+#   release 签名取自仓库外（FINAGENT_SIGNING_PROPERTIES 或 ~/.oh-ecofin-signing/signing.properties），缺失即失败
 powershell -File mobile\build_android.ps1 -Debug     # debug
-powershell -File mobile\build_android.ps1            # release
+powershell -File mobile\build_android.ps1            # release（含规则层单测 + verify_apk.py）
 ```
 
 Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 Python 3.12
@@ -249,9 +252,11 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
 
 ### 3) 发布清单（tag + GitHub Release）
 
-1. **版本号统一（四处）**：`backend/app.py` FastAPI version、`installer/windows/oh-ecofin-agent.iss`
-   `MyAppVersion`、`mobile/android/app/build.gradle` `versionCode`（+1）/ `versionName`、
-   Node 演示版 `backend-node/package.json` 与 `lib/util.js` 的 `VERSION`；
+1. **版本号统一（单一来源）**：改 `backend/version.py` 的 `APP_VERSION`，并同步
+   `installer/windows/oh-ecofin-agent.iss` `MyAppVersion`、`mobile/android/app/build.gradle`
+   `versionCode`（每个发布版 +1）/ `versionName`、Node 演示版 `backend-node/package.json` 与
+   `lib/util.js` 的 `VERSION`、`mobile/release-signing.json` 的 `in_use_since`；
+   `tests/test_release_version.py` 会逐项守护；
 2. **文档同步**：README 顶部版本徽标与双端下载链接；`CHANGELOG.md` 将「未发布」归档为本次版本
    （含行为变更的升级提示）；如为修补批次，另更新 `docs/repair/`（变更说明 + 测试报告）；
 3. 全量回归：`ruff check backend tests desktop scripts eval` + `pytest --tb=no` + 前端 `npm run build`；

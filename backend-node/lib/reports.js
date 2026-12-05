@@ -185,7 +185,7 @@ class ReportService {
     });
     spec.manifest = {
       report_id: reportId, spec_hash: spec.spec_hash,
-      generated_at: createdAt, software: 'oh-ecofin-agent/1.1.3-node',
+      generated_at: createdAt, software: 'oh-ecofin-agent/1.1.5-node',
       datasets: spec.datasets.map(d => ({
         dataset_id: d.dataset_id, name: d.name, version: d.version, sha256: d.sha256,
       })),

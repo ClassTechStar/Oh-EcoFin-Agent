@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import sys
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -83,6 +84,13 @@ from backend.memory.summarize import (
     should_summarize,
 )
 from backend.ops.backup import create_backup  # noqa: F401 (ops CLI 复用)
+from backend.ops.updater import (
+    LOOPBACK_CLIENTS,
+    LOOPBACK_HOSTS,
+    UPDATE_REQUEST_HEADER,
+    UpdateError,
+    UpdateService,
+)
 from backend.platform import is_android
 from backend.quant.audit_store import AuditStore
 from backend.quant.compliance import EQUITY_CAPS, review_advice
@@ -151,6 +159,7 @@ from backend.tools.trading import (
     SignalToolParams,
     TradingTools,
 )
+from backend.version import APP_VERSION
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -244,6 +253,12 @@ class SecretKeysRequest(BaseModel):
     remove: list[str] = Field(default_factory=list, max_length=5)
 
 
+class UpdateOpenLinkRequest(BaseModel):
+    """应用内更新：请求用系统浏览器打开发布页/下载页（服务端再做主机白名单校验）。"""
+
+    url: str = Field(..., min_length=8, max_length=2048)
+
+
 class AdvisorAssessRequest(BaseModel):
     answers: list[dict] = Field(..., min_length=5, max_length=5)
 
@@ -295,6 +310,13 @@ class AppContext:
         # 设置页密钥加密库（AES-256-GCM，主密钥在数据目录 keys/master.key）
         self.secret_store = SecretStore(
             self.db, Path(settings.db_path).parent / "keys" / "master.key")
+        # 应用内更新：仅打包态桌面 exe 可执行安装；Android 由原生插件负责（后端不联网）
+        self.updater = UpdateService(
+            current_version=APP_VERSION, cfg=settings.update,
+            data_dir=Path(settings.db_path).parent,
+            install_supported=(bool(getattr(sys, "frozen", False)) and os.name == "nt"
+                               and not is_android()),
+            network_supported=not is_android())
         # 只读取并向数据源传递 token；任何状态/日志都不回传明文。
         tushare_token = str(settings.data.tushare_token or "").strip()
         if not tushare_token:
@@ -625,7 +647,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settle_task.cancel()
         await ctx.snapshot.stop()
 
-    app = FastAPI(title="Oh EcoFin Agent", version="1.1.3",
+    app = FastAPI(title="Oh EcoFin Agent", version=APP_VERSION,
                   description="教学演示用 A 股投研智能体；所有输出不构成投资建议。",
                   lifespan=lifespan)
     app.state.ctx = ctx
@@ -723,6 +745,59 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 }
         payload["disclaimer"] = DISCLAIMER
         return payload
+
+    # ---------- 应用内更新（v1.1.5）：检查 / 安装 / 进度 ----------
+
+    def _loopback_client(request: Request) -> bool:
+        return (request.client.host if request.client else "") in LOOPBACK_CLIENTS
+
+    def _loopback_host(request: Request) -> bool:
+        host = (request.url.hostname or "").lower()
+        return host in LOOPBACK_HOSTS
+
+    async def _update_get(func, *args):
+        return await asyncio.to_thread(func, *args)
+
+    @app.get("/api/update/check")
+    async def update_check(request: Request, force: bool = False):
+        """检查 GitHub Release 最新版（结果按 update.check_interval_minutes 缓存）。
+
+        回环客户端强制刷新才绕过缓存；局域网客户端只能读到缓存的公开信息。
+        """
+        return await _update_get(ctx.updater.check, force and _loopback_client(request))
+
+    @app.post("/api/update/apply")
+    async def update_apply(request: Request):
+        """下载 → 校验 → 提权启动安装器 → 退出应用（仅桌面安装版本机可用）。
+
+        三重限制：回环客户端 + 回环 Host（防 DNS 重绑定）+ 自定义请求头（强制跨域预检）。
+        """
+        _guard_update_mutation(request)
+        try:
+            return ctx.updater.apply()
+        except UpdateError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+
+    @app.get("/api/update/status")
+    async def update_status(request: Request):
+        _guard_update_mutation(request, header=False)
+        return ctx.updater.status()
+
+    @app.post("/api/update/open")
+    async def update_open(request: Request, body: UpdateOpenLinkRequest):
+        """用系统浏览器打开发布页 / 下载页（仅白名单地址）。"""
+        _guard_update_mutation(request)
+        try:
+            await _update_get(ctx.updater.open_link, body.url)
+        except UpdateError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"ok": True}
+
+    def _guard_update_mutation(request: Request, *, header: bool = True) -> None:
+        if not (_loopback_client(request) and _loopback_host(request)):
+            raise HTTPException(status_code=403, detail="更新操作仅限本机桌面端")
+        if header and request.headers.get("X-Requested-With") != UPDATE_REQUEST_HEADER:
+            raise HTTPException(status_code=403, detail="更新请求缺少校验头")
 
     @app.post("/api/sessions")
     async def create_session():

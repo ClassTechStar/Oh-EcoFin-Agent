@@ -14,6 +14,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // 应用内自更新（GitHub Release 检查 → APK 下载 → 系统安装器）；须在 super.onCreate 之前注册
+        registerPlugin(AppUpdatePlugin.class);
         startEmbeddedBackend();
         super.onCreate(savedInstanceState);
     }

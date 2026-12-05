@@ -142,6 +142,17 @@ const props = defineProps<{ name: string; size?: number | string }>()
       <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"
             stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
     </template>
+    <!-- download / open-in-new（应用内更新） -->
+    <template v-else-if="name === 'download'">
+      <path d="M12 4v10M7.5 10.5 12 15l4.5-4.5M5 19.5h14" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" />
+    </template>
+    <template v-else-if="name === 'open-in-new'">
+      <path d="M14 5h5v5M19 5l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+            stroke-linejoin="round" />
+      <path d="M17 14v4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 5 18V9a1.5 1.5 0 0 1 1.5-1.5h4"
+            stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </template>
     <template v-else>
       <circle cx="12" cy="12" r="7" stroke="currentColor" stroke-width="1.8" />
     </template>

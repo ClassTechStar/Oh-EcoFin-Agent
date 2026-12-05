@@ -208,6 +208,23 @@ class ExecutionConfig(BaseSettings):
     timeout_seconds: float = 10.0
 
 
+class UpdateConfig(BaseSettings):
+    """应用内更新（v1.1.5）：默认 GitHub Release 源，可切换到同构镜像。
+
+    - repo：GitHub 仓库（owner/name）；api_base：GitHub 兼容 API 根地址；
+    - manifest_url：非空时优先（自托管/镜像的 release JSON，与 GitHub 同构）；
+    - allowed_hosts：额外放行的下载主机（镜像场景），GitHub 域已内置。
+    """
+
+    enabled: bool = True
+    repo: str = "ClassTechStar/Oh-EcoFin-Agent"
+    api_base: str = "https://api.github.com"
+    manifest_url: str = ""
+    timeout_seconds: float = 8.0
+    check_interval_minutes: int = 60
+    allowed_hosts: list[str] = Field(default_factory=list)
+
+
 class Settings(BaseSettings):
     """根配置对象。优先级：config.yaml（显式实参）> 环境变量 > .env > 默认值。"""
 
@@ -234,6 +251,7 @@ class Settings(BaseSettings):
     agent: AgentConfig = Field(default_factory=AgentConfig)
     audit: AuditConfig = Field(default_factory=AuditConfig)
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
+    update: UpdateConfig = Field(default_factory=UpdateConfig)
 
     db_path: str = str(PROJECT_ROOT / "data" / "finagent.db")
     # 可选数据源密钥的 root 级快捷配置：对应 FINAGENT_TUSHARE_TOKEN；

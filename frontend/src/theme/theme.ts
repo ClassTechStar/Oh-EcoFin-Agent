@@ -53,9 +53,20 @@ function hexToRgb(hex: string): [number, number, number] {
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
 }
 
+/** Android 15+ 强制 edge-to-edge 后，状态栏/手势栏的图标颜色需跟随应用主题
+ *  （Capacitor 8 SystemBars：Light = 深色图标，Dark = 浅色图标）。桌面/浏览器无此插件，静默跳过。 */
+function syncSystemBars(dark: boolean): void {
+  const plugin = (window as any).Capacitor?.Plugins?.SystemBars
+  if (!plugin) return
+  try {
+    void plugin.setStyle({ style: dark ? 'Dark' : 'Light' })?.catch?.(() => { /* 非原生环境 */ })
+  } catch { /* ignore */ }
+}
+
 function apply(accent: AccentPreset, dark: boolean): void {
   const root = document.documentElement
   root.setAttribute('data-theme', dark ? 'dark' : 'light')
+  syncSystemBars(dark)
   const [r, g, b] = hexToRgb(accentHex(accent, dark))
   const rs = root.style
   // 蓝色 accent 派生变量（覆盖 tokens.css 的默认深海蓝；三个预设全为蓝）

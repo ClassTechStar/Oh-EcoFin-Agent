@@ -163,8 +163,20 @@ export async function uploadDataset(file: File): Promise<any> {
   return resp.json()
 }
 
+/** 应用内更新：安装类接口必须带此请求头（服务端据此强制跨域预检，阻断 CSRF）。 */
+const UPDATE_HEADERS = { 'X-Requested-With': 'oh-ecofin-update' }
+
 export const api = {
   health: () => rest<any>('/health'),
+  // 应用内更新（v1.1.5）：更新源为 GitHub Release，详见 src/update.ts
+  updateCheck: (force = false) => rest<any>(`/update/check${force ? '?force=true' : ''}`),
+  updateApply: () => rest<any>('/update/apply', { method: 'POST', headers: UPDATE_HEADERS }),
+  updateStatus: () => rest<any>('/update/status', { headers: UPDATE_HEADERS }),
+  updateOpen: (url: string) => rest<any>('/update/open', {
+    method: 'POST',
+    headers: { ...UPDATE_HEADERS, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url })
+  }),
   secretKeysStatus: () => rest<any>('/settings/keys'),
   secretKeysSave: (body: Record<string, string | string[]>) =>
     rest<any>('/settings/keys', {

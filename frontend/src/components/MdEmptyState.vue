@@ -28,5 +28,5 @@ withDefaults(defineProps<{
 .md-empty__icon { color: var(--md-on-surface-variant); opacity: 0.6; }
 .md-empty__title { margin: 0; font-size: var(--type-body-lg); color: var(--text-secondary); }
 .md-empty__desc { margin: 0; font-size: var(--type-label); color: var(--text-muted); max-width: 420px; }
-.md-empty__actions { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.md-empty__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
 </style>

@@ -2,6 +2,15 @@
 
 记录对用户可见的行为变更。发版时把「未发布」内容归档到对应版本号。
 
+## 1.1.5（2026-12-05）
+
+- **应用内更新（双端）**：启动自动检查 GitHub Release（默认 `ClassTechStar/Oh-EcoFin-Agent`），顶栏横幅 + 设置页「版本与更新」；Windows 安装版一键下载 → SHA-256 校验 → 静默覆盖安装 → 自动重启（UAC 授权由系统弹出）；Android 下载 APK 并校验后拉起系统安装器（首次需授予「安装未知应用」，系统安装确认不可跳过）。
+- **版本单一来源**：新增 `backend/version.py`，desktop exe 版本资源、安装器、APK、Node 演示版与 README 由 `tests/test_release_version.py` 守护一致。
+- **构建与发版门禁**：`desktop/build.ps1` 一条命令完成前端 → PyInstaller → Inno Setup；`mobile/build_android.ps1` 强制 release 签名（缺失即失败，不回退 debug）并运行 `AppUpdateRulesTest` + `scripts/verify_apk.py`（签名指纹/版本/权限/minSdk）。
+- **Android 签名**：启用并固化新 release 证书（SHA-256 `0e2cde58…8b76f`）；旧签名（≤1.1.3）**必须卸载后安装**。
+- **移动端适配**：应用名统一「哦经金智能体」，自适应图标品牌蓝底 + Android 13 主题图标；启动页与系统栏安全区适配 Android 15+ 强制 edge-to-edge。
+- **修复**：更新面板「上次检查时间」多余字符；空状态操作按钮窄屏不换行。
+
 ## 1.1.3（2026-12-04）
 
 - **信源可追溯**：新闻与引用新增 L1–L4 权威度及分级理由；辩论按等级加权，报告与前端展示图例，评估新增 `high_grade_source_ratio`。

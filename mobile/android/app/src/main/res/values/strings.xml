@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <!-- 应用名称：桌面图标 / 最近任务 / 系统设置统一显示中文品牌名（与 Windows 快捷方式、启动页一致） -->
     <string name="app_name">哦经金智能体</string>
-    <string name="title_activity_main">Oh EcoFin Agent</string>
     <string name="package_name">club.oh.ecofin.agent</string>
     <string name="custom_url_scheme">club.oh.ecofin.agent</string>
 </resources>

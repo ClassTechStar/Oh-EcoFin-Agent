@@ -44,6 +44,11 @@ a = Analysis(
 
 pyz = PYZ(a.pure)
 
+# finagent.exe 的图标与版本资源（「详细信息」页）。版本资源由 desktop/build.ps1 调
+# desktop/gen_version_info.py 从 backend/version.py 生成，缺失时不嵌入（不影响打包）。
+_ICON = os.path.join(ROOT, "installer", "windows", "assets", "finagent.ico")
+_VERSION_INFO = os.path.join(SPECPATH, "version_info.txt")
+
 exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
@@ -52,6 +57,8 @@ exe = EXE(
     strip=False,
     upx=False,          # UPX 触发杀软误报，答辩机风险，禁用
     console=False,
+    icon=_ICON,
+    version=_VERSION_INFO if os.path.exists(_VERSION_INFO) else None,
 )
 
 coll = COLLECT(
