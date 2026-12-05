@@ -17,7 +17,6 @@ from fastapi.testclient import TestClient
 import backend.ops.updater as updater_module
 from backend.app import create_app
 from backend.config import Settings
-from backend.version import APP_VERSION
 from backend.ops.updater import (
     GITHUB_HOSTS,
     LOOPBACK_HOSTS,
@@ -34,6 +33,7 @@ from backend.ops.updater import (
     pick_asset,
     verify_download,
 )
+from backend.version import APP_VERSION
 
 OWNER_REPO = "ClassTechStar/Oh-EcoFin-Agent"
 #: 用例中的「更新源新版本」随发版号自动前移，避免每次升版都要改测试数据
