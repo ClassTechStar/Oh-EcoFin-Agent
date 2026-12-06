@@ -144,31 +144,51 @@ def _apply_citation_grade(citation: Citation) -> Citation:
 
 
 class ResearchTools:
-    def __init__(self, market, search_service, precompute, bucket: TokenBucket | None = None):
+    def __init__(self, market, search_service, precompute,
+                 bucket: TokenBucket | None = None, hithink=None):
         self.market = market
         self.search = search_service
         self.precompute = precompute
         self.bucket = bucket or TokenBucket()
+        self.hithink = hithink
         self._fin_cache: dict[str, tuple[float, dict]] = {}
         self.fin_cache_ttl = 3600
 
     # ---------- get_financial ----------
 
     async def get_financial(self, symbol: str) -> dict:
-        """主要财务指标（统一走 Provider，真实源与离线卡带同契约）。"""
+        """主要财务指标（统一走 Provider；主源失败或为空时用同花顺定向兜底）。"""
         cached = self._fin_cache.get(symbol)
         if cached and time.time() - cached[0] < self.fin_cache_ttl:
             return {"ok": True, "symbol": symbol, **cached[1], "cached": True}
+        indicators: list[dict] = []
+        errors: list[str] = []
+        source = "primary"
         try:
             if not self.market.demo_mode:
                 await self.bucket.acquire()
             indicators = await asyncio.get_running_loop().run_in_executor(
                 None, lambda: self.market.provider.financial_indicators(symbol))
         except Exception as e:
-            return {"ok": False, "reason": f"财务数据获取失败: {type(e).__name__}: {e}"}
-        data = {"indicators": indicators}
+            errors.append(f"主源 {type(e).__name__}: {e}")
+
+        if not indicators and self.hithink is not None \
+                and getattr(self.hithink, "available", False):
+            try:
+                indicators = await asyncio.to_thread(
+                    self.hithink.financial_indicators, symbol)
+                if indicators:
+                    source = "hithink"
+            except Exception as e:
+                errors.append(f"同花顺 {type(e).__name__}: {e}")
+
+        if not indicators:
+            detail = "; ".join(errors) if errors else "无数据"
+            return {"ok": False, "symbol": symbol,
+                    "reason": f"财务数据获取失败: {detail}"}
+        data = {"indicators": indicators, "source": source}
         self._fin_cache[symbol] = (time.time(), data)
-        return {"ok": bool(indicators), "symbol": symbol, **data}
+        return {"ok": True, "symbol": symbol, **data}
 
     # ---------- get_valuation ----------
 

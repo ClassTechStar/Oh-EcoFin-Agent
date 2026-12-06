@@ -29,6 +29,8 @@ KEY_ENV_MAP = {
     "bocha_key": "FINAGENT_BOCHA_KEY",
     "zhipu_search_key": "FINAGENT_ZHIPU_SEARCH_KEY",
     "lan_token": "FINAGENT_LAN_TOKEN",
+    # 同花顺金融数据沿用上游统一变量名，便于与 Financial-API 共用凭据
+    "hithink_finance_api_key": "HITHINK_FINANCE_API_KEY",
 }
 
 

@@ -38,15 +38,26 @@ const KEY_LABELS: Record<string, string> = {
   deepseek_key: 'DeepSeek 经济模型',
   bocha_key: '博查搜索',
   zhipu_search_key: '智谱 Web Search',
+  tushare_token: 'Tushare（可选数据源）',
+  hithink_finance_api_key: '同花顺金融数据（可选数据源）',
 }
 const keyStatuses = ref<SecretStatus[]>([])
 const keyDraft = reactive<Record<string, string>>({
   glm_key: '', deepseek_key: '', bocha_key: '', zhipu_search_key: '',
+  tushare_token: '', hithink_finance_api_key: '',
 })
 const keySaving = ref(false)
 
 async function loadKeyStatuses() {
-  try { keyStatuses.value = (await api.secretKeysStatus()).keys } catch { /* 后端未启动 */ }
+  try {
+    const resp: any = await api.secretKeysStatus()
+    // 桌面端 keys 已含可选键，Android 端拆在 optional_keys；按 name 去重后统一渲染。
+    const byName = new Map<string, SecretStatus>()
+    for (const k of [...(resp.keys || []), ...(resp.optional_keys || [])]) {
+      byName.set(k.name, k)
+    }
+    keyStatuses.value = [...byName.values()]
+  } catch { /* 后端未启动 */ }
 }
 
 async function saveKeys() {

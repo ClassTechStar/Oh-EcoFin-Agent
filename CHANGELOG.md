@@ -2,6 +2,13 @@
 
 记录对用户可见的行为变更。发版时把「未发布」内容归档到对应版本号。
 
+## 未发布
+
+- **同花顺金融数据接入（Financial-API）**：新增 `backend/integrations/hithink/`，保留上游 113 个远端函数，新增 `HithinkProvider` 与 6 个只读工具（`hithink_market` / `hithink_financials` / `hithink_fund` / `hithink_derivatives` / `hithink_special` / `hithink_news`）；`FINAGENT_HITHINK__ENABLED` 默认关闭，Key 复用 `HITHINK_FINANCE_API_KEY` / keyring / 用户级凭据文件；不替换 AKShare 全市场快照主链路。
+- **现有工具链兜底**：`get_quote` 对本地快照缺失标的调用同花顺定向行情；`get_financial` 在主 Provider 失败或为空时调用同花顺财务指标；结果均标注实际来源。
+- **设置页**：API 密钥新增「同花顺金融数据（可选数据源）」入口，支持加密保存与清除。
+- **测试**：新增客户端路由契约、Provider 归一化、工具参数/错误/截断、装配开关与 `get_quote`/`get_financial` 兜底测试；真实接口冒烟在无 Key 时自动跳过。
+
 ## 1.1.5（2026-12-05）
 
 - **应用内更新（双端）**：启动自动检查 GitHub Release（默认 `ClassTechStar/Oh-EcoFin-Agent`），顶栏横幅 + 设置页「版本与更新」；Windows 安装版一键下载 → SHA-256 校验 → 静默覆盖安装 → 自动重启（UAC 授权由系统弹出）；Android 下载 APK 并校验后拉起系统安装器（首次需授予「安装未知应用」，系统安装确认不可跳过）。

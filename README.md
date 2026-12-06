@@ -79,6 +79,23 @@ Windows 安装版可一键下载 → SHA-256 校验 → 静默覆盖安装 → �
 
 Agent 工具面同步新增：`catalog_search` / `dataset_list` / `dataset_profile` / `sql_query`。
 
+## 同花顺金融数据（Financial-API）接入
+
+可选接入同花顺官方金融数据（`https://fuyao.aicubes.cn`），补足定向行情、财务、估值、基金、期货期权与特色数据。默认关闭；开启后注册 6 个只读工具，**不替换** AKShare 全市场快照主链路。
+
+```dotenv
+FINAGENT_HITHINK__ENABLED=1
+HITHINK_FINANCE_API_KEY=<your-api-key>
+```
+
+- 工具：`hithink_market` / `hithink_financials` / `hithink_fund` / `hithink_derivatives` / `hithink_special` / `hithink_news`；
+- `get_quote` 仅对本地快照缺失的标的做定向兜底；`get_financial` 在主 Provider 失败/为空时兜底，结果标注来源；
+- 客户端保留上游 113 个业务函数，Provider 提供定向日线/财务/估值；
+- 全市场快照明确不支持，继续走 AKShare/东财；
+- Key 支持环境变量、keyring、`.env`、`%APPDATA%\hithink-finance\credentials.env`，也可在「设置 → API 密钥」中加密保存。
+
+模块说明、工具 action、调用示例与测试命令见 [Financial-API 接入文档](docs/integration/financial-api-hithink.md)。
+
 ## 分析工作台（M4）
 
 - 七个内置模块：描述统计 / 缺失分析 / 相关性 / 趋势 / 分组聚合 / 漏斗 / A-B 测试；
@@ -320,6 +337,7 @@ backend/    FastAPI + 引擎(gateway/react/debate/askuser/compactor) + 工具 + 
             platform.py + backend_duck.py + android_compat.py + android_duck.py
             + android_backend_entry.py（Android 平台判定 / DuckDB-SQLite 桥 / pydantic v2→v1 兼容层 / Chaquopy 入口）
             ops/(备份/恢复) + mcp/(只读 MCP 适配)
+            integrations/hithink/(同花顺 Financial-API 客户端 + Provider + 6 个只读工具)
 frontend/   Vite + Vue3 + lightweight-charts + ECharts（按需注册，首屏 <300KB gzip）
 desktop/    pywebview 壳 + PyInstaller onedir spec + build.ps1
 mobile/     Capacitor 8.6 + Chaquopy 内嵌后端工程

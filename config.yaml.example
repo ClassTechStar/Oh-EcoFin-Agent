@@ -98,3 +98,11 @@ sandbox:
   max_output_mb: 10              # save_output 总量上限
   max_files: 20
   max_code_chars: 20000
+
+hithink:
+  enabled: false                 # 开启后注册 6 个同花顺只读工具
+  base_url: https://fuyao.aicubes.cn
+  timeout_seconds: 30
+  api_key: ""                    # 留空则读 HITHINK_FINANCE_API_KEY / keyring / 凭据文件
+  cache_dir: data/hithink        # 标的自选缓存
+  max_rows: 200                  # 单次工具结果最大行数

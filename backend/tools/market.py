@@ -56,7 +56,7 @@ class MarketTools:
 
     def __init__(self, snapshot, bucket: TokenBucket | None = None,
                  kline_cache_ttl: int = 3600, cassette_dir: str = "",
-                 demo_mode: bool = False, provider=None):
+                 demo_mode: bool = False, provider=None, hithink=None):
         self.snapshot = snapshot
         self.bucket = bucket or TokenBucket()
         self.kline_cache: dict[str, tuple[float, dict]] = {}
@@ -67,23 +67,69 @@ class MarketTools:
             OfflineProvider(cassette_dir) if demo_mode
             else AkshareProvider(self.bucket)
         )
+        # 可选定向行情兜底源：仅当本地快照缺标的时调用，不拖慢正常快照命中路径。
+        self.hithink = hithink
         self._kline_df_cache: dict[str, tuple[pd.DataFrame, float]] = {}
 
     # ---------- get_quote ----------
 
     async def get_quote(self, symbols: list[str], names: dict[str, str] | None = None) -> dict:
-        """快照命中路径：无网络调用，<50ms。"""
+        """快照命中路径：无网络调用，<50ms。
+
+        本地快照缺标的时，若已开启同花顺数据源，则对缺失标的做一次定向兜底；
+        快照命中的标的仍走本地零网络路径。
+        """
         t0 = time.perf_counter()
         names = names or {}
+        missing = [sym for sym in symbols if self.snapshot.row(sym) is None]
+        hithink_quotes: dict[str, dict] = {}
+        if missing and self.hithink is not None:
+            try:
+                hithink_quotes = await asyncio.get_running_loop().run_in_executor(
+                    None, self.hithink.quotes, missing)
+            except Exception as e:
+                logger.warning("同花顺定向行情兜底失败: %s", type(e).__name__)
+
         quotes = []
+        used_hithink = False
+        used_snapshot = False
         for sym in symbols:
             row = self.snapshot.row(sym)
             if row is None:
-                quotes.append({"symbol": sym, "ok": False, "reason": "快照无此标的"})
+                hq = hithink_quotes.get(sym)
+                if hq is None:
+                    quotes.append({
+                        "symbol": sym, "ok": False,
+                        "reason": "快照无此标的（同花顺兜底也未返回）",
+                    })
+                    continue
+                used_hithink = True
+                price = hq.get("price")
+                pct = hq.get("pct_chg")
+                name = names.get(sym, "")
+                quotes.append({
+                    "symbol": sym,
+                    "name": name,
+                    "ok": price not in (None, 0),
+                    "price": price,
+                    "pct_chg": pct,
+                    "volume_ratio": None,
+                    "turnover": None,
+                    "market_cap": None,
+                    "pe": None,
+                    "pb": None,
+                    "limit_hit": check_limit_hit(sym, pct, name),
+                    "board": classify_board(sym, name),
+                    "source": "hithink",
+                    **freshness(hq.get("data_as_of", ""), False),
+                    "reason": "" if price not in (None, 0) else "无成交或停牌",
+                })
                 continue
+            used_snapshot = True
             if check_suspended(row):
                 quotes.append({"symbol": sym, "ok": False, "reason": "停牌",
-                               "name": row.get("名称", names.get(sym, ""))})
+                               "name": row.get("名称", names.get(sym, "")),
+                               "source": self.snapshot._source})
                 continue
             pct = row.get("涨跌幅")
             quotes.append({
@@ -99,11 +145,19 @@ class MarketTools:
                 "pb": row.get("市净率"),
                 "limit_hit": check_limit_hit(sym, pct, row.get("名称", "")),
                 "board": classify_board(sym, row.get("名称", "")),
+                "source": self.snapshot._source,
+                "data_as_of": self.snapshot.as_of,
                 **freshness(self.snapshot.as_of, self.snapshot.freshness()["is_stale"]),
             })
+        if used_hithink and used_snapshot:
+            source = f"{self.snapshot._source}+hithink"
+        elif used_hithink:
+            source = "hithink"
+        else:
+            source = self.snapshot._source
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
         return {"ok": all(q.get("ok") for q in quotes), "quotes": quotes,
-                "elapsed_ms": elapsed_ms, "source": self.snapshot._source}
+                "elapsed_ms": elapsed_ms, "source": source}
 
     # ---------- get_kline ----------
 

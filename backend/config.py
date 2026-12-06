@@ -84,6 +84,22 @@ class DataConfig(BaseSettings):
     tushare_token: str = ""
 
 
+class HithinkConfig(BaseSettings):
+    """同花顺金融数据（Financial-API）接入配置。
+
+    默认关闭；开启后注册 6 个只读分组工具。API Key 优先读配置项
+    ``FINAGENT_HITHINK__API_KEY``，其次 ``HITHINK_FINANCE_API_KEY`` /
+    keyring / 用户级凭据文件。
+    """
+
+    enabled: bool = False
+    base_url: str = "https://fuyao.aicubes.cn"
+    timeout_seconds: int = 30
+    api_key: str = ""
+    cache_dir: str = str(PROJECT_ROOT / "data" / "hithink")
+    max_rows: int = 200
+
+
 class SearchConfig(BaseSettings):
     enabled_sources: list[str] = Field(default_factory=lambda: ["bocha", "zhipu", "deepseek"])
     circuit_failure_threshold: int = 3
@@ -238,6 +254,7 @@ class Settings(BaseSettings):
 
     llm: LLMConfig = Field(default_factory=LLMConfig)
     data: DataConfig = Field(default_factory=DataConfig)
+    hithink: HithinkConfig = Field(default_factory=HithinkConfig)
     search: SearchConfig = Field(default_factory=SearchConfig)
     advisor: AdvisorConfig = Field(default_factory=AdvisorConfig)
     server: ServerConfig = Field(default_factory=ServerConfig)

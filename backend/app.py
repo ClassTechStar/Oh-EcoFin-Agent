@@ -70,6 +70,15 @@ from backend.execution.service import (
     symbol_quote,
     validate_risk_level,
 )
+from backend.integrations.hithink import HithinkProvider, HithinkTools
+from backend.integrations.hithink.tools import (
+    HithinkDerivativesParams,
+    HithinkFinancialsParams,
+    HithinkFundParams,
+    HithinkMarketParams,
+    HithinkNewsParams,
+    HithinkSpecialParams,
+)
 from backend.memory.attribution import AttributionStore
 from backend.memory.decisions import DecisionStore
 from backend.memory.reflections import history_block
@@ -250,7 +259,8 @@ class SecretKeysRequest(BaseModel):
     bocha_key: str = Field("", max_length=300)
     zhipu_search_key: str = Field("", max_length=300)
     tushare_token: str = Field("", max_length=300)
-    remove: list[str] = Field(default_factory=list, max_length=5)
+    hithink_finance_api_key: str = Field("", max_length=300)
+    remove: list[str] = Field(default_factory=list, max_length=8)
 
 
 class UpdateOpenLinkRequest(BaseModel):
@@ -335,6 +345,25 @@ class AppContext:
             settings, self.calendar, provider=self.data_provider)
         self.precompute = PrecomputeService()
         self.snapshot.set_precompute(self.precompute.precompute)
+        # 同花顺金融数据（Financial-API）：默认关闭；开启后提供定向
+        # 行情/财务兜底与 6 个只读工具，不替换 AKShare 全市场快照主链路。
+        self.hithink_provider = None
+        self.hithink_tools = None
+        if settings.hithink.enabled:
+            hithink_key = str(settings.hithink.api_key or "").strip()
+            if not hithink_key:
+                hithink_key = load_key("hithink_finance_api_key", self.secret_store)
+            self.hithink_provider = HithinkProvider(
+                timeout_seconds=settings.hithink.timeout_seconds,
+                api_key=hithink_key or None,
+            )
+            self.hithink_tools = HithinkTools(
+                max_rows=settings.hithink.max_rows,
+                base_url=settings.hithink.base_url,
+                timeout_seconds=settings.hithink.timeout_seconds,
+                api_key=hithink_key or None,
+                cache_path=str(Path(settings.hithink.cache_dir) / "tickers-cache.json"),
+            )
         self.market = MarketTools(
             snapshot=self.snapshot,
             bucket=TokenBucket(settings.data.rate_limit_rps, settings.data.rate_limit_burst),
@@ -342,6 +371,7 @@ class AppContext:
             cassette_dir=settings.cassette_dir,
             demo_mode=settings.app.demo_mode,
             provider=self.data_provider,
+            hithink=self.hithink_provider,
         )
         self.sessions = SessionStore(self.db)
         self.decisions = DecisionStore(self.db)
@@ -411,7 +441,8 @@ class AppContext:
             "zhipu_search_key": load_key("zhipu_search_key", self.secret_store),
         }, self.snapshot)
 
-        research = ResearchTools(self.market, self.search, self.precompute)
+        research = ResearchTools(self.market, self.search, self.precompute,
+                                 hithink=self.hithink_provider)
         advisor = AdvisorTools(self.market, self.optimizer)
         self.advisor = advisor
         quant = QuantTools(self.market, store=AuditStore(self.db))
@@ -557,6 +588,50 @@ class AppContext:
             ReportComposeParams, self.data_tools.report_compose,
             compressor="raw", parallel_safe=False,
             side_effect="workspace", confirmation="explicit_request"))
+
+        if self.hithink_tools is not None:
+            h = self.hithink_tools
+            reg.register(ToolSpec(
+                "hithink_market",
+                "同花顺官方行情/标的/指数（只读）。action=search/list/quote/kline/"
+                "calendar/index_catalog/index_constituents/index_snapshot/index_history；"
+                "thscode 用完整代码如 600519.SH。返回 source=hithink 与 data_as_of。",
+                HithinkMarketParams, h.market, compressor="snapshot", parallel_safe=True))
+            reg.register(ToolSpec(
+                "hithink_financials",
+                "同花顺财务/估值/竞价/公司行动（只读）。action=income/balance/cashflow/"
+                "indicators/valuation/auction/auction_benchmark/corp_actions；"
+                "indicators 的 report 形如 2025-1。",
+                HithinkFinancialsParams, h.financials,
+                compressor="financial", parallel_safe=True))
+            reg.register(ToolSpec(
+                "hithink_fund",
+                "同花顺公募基金（只读）。action=profile/nav/nav_snapshot/returns/"
+                "holdings/holders/managers/market_snapshot/market_history/drawdowns/"
+                "financials/news/offerings/asset_allocation/portfolio_history/"
+                "backtest_indicators。",
+                HithinkFundParams, h.fund, compressor="raw", parallel_safe=True))
+            reg.register(ToolSpec(
+                "hithink_derivatives",
+                "同花顺期货/期权（只读）。action=futures_varieties/futures_contracts/"
+                "futures_contract/futures_daily/futures_intraday/futures_positions/"
+                "futures_warehouse/futures_basis/options_varieties/options_contracts/"
+                "options_daily/options_intraday。",
+                HithinkDerivativesParams, h.derivatives,
+                compressor="raw", parallel_safe=True))
+            reg.register(ToolSpec(
+                "hithink_special",
+                "同花顺 A 股特色数据/新股日历（只读）。action=limit_up_pool/"
+                "limit_down_pool/limit_break_pool/limit_up_ladder/hot_stock/"
+                "hot_stock_history/dragon_tiger/dragon_tiger_institution/"
+                "anomaly_list/anomaly_stock/limit_up_statistics/auction_opportunities/"
+                "ipo_calendar/hk_ipo_applications/hk_ipo_calendar/hk_ipo_detail。",
+                HithinkSpecialParams, h.special, compressor="raw", parallel_safe=True))
+            reg.register(ToolSpec(
+                "hithink_news",
+                "同花顺资讯/公告（只读）。action=article/flash_list/flash_refresh/"
+                "notice/topic_hot/anomaly/stock_timeline；序列号与游标原样回传。",
+                HithinkNewsParams, h.news, compressor="news", parallel_safe=False))
 
         if s.sandbox.enabled:
             reg.register(ToolSpec(
@@ -1212,7 +1287,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ---------- 设置页：API 密钥（AES-256 加密存储） ----------
 
     UI_SECRET_KEYS = ("glm_key", "deepseek_key", "bocha_key", "zhipu_search_key")
-    OPTIONAL_SECRET_KEYS = ("tushare_token",)
+    OPTIONAL_SECRET_KEYS = ("tushare_token", "hithink_finance_api_key")
     MANAGED_SECRET_KEYS = (*UI_SECRET_KEYS, *OPTIONAL_SECRET_KEYS)
 
     def _secret_statuses(names=UI_SECRET_KEYS) -> list[dict]:
