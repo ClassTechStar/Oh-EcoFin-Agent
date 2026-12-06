@@ -4,11 +4,16 @@ const crypto = require('node:crypto');
 const { DISCLAIMER, nowCST, HttpError } = require('./util');
 
 const UI_SECRET_KEYS = ['glm_key', 'deepseek_key', 'bocha_key', 'zhipu_search_key'];
+// 可选数据源密钥（Tushare / 同花顺）：不阻塞启动，设置页单独展示
+const OPTIONAL_SECRET_KEYS = ['tushare_token', 'hithink_finance_api_key'];
+const MANAGED_SECRET_KEYS = [...UI_SECRET_KEYS, ...OPTIONAL_SECRET_KEYS];
 const KEY_ENV_MAP = {
   glm_key: 'FINAGENT_GLM_KEY',
   deepseek_key: 'FINAGENT_DEEPSEEK_KEY',
   bocha_key: 'FINAGENT_BOCHA_KEY',
   zhipu_search_key: 'FINAGENT_ZHIPU_SEARCH_KEY',
+  tushare_token: 'FINAGENT_TUSHARE_TOKEN',
+  hithink_finance_api_key: 'HITHINK_FINANCE_API_KEY',
 };
 const REQUIRED_KEYS = ['glm_key', 'deepseek_key'];
 
@@ -81,7 +86,7 @@ class SecretStore {
 
 function api(ctx) {
   const secretStore = ctx.secrets;
-  const statuses = () => UI_SECRET_KEYS.map(name => {
+  const statuses = (names = MANAGED_SECRET_KEYS) => names.map(name => {
     const envName = KEY_ENV_MAP[name] || ('FINAGENT_' + name.toUpperCase());
     const overridden = Boolean(String(process.env[envName] || '').trim());
     const stored = Boolean(ctx.store.state.secrets[name] && secretStore.getSecret(name));
@@ -95,11 +100,18 @@ function api(ctx) {
     };
   });
   return {
-    status() { return { keys: statuses(), disclaimer: DISCLAIMER }; },
+    status() {
+      // keys = 主密钥（含可选数据源，与桌面端一致）；optional_keys 供前端单独分组
+      return {
+        keys: statuses(),
+        optional_keys: statuses(OPTIONAL_SECRET_KEYS),
+        disclaimer: DISCLAIMER,
+      };
+    },
     save(req) {
       const saved = [];
       const removed = [];
-      for (const name of UI_SECRET_KEYS) {
+      for (const name of MANAGED_SECRET_KEYS) {
         const value = String(req[name] || '').trim();
         if (value) {
           try {
@@ -111,10 +123,11 @@ function api(ctx) {
         }
       }
       for (const name of req.remove || []) {
-        if (UI_SECRET_KEYS.includes(name) && secretStore.deleteSecret(name)) removed.push(name);
+        if (MANAGED_SECRET_KEYS.includes(name) && secretStore.deleteSecret(name)) removed.push(name);
       }
       return {
         saved, removed, keys: statuses(),
+        optional_keys: statuses(OPTIONAL_SECRET_KEYS),
         hint: '密钥已 AES-256-GCM 加密存储于服务端临时目录；重启后需重新录入。',
         disclaimer: DISCLAIMER,
       };
@@ -122,4 +135,6 @@ function api(ctx) {
   };
 }
 
-module.exports = { SecretStore, api, UI_SECRET_KEYS, KEY_ENV_MAP };
+module.exports = {
+  SecretStore, api, UI_SECRET_KEYS, OPTIONAL_SECRET_KEYS, KEY_ENV_MAP,
+};

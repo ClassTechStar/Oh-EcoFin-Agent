@@ -22,6 +22,7 @@ const reportsMod = require('./lib/reports');
 const chatMod = require('./lib/chat');
 const attributionMod = require('./lib/attribution');
 const goalPlanner = require('./lib/goalplanner');
+const updater = require('./lib/updater');
 
 // ---------- 运行时目录 ----------
 const RUNTIME_DIR = process.env.OHECOFIN_DATA ||
@@ -294,6 +295,59 @@ route('GET', '/api/llm/bindings', () => ({
   bindings: chatMod.llmBindings(ctx),
   disclaimer: U.DISCLAIMER,
 }));
+
+// ---------- 应用内更新（v1.1.5）：检查 / 安装 / 进度 ----------
+
+function isLoopbackClient(req) {
+  const ip = (req.socket && req.socket.remoteAddress) || '';
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+function isLoopbackHost(req) {
+  let host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+  return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
+}
+
+function guardUpdateMutation(req, headerRequired = true) {
+  if (!(isLoopbackClient(req) && isLoopbackHost(req))) {
+    throw new U.HttpError(403, '更新操作仅限本机桌面端');
+  }
+  if (headerRequired && String(req.headers['x-requested-with'] || '') !== 'oh-ecofin-update') {
+    throw new U.HttpError(403, '更新请求缺少校验头');
+  }
+}
+
+route('GET', '/api/update/check', async (p, req) => {
+  const force = String(p.force || '') === 'true';
+  // 与 Python 一致：回环客户端才允许强制刷新绕过缓存
+  return updater.check(force && isLoopbackClient(req));
+});
+
+route('GET', '/api/update/status', (p, req) => {
+  guardUpdateMutation(req, false);
+  return updater.status();
+});
+
+route('POST', '/api/update/apply', (p, req) => {
+  guardUpdateMutation(req, true);
+  try {
+    return updater.apply();
+  } catch (e) {
+    if (e.isUpdateError) throw new U.HttpError(409, e.message);
+    throw e;
+  }
+});
+
+route('POST', '/api/update/open', async (p, req) => {
+  guardUpdateMutation(req, true);
+  const body = await readJson(req);
+  try {
+    return updater.openLink(body.url || '');
+  } catch (e) {
+    if (e.isUpdateError) throw new U.HttpError(400, e.message);
+    throw e;
+  }
+});
 
 route('GET', '/api/sandbox/status', () => ({
   enabled: false, reason: '演示部署默认关闭自由代码沙箱',
