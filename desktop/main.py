@@ -56,6 +56,8 @@ def _setup_frozen_data_dirs() -> None:
     os.environ.setdefault("FINAGENT_REPORTS__DIR", os.path.join(data_root, "reports"))
     os.environ.setdefault("FINAGENT_SANDBOX__DIR", os.path.join(data_root, "sandbox"))
     os.environ.setdefault("FINAGENT_CASSETTE_DIR", os.path.join(data_root, "cassettes_frozen"))
+    # 同花顺可选数据源的 tickers 缓存：安装目录（Program Files）不可写，统一落到用户数据目录
+    os.environ.setdefault("FINAGENT_HITHINK__CACHE_DIR", os.path.join(data_root, "hithink"))
 
 
 _setup_frozen_data_dirs()

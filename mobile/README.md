@@ -84,7 +84,7 @@ cd mobile\android && JAVA_HOME=<jdk21> .\gradlew assembleRelease testReleaseUnit
 |---|---|
 | applicationId | `club.oh.ecofin.agent` |
 | 应用名 | 哦经金智能体（桌面图标 / 最近任务 / 系统设置一致；`activity` 标签同取 `@string/app_name`） |
-| versionCode / versionName | 10006 / 1.1.5 |
+| versionCode / versionName | 10007 / 1.1.6 |
 | minSdk / targetSdk | 26（Android 8.0）/ 36 |
 | 权限 | `INTERNET`（内嵌后端与联网）+ `REQUEST_INSTALL_PACKAGES`（应用内自更新；安装仍需用户在系统设置授权） |
 | 明文 HTTP | base-config 放行（内嵌后端 localhost 与可选局域网配对均依赖；生产形态请改白名单制） |

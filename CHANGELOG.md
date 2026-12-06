@@ -2,12 +2,14 @@
 
 记录对用户可见的行为变更。发版时把「未发布」内容归档到对应版本号。
 
-## 未发布
+## 1.1.6（2026-12-07）
 
 - **同花顺金融数据接入（Financial-API）**：新增 `backend/integrations/hithink/`，保留上游 113 个远端函数，新增 `HithinkProvider` 与 6 个只读工具（`hithink_market` / `hithink_financials` / `hithink_fund` / `hithink_derivatives` / `hithink_special` / `hithink_news`）；`FINAGENT_HITHINK__ENABLED` 默认关闭，Key 复用 `HITHINK_FINANCE_API_KEY` / keyring / 用户级凭据文件；不替换 AKShare 全市场快照主链路。
 - **现有工具链兜底**：`get_quote` 对本地快照缺失标的调用同花顺定向行情；`get_financial` 在主 Provider 失败或为空时调用同花顺财务指标；结果均标注实际来源。
 - **设置页**：API 密钥新增「同花顺金融数据（可选数据源）」入口，支持加密保存与清除。
 - **测试**：新增客户端路由契约、Provider 归一化、工具参数/错误/截断、装配开关与 `get_quote`/`get_financial` 兜底测试；真实接口冒烟在无 Key 时自动跳过。
+- **Node 演示版**：新增 `lib/updater.js` 与 `/api/update/{check,status,apply,open}`（GitHub Release 检查 + 60 分钟缓存，写操作仅限回环客户端/Host/校验头）；设置页支持可选数据源密钥 `tushare_token` / `hithink_finance_api_key`。
+- **Android 打包兼容**：内嵌 Python 依赖补齐 `requests`，修复同花顺模块导入导致的启动失败；双端应用内更新沿用 v1.1.5 机制，版本号升至 1.1.6（versionCode 10007）。
 
 ## 1.1.5（2026-12-05）
 

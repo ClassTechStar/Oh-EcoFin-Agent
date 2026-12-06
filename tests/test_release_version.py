@@ -39,7 +39,7 @@ def test_android_version_matches() -> None:
     gradle = _read("mobile/android/app/build.gradle")
     assert f'versionName "{APP_VERSION}"' in gradle
     code = int(re.search(r"^\s*versionCode\s+(\d+)", gradle, re.M).group(1))  # type: ignore[union-attr]
-    # 每个发布版本 +1（1.1.3 = 10004 → 1.1.5 = 10006）；只升不降，否则覆盖安装会被系统拒绝
+    # 每个发布版本 +1（1.1.5 = 10006 → 1.1.6 = 10007）；只升不降，否则覆盖安装会被系统拒绝
     assert code >= 10005
 
 
