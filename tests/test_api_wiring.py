@@ -15,10 +15,12 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from backend.api import agent
+from backend.api.advisor import wire_advisor
 from backend.api.agent import wire_agent
 from backend.api.core import CoreDeps, wire_core
 from backend.api.data import wire_data
 from backend.api.routing import assemble
+from backend.api.trading import wire_trading
 from backend.app import create_app
 from backend.config import Settings
 from scripts.verify_capability_matrix import hermetic_settings
@@ -60,6 +62,24 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
             "chat_stream", "chat", "resume", "debate_detail", "debate_resume",
         ],
         "/api/feedback/summary",
+    ),
+    "trading": (
+        wire_trading,
+        [
+            "signal_history", "signal_preview",
+            "paper_quote", "paper_account", "paper_order", "paper_orders",
+            "paper_risk_events", "paper_roll_day",
+            "live_status", "live_probe",
+        ],
+        "/api/live/status",
+    ),
+    "advisor": (
+        wire_advisor,
+        [
+            "risk_questions", "advisor_assess", "advisor_portfolio",
+            "advisor_goal", "advisor_statement",
+        ],
+        "/api/risk-questions",
     ),
 }
 

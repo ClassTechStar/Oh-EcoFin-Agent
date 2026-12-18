@@ -366,3 +366,28 @@
   2. 通用用例「其他域路由不在表内」原用 `GET /api/chat` 判 404，对智能体表会得到 405（该路径只有 POST）
      → 改为逐个检查其他域的探针路径。
   3. 拼接后 17 个 import 不再使用 → `ruff --fix` 清理，补上 `wire_agent` 与 `_extract_symbol` 的 import 并整理顺序。
+
+## S1-T05 `wire_trading` + `wire_advisor`：信号 / 模拟盘 / 实盘状态 / 投顾合规（方案 §10.1 归域）
+
+- 变更：新增 `backend/api/trading.py`——`wire_trading(ctx, settings)`（10 条路由；随路由迁入
+  `PaperOrderRequest` 模型、`_norm_symbol`、看板辅助 `_paper_account` / `_risk_level`）与
+  `backend/api/advisor.py`——`wire_advisor(ctx, settings)`（5 条路由；随路由迁入四个请求模型，
+  含 `extra="forbid"` 的 `GoalPlanRequest`）。代码逐行搬移（脚本切片，仅把 `@app.` 换成 `@router.`）。
+  `create_app` 跨度 342 → 115 行，`app.py` 921 → 626 行。
+- 验证：路由金样 65 条逐条不变；`tests/test_api_trading.py`、`tests/test_api_advisor.py`、
+  `tests/test_brokers.py` 未改动且全部通过；`tests/test_api_wiring.py` 登记两个域。
+- 用例（本任务新增 6 例，参数化覆盖 trading 与 advisor）：
+
+| 用例 | 覆盖点 |
+|---|---|
+| `test_domain_table_is_repeatable_and_holds_no_global_state` ×2 | 两次装配互不共享路由对象 |
+| `test_domain_owns_exactly_its_routes_in_order` ×2 | 端点名与顺序（10 + 5），逐条等于金样 |
+| `test_domain_table_mounts_on_its_own` ×2 | 只挂一张表也能响应；其他域的探针路径均为 404 |
+
+- 结果：ruff 全绿；全量回归 **1205 passed / 1 skipped**（127.27 s，上一任务 1199 + 6）。
+  行覆盖率（标准库 `trace`，跑交易 / 投顾 / 券商 / 装配 4 个用例文件）：
+  `backend/api/trading.py` **121/121 = 100%**、`backend/api/advisor.py` **89/89 = 100%**。
+- 问题与修复：
+  1. 拼接脚本生成的 `trading.py` 有三处空行不规整（类定义前少一行、两处多一行）且缺 `import re`
+     → 逐处修正后 lint 全绿。
+  2. 拼接后 24 个 import 不再使用 → `ruff --fix` 清理，补上两个 `wire_*` 的 import 并整理顺序。

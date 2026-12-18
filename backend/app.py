@@ -7,20 +7,18 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
-import re
 import sys
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.analysis.service import AnalysisService
+from backend.api.advisor import wire_advisor
 from backend.api.agent import (  # noqa: F401 (eval 与测试从 backend.app 导入 _extract_symbol)
     _extract_symbol,
     wire_agent,
@@ -28,6 +26,7 @@ from backend.api.agent import (  # noqa: F401 (eval 与测试从 backend.app 导
 from backend.api.core import CoreDeps, wire_core
 from backend.api.data import wire_data
 from backend.api.routing import RouteTable, assemble, compose_lifespan
+from backend.api.trading import wire_trading
 from backend.audit.service import AuditService
 from backend.catalog.store import CatalogStore
 from backend.config import Settings, load_settings
@@ -55,17 +54,7 @@ from backend.execution import (
     PaperBroker,
     SuitabilityGate,
 )
-from backend.execution.brokers import build_live_gateway, mask_account
-from backend.execution.gateway import GatewayError
-from backend.execution.service import (
-    InvalidRiskLevelError,
-    QuoteUnavailableError,
-    account_payload,
-    positions_prices,
-    submit_paper_order,
-    symbol_quote,
-    validate_risk_level,
-)
+from backend.execution.brokers import build_live_gateway
 from backend.integrations.hithink import HithinkProvider, HithinkTools
 from backend.integrations.hithink.tools import (
     HithinkDerivativesParams,
@@ -84,8 +73,6 @@ from backend.ops.updater import (
 )
 from backend.platform import is_android
 from backend.quant.audit_store import AuditStore
-from backend.quant.compliance import EQUITY_CAPS, review_advice
-from backend.quant.goal_planner import plan_goal
 from backend.quant.portfolio import PortfolioOptimizer
 from backend.query.engine import (
     QueryAuditStore,
@@ -106,14 +93,10 @@ from backend.security.logmask import SensitiveFilter
 from backend.security.secret_store import SecretStore
 from backend.seed import load_mini_catalog
 from backend.signals import SignalStore
-from backend.signals.service import SignalDataError, preview_signals
 from backend.tools.advisor import (
-    RISK_QUESTIONS,
     AdvisorTools,
     AskRiskParams,
     PortfolioParams,
-    profile_for_level,
-    score_answers,
 )
 from backend.tools.data import (
     AnalysisModulesParams,
@@ -151,57 +134,6 @@ for _h in logging.root.handlers:
     _h.addFilter(SensitiveFilter())
 logger = logging.getLogger(__name__)
 
-class PaperOrderRequest(BaseModel):
-    """仿真下单请求：价格由服务端按最新快照决定（禁止前端伪造成交价）。"""
-
-    symbol: str
-    side: Literal["buy", "sell"]
-    qty: int = Field(..., ge=1, le=1_000_000)
-    risk_level: str = "R3"
-    strategy_id: str = "manual"
-    order_type: Literal["market", "limit"] = "market"
-    limit_price: float | None = Field(None, gt=0)
-
-
-def _norm_symbol(raw: str) -> str:
-    sym = str(raw).strip().zfill(6)
-    if not re.fullmatch(r"\d{6}", sym):
-        raise HTTPException(status_code=400, detail=f"非法股票代码: {raw}")
-    return sym
-
-
-class AdvisorAssessRequest(BaseModel):
-    answers: list[dict] = Field(..., min_length=5, max_length=5)
-
-
-class AdvisorPortfolioRequest(BaseModel):
-    symbols: list[str] = Field(..., min_length=3, max_length=10)
-    level: str = "R3"
-    industry: dict[str, str] = Field(default_factory=dict)
-    statement: str = Field("", max_length=2000)
-
-
-class StatementCheckRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=2000)
-
-
-class GoalPlanRequest(BaseModel):
-    """目标规划入参；额外字段直接拒绝，避免静默忽略错误假设。"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    goal_type: str
-    target_amount: float
-    years: int
-    initial_principal: float = 0.0
-    periodic_contribution: float = 0.0
-    contribution_frequency: str | None = None
-    risk_level: str | None = None
-    expected_return: float | None = None
-    volatility: float | None = None
-    seed: int = 42
-    n_simulations: int = 1000
-    risk_preference: str | None = None
 
 
 class AppContext:
@@ -577,27 +509,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             loopback_clients=lambda: LOOPBACK_CLIENTS)),
         wire_data(ctx, settings),
         wire_agent(ctx, settings),
+        wire_trading(ctx, settings),
+        wire_advisor(ctx, settings),
     ]
     app = FastAPI(title="Oh EcoFin Agent", version=APP_VERSION,
                   description="教学演示用 A 股投研智能体；所有输出不构成投资建议。",
                   lifespan=compose_lifespan(tables))
     app.state.ctx = ctx
     assemble(app, tables)
-
-    # ---------- M7/M10 看板辅助 ----------
-
-    def _paper_account(risk_level: str) -> dict:
-        payload = account_payload(ctx.broker, ctx.snapshot, risk_level,
-                                  ctx.paper_open_equity)
-        payload["disclaimer"] = DISCLAIMER
-        return payload
-
-    def _risk_level(raw: str) -> str:
-        try:
-            return validate_risk_level(raw)
-        except InvalidRiskLevelError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-
     # ---------- M5 报告与导出 ----------
 
     @app.get("/api/reports")
@@ -684,220 +603,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=f"运行记录不存在: {run_id}")
         return {"run": row, "disclaimer": DISCLAIMER}
 
-    # ---------- M7 信号与组合看板 ----------
-
-    @app.get("/api/signals/history")
-    async def signal_history(symbol: str = "", model: str = "",
-                             limit: int = Query(50, ge=1, le=200)):
-        sym = _norm_symbol(symbol) if symbol else None
-        return {"signals": ctx.signal_store.recent_signals(
-                    model_name=model or None, symbol=sym, limit=limit),
-                "disclaimer": DISCLAIMER}
-
-    @app.get("/api/signals/{symbol}")
-    async def signal_preview(symbol: str,
-                             mode: str = Query("long_only", description="组合模式"),
-                             gross: float = Query(0.8, gt=0, le=1,
-                                                  description="目标总仓位")):
-        sym = _norm_symbol(symbol)
-        try:
-            payload = await preview_signals(ctx.market, ctx.signal_store, sym,
-                                            mode=mode, gross=gross)
-        except SignalDataError as e:
-            status = 503 if str(e).startswith("K线获取失败") else 400
-            raise HTTPException(status_code=status, detail=str(e)) from e
-        return {**payload, "disclaimer": DISCLAIMER}
-
-    # ---------- M10 仿真执行看板 ----------
-
-    @app.get("/api/paper/quote/{symbol}")
-    async def paper_quote(symbol: str):
-        try:
-            quote = symbol_quote(ctx.snapshot, _norm_symbol(symbol))
-        except QuoteUnavailableError as e:
-            raise HTTPException(status_code=404, detail=str(e)) from e
-        return {"quote": quote, "disclaimer": DISCLAIMER}
-
-    @app.get("/api/paper/account")
-    async def paper_account(risk_level: str = "R3"):
-        return _paper_account(_risk_level(risk_level))
-
-    @app.post("/api/paper/orders")
-    async def paper_order(req: PaperOrderRequest):
-        sym = _norm_symbol(req.symbol)
-        _risk_level(req.risk_level)
-        try:
-            result = await submit_paper_order(
-                ctx.router, ctx.broker, ctx.snapshot,
-                day_open_equity=ctx.paper_open_equity,
-                symbol=sym, side=req.side, qty=req.qty,
-                risk_level=req.risk_level, strategy_id=req.strategy_id,
-                order_type=req.order_type, limit_price=req.limit_price)
-        except QuoteUnavailableError as e:
-            raise HTTPException(status_code=404, detail=str(e)) from e
-        except (InvalidRiskLevelError, ValidationError, ValueError) as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        return {**result, "disclaimer": DISCLAIMER}
-
-    @app.get("/api/paper/orders")
-    async def paper_orders(strategy_id: str = "",
-                           limit: int = Query(20, ge=1, le=100)):
-        rows = ctx.exec_store.recent_orders(limit)
-        if strategy_id:
-            rows = [r for r in rows if r.get("strategy_id") == strategy_id]
-        return {"orders": rows, "disclaimer": DISCLAIMER}
-
-    @app.get("/api/paper/risk-events")
-    async def paper_risk_events(limit: int = Query(50, ge=1, le=200)):
-        return {"events": ctx.exec_store.recent_risk_events(limit),
-                "disclaimer": DISCLAIMER}
-
-    @app.post("/api/paper/roll-day")
-    async def paper_roll_day(risk_level: str = "R3"):
-        """教学演示：模拟交易日切换（T+1 解冻 + 日初权益重置）。"""
-        risk = _risk_level(risk_level)
-        ctx.broker.roll_day()
-        prices = positions_prices(ctx.broker, ctx.snapshot)
-        ctx.paper_open_equity = ctx.broker.context(prices).total_equity
-        return {"ok": True, "account": _paper_account(risk),
-                "disclaimer": DISCLAIMER}
-
-    # ---------- P2 实盘通道（默认关闭，只读状态 + 显式探测） ----------
-
-    @app.get("/api/live/status")
-    async def live_status():
-        cfg = settings.execution
-        if ctx.live_gateway is None:
-            return {
-                "enabled": False, "configured": False,
-                "adapter": cfg.broker_kind, "connected": False, "account": "",
-                "detail": "实盘通道未启用（FINAGENT_EXECUTION__LIVE_ENABLED=1 开启，"
-                          "并配置券商账户/路径）",
-                "disclaimer": DISCLAIMER,
-            }
-        return {
-            "enabled": True, "configured": True,
-            "adapter": cfg.broker_kind, "connected": ctx.live_connected,
-            "account": mask_account(cfg.account_id),
-            "detail": "实盘通道已装配，但未自动连接；交易需显式探测并人工确认",
-            "disclaimer": DISCLAIMER,
-        }
-
-    @app.post("/api/live/probe")
-    async def live_probe():
-        if ctx.live_gateway is None:
-            raise HTTPException(status_code=400,
-                                detail="实盘通道未启用：先配置 execution.live_enabled")
-        try:
-            await ctx.live_gateway.connect()
-            ctx.live_connected = await ctx.live_gateway.health()
-            return {"ok": ctx.live_connected, "connected": ctx.live_connected,
-                    "adapter": settings.execution.broker_kind,
-                    "detail": "连接与健康检查通过" if ctx.live_connected
-                              else "连接成功但健康检查未通过",
-                    "disclaimer": DISCLAIMER}
-        except GatewayError as e:
-            ctx.live_connected = False
-            return {"ok": False, "connected": False,
-                    "adapter": settings.execution.broker_kind,
-                    "error": str(e), "hint": getattr(e, "hint", ""),
-                    "disclaimer": DISCLAIMER}
-
-    @app.get("/api/risk-questions")
-    async def risk_questions():
-        return {"questions": [
-            {"qid": q["qid"], "dimension": q["dimension"], "question": q["question"],
-             "options": [o["text"] for o in q["options"]]} for q in RISK_QUESTIONS],
-            "equity_caps": EQUITY_CAPS, "disclaimer": DISCLAIMER}
-
-    # ---------- M11 投顾与合规看板 ----------
-
-    @app.post("/api/advisor/assess")
-    async def advisor_assess(req: AdvisorAssessRequest):
-        qids = [str(a.get("qid", "")) for a in req.answers]
-        if len(set(qids)) != len(qids):
-            raise HTTPException(status_code=400, detail="答案存在重复题目")
-        missing = {q["qid"] for q in RISK_QUESTIONS} - set(qids)
-        if missing:
-            raise HTTPException(status_code=400,
-                                detail=f"缺少题目答案: {sorted(missing)}")
-        try:
-            total, level = score_answers(req.answers)
-            profile = profile_for_level(level)
-        except (ValueError, KeyError) as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        return {"ok": True, "score": total, "level": level, "profile": profile,
-                "equity_cap": EQUITY_CAPS[level],
-                "single_cap": profile["single_cap"],
-                "disclaimer": DISCLAIMER}
-
-    @app.post("/api/advisor/portfolio")
-    async def advisor_portfolio(req: AdvisorPortfolioRequest):
-        try:
-            params = PortfolioParams(symbols=req.symbols, level=req.level)
-        except ValidationError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        if ctx.advisor is None:
-            raise HTTPException(status_code=503, detail="投顾服务未装配")
-        try:
-            result = await ctx.advisor.portfolio_optimize(params.symbols, params.level)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        if result.get("ok"):
-            review = review_advice(
-                result["weights"], params.level, industry=req.industry,
-                statement=req.statement)
-            result = {**result, "compliance_report": review,
-                      "status": review["status"]}
-        else:
-            result = {**result, "status": "attention",
-                      "compliance_report": {"status": "attention",
-                                            "violations": [],
-                                            "disclaimer": DISCLAIMER}}
-        return {**result, "disclaimer": DISCLAIMER}
-
-    @app.post("/api/advisor/goal")
-    async def advisor_goal(request: Request):
-        """目标规划：请求体先经 Pydantic 校验，再由 plan_goal 做领域校验。"""
-        try:
-            req = await request.json()
-        except (json.JSONDecodeError, UnicodeDecodeError) as e:
-            raise HTTPException(status_code=400, detail={
-                "code": "INVALID_GOAL_JSON",
-                "message": f"请求体不是合法 JSON: {e}",
-                "hint": "请发送 Content-Type: application/json 的合法 JSON 对象。",
-            }) from e
-        try:
-            params = GoalPlanRequest.model_validate(req)
-            payload = params.model_dump()
-            # 数值范围/整数性以 plan_goal 为唯一口径；保留原始值，避免 v1 强制取整。
-            payload = {
-                key: req.get(key, default)
-                for key, default in payload.items()
-            }
-            result = await asyncio.to_thread(plan_goal, **payload)
-        except ValidationError as e:
-            raise HTTPException(status_code=400, detail={
-                "code": "INVALID_GOAL_REQUEST",
-                "message": f"目标规划参数校验失败: {e}",
-                "hint": "请检查必填 goal_type/target_amount/years 及字段类型；"
-                        "不支持额外字段。",
-            }) from e
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail={
-                "code": "INVALID_GOAL_PARAMETERS",
-                "message": str(e),
-                "hint": "target_amount 必须为正数，years 为 1-1000 的整数；"
-                        "初始本金/每期投入不能为负，定期投入须明确 monthly 或 annual，"
-                        "risk_level 使用 R1-R5。",
-            }) from e
-        # plan 为稳定嵌套视图；顶层同时展开常用字段，兼容现有看板消费方式。
-        return {"ok": True, "plan": result, **result}
-
-    @app.post("/api/advisor/statement")
-    async def advisor_statement(req: StatementCheckRequest):
-        review = review_advice({}, "R3", statement=req.text)
-        return {"ok": True, **review}
 
     # ---------- 静态托管（前端构建产物；相对路径三端同源） ----------
 
