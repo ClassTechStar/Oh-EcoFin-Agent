@@ -237,3 +237,43 @@
   2. 改写提交时 `git cherry-pick -q` 不是合法参数（打印用法并以 129 退出，当时未改动任何提交）→
      去掉该参数重做；改写前先建临时备份 ref，确认文件树一致后删除。
   3. 钩子脚本初稿缺 shebang → 文档里的命令补上 `#!/bin/sh`，并增加临时仓库里的钩子实测用例。
+
+## S1-T01 路由表基础设施 + 路由清单金样（方案 §10.1）
+
+- 变更：新增 `backend/api/`（`routing.py`：`RouteTable` / `middleware` / `assemble` / `compose_lifespan` /
+  `route_inventory` / `inventory_diff` / `sample_url` / `resolving_route` / `write_golden`）；
+  对**拆分前**的应用生成金样 `tests/golden/routes.json`（65 条 API 路由）；新增 `tests/test_route_contract.py`。
+  `create_app` 在本任务未改动。
+- 事实核对（生成金样时实测）：应用共 65 条 API 路由；局域网模式、关闭演示、关闭沙箱、开启同花顺、
+  Android 平台五种设置下路由清单完全相同；不存在被遮蔽的路由（每条路由对自身的样例 URL 都是应用里的
+  第一个完整匹配）——所以拆分后按域分表挂载、域间顺序改变，也不会改变任何请求的处理方。
+- 用例（25 例）：
+
+| 组 | 用例 | 覆盖点 |
+|---|---|---|
+| 金样契约 | `test_route_inventory_matches_golden` | 应用路由清单与金样逐条相等 |
+| | `test_contract_detects_an_added_route` / `test_contract_detects_a_removed_route` | 多一条或少一条路由都会被点名 |
+| | `test_golden_count_equals_api_routes_in_app` | 金样条数 = `app.routes` 里的 API 路由数 |
+| | `test_golden_is_sorted_and_has_no_duplicates` | 金样有序、无重复 |
+| | `test_every_route_resolves_to_itself` | 每条路由的实际匹配方是自身（无遮蔽） |
+| | `test_write_golden_reproduces_the_committed_file` | 重新生成的金样与入库文件逐字相同 |
+| | `test_route_inventory_is_independent_of_settings` ×4 | 局域网 / 关闭演示 / 关闭沙箱 / 开启同花顺 |
+| | `test_route_inventory_is_the_same_on_android` | Android 平台路由相同 |
+| RouteTable / assemble | `test_assemble_mounts_routes_in_table_order` | 按表的顺序挂载 |
+| | `test_assemble_preserves_methods_and_endpoint_names` | 方法、端点名、`url_path_for` 不变 |
+| | `test_assembled_routes_are_served_and_tables_can_be_empty` | 能响应请求；空表可用 |
+| | `test_route_table_routes_lists_only_api_routes` | `routes` 只列 API 路由 |
+| | `test_route_table_accepts_known_stages` ×3 / `test_route_table_rejects_unknown_stage` | 启动阶段标注校验 |
+| 中间件 | `test_middlewares_are_added_in_registration_order_and_outer_last` | 按登记顺序加入，后加的在栈的外层 |
+| lifespan | `test_compose_lifespan_enters_in_order_and_exits_in_reverse` | 按表顺序进入、逆序退出，无 lifespan 的表跳过 |
+| | `test_compose_lifespan_works_without_any_lifespan` | 全无 lifespan 时正常启动 |
+| 匹配 | `test_sample_url_respects_path_converters` | 路径参数的样例值符合类型约束 |
+| | `test_resolving_route_follows_first_full_match` | 按应用顺序取第一个完整匹配 |
+
+- 结果：ruff 全绿；全量回归 **1182 passed / 1 skipped**（115.75 s，上一阶段 1157 + 25）。
+  行覆盖率（标准库 `trace`，仅跑本任务用例）：`backend/api/routing.py` **90/90 = 100%**。
+- 问题与修复：
+  1. `Middleware` 是数据类，不能直接接收 `dispatch=` 之类的关键字参数 → 增加工厂函数
+     `middleware(cls, *args, **kwargs)`，写法与 `app.add_middleware` 一致。
+  2. 测试笔误：`TempPathFactory.mkdtemp` 应为 `mktemp`；FastAPI 的 `APIRouter.get` 不自动补 HEAD → 修正断言。
+  3. 金样初版用 `indent=2` 展开，一条路由占 7 行，diff 不易读 → 改为一条路由一行。
