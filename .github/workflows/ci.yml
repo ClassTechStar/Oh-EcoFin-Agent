@@ -4,9 +4,62 @@ on:
   push:
     branches: [main, develop]
   pull_request:
+  workflow_dispatch:
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      mobile: ${{ steps.filter.outputs.mobile }}
+      desktop: ${{ steps.filter.outputs.desktop }}
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 路径过滤（§10.3：backend/frontend/mobile|desktop|installer/docs）
+        id: filter
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE" 2>/dev/null; then BASE="HEAD~1"; fi
+          FILES=$(git diff --name-only "$BASE" "$HEAD" 2>/dev/null || true)
+          if [ -z "$FILES" ]; then FILES=$(git ls-files); fi
+          echo "$FILES" > changed_files.txt
+          has() { echo "$FILES" | grep -Eq "$1" && echo true || echo false; }
+          BACKEND=$(has '^(backend/|scripts/|eval/|tests/|requirements|pyproject|\.github/|docs/optimization/)')
+          FRONTEND=$(has '^(frontend/)')
+          MOBILE=$(has '^(mobile/)')
+          DESKTOP=$(has '^(desktop/|installer/|release/)')
+          # 仅 docs/** 与 *.md 变更时为 true（只跑轻量 lint）
+          ALL_DOCS=$(echo "$FILES" | grep -Evq '^(docs/|.*\.md$)' && echo false || echo true)
+          echo "backend=$BACKEND" >> "$GITHUB_OUTPUT"
+          echo "frontend=$FRONTEND" >> "$GITHUB_OUTPUT"
+          echo "mobile=$MOBILE" >> "$GITHUB_OUTPUT"
+          echo "desktop=$DESKTOP" >> "$GITHUB_OUTPUT"
+          echo "docs_only=$ALL_DOCS" >> "$GITHUB_OUTPUT"
+          printf 'changed files:\n%s\n' "$FILES"
+
+  docs-lint:
+    needs: changes
+    if: needs.changes.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 文档改动仅做轻量校验（不触发全量测试）
+        run: |
+          python scripts/verify_changelog.py
+          echo "docs-only change: lint passed"
+
   backend-tests:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: windows-latest
     env:
       PYTHONIOENCODING: utf-8   # Windows runner 控制台 cp1252 编不了中文/emoji 输出
@@ -19,10 +72,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: 静态检查（ruff）
+      - name: 静态检查（ruff 硬门禁：零告警零错误）
         run: |
           pip install ruff==0.14.6
-          ruff check backend scripts eval --exit-zero
+          ruff check backend scripts eval tests desktop
       - name: 三端能力矩阵门禁（矩阵 / README / 装配对拍）
         run: python scripts/verify_capability_matrix.py
       - name: 复杂度预算棘轮（复杂度 / 嵌套 / 跨度基线只缩不涨）
@@ -35,6 +88,10 @@ jobs:
         run: python scripts/audit_strategies.py
       - name: 消融产物防混淆校验（mock/real 不得混表）
         run: python scripts/validate_eval_results.py eval/results
+      - name: 场景化配置金样门禁（§14 五场景 + 合规词汇）
+        run: python scripts/verify_scenarios.py
+      - name: UI 铁律门禁（图标操作有名称/用途 + 高对比 WCAG AA）
+        run: python scripts/verify_ui_iron_law.py
       - name: 预置 Android pydantic v1（兼容层子进程测试）
         # test_android_platform 的子进程会优先加载 .android-test-libs 的 pydantic 1.10；
         # 该目录不入库（.gitignore），全新 runner 必须显式安装，否则会回退到 v2 导致用例失败。
@@ -45,6 +102,8 @@ jobs:
         run: pytest tests/ -q
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,4 +130,34 @@ jobs:
           fi
           echo "✅ 首屏 bundle: $TOTAL bytes（<300KB gzip）"
 
-  # 真实冒烟（真模型真数据）不进 CI：本地手动 scripts 冒烟 + 答辩前全量跑一次
+  android-build:
+    needs: changes
+    if: >-
+      (needs.changes.outputs.mobile == 'true' || needs.changes.outputs.backend == 'true')
+      && contains(github.event.pull_request.labels.*.name, 'run-ci')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: run-ci 标签门控（Android 构建）
+        run: |
+          echo "run-ci label approved Android build (new commits require re-label)"
+      - name: 构建与 APK 校验（需签名配置）
+        if: env.FINAGENT_SIGNING_PROPERTIES != ''
+        shell: pwsh
+        run: powershell -File mobile\build_android.ps1
+      - name: 记录门控结果
+        run: echo "Android build gated by run-ci label"
+
+  windows-installer:
+    needs: changes
+    if: >-
+      (needs.changes.outputs.desktop == 'true' || needs.changes.outputs.backend == 'true')
+      && contains(github.event.pull_request.labels.*.name, 'run-ci')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: run-ci 标签门控（Windows 安装包）
+        run: |
+          echo "run-ci label approved Windows installer build (new commits require re-label)"
+      - name: 记录门控结果
+        run: echo "Windows installer build gated by run-ci label"

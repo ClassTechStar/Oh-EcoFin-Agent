@@ -26,6 +26,7 @@ from backend.memory.decisions import DecisionStore
 from backend.query.engine import QueryAuditStore, QueryEngine
 from backend.reports.models import ReportError
 from backend.reports.service import ReportService
+from backend.security.untrusted import mark_payload
 from backend.tools.data import (
     AnalysisRunParams,
     CatalogSearchParams,
@@ -262,6 +263,8 @@ class McpAdapter:
         payload.setdefault("not_investment_advice", NOT_INVESTMENT_ADVICE)
         payload["as_of"] = self._as_of(payload)
         payload["provenance"] = self._provenance(name, payload, payload["as_of"])
+        # S5-T07：MCP 返回同样标记 untrusted_ingest 并声明分隔符（引用不等于指令）
+        payload = mark_payload(payload)
         return payload
 
     async def report_get(self, report_id: str) -> dict:
@@ -286,33 +289,48 @@ class McpAdapter:
             "disclaimer": DISCLAIMER,
         }
 
+    def _match_report_hash(self, needle: str, matches: list[dict]) -> None:
+        """扫描已存报告：spec_hash / 块源哈希 / 产物文件 sha256 命中即记录。"""
+        rows = self.db.query("SELECT id, spec_json FROM reports ORDER BY created_at DESC")
+        for row in rows:
+            try:
+                spec = json.loads(row.get("spec_json") or "{}")
+            except (TypeError, json.JSONDecodeError):
+                spec = {}
+            if str(spec.get("spec_hash") or "").lower() == needle:
+                matches.append({"report_id": row["id"], "field": "spec_hash",
+                                "value": spec.get("spec_hash", "")})
+            self._match_report_blocks(row["id"], spec, needle, matches)
+            payload = self.reports.store.get(row["id"])
+            self._match_report_files(row["id"], (payload or {}).get("files") or [],
+                                     needle, matches)
+
+    @staticmethod
+    def _match_report_blocks(report_id: str, spec: dict, needle: str,
+                             matches: list[dict]) -> None:
+        for block in spec.get("blocks") or []:
+            source = block.get("source") or {}
+            for field in ("result_hash", "chart_spec_hash", "sql_hash"):
+                value = str(source.get(field) or "")
+                if value and value.lower() == needle:
+                    matches.append({"report_id": report_id, "field": field,
+                                    "value": value, "block_id": block.get("id", "")})
+
+    @staticmethod
+    def _match_report_files(report_id: str, files: list[dict], needle: str,
+                            matches: list[dict]) -> None:
+        for item in files:
+            value = str(item.get("sha256") or "")
+            if value and value.lower() == needle:
+                matches.append({"report_id": report_id, "field": "file_sha256",
+                                "value": value, "format": item.get("format", "")})
+
     def report_verify(self, hash: str) -> dict:  # noqa: A002 - MCP 字段名固定为 hash
         """校验哈希是否命中任一已存报告的 spec_hash / 块源哈希 / 产物文件 sha256。"""
         needle = str(hash or "").strip().lower()
         matches: list[dict] = []
         if needle:
-            rows = self.db.query("SELECT id, spec_json FROM reports ORDER BY created_at DESC")
-            for row in rows:
-                try:
-                    spec = json.loads(row.get("spec_json") or "{}")
-                except (TypeError, json.JSONDecodeError):
-                    spec = {}
-                if str(spec.get("spec_hash") or "").lower() == needle:
-                    matches.append({"report_id": row["id"], "field": "spec_hash",
-                                    "value": spec.get("spec_hash", "")})
-                for block in spec.get("blocks") or []:
-                    source = block.get("source") or {}
-                    for field in ("result_hash", "chart_spec_hash", "sql_hash"):
-                        value = str(source.get(field) or "")
-                        if value and value.lower() == needle:
-                            matches.append({"report_id": row["id"], "field": field,
-                                            "value": value, "block_id": block.get("id", "")})
-                payload = self.reports.store.get(row["id"])
-                for item in (payload or {}).get("files") or []:
-                    value = str(item.get("sha256") or "")
-                    if value and value.lower() == needle:
-                        matches.append({"report_id": row["id"], "field": "file_sha256",
-                                        "value": value, "format": item.get("format", "")})
+            self._match_report_hash(needle, matches)
         verified = bool(matches)
         return {
             "ok": True,

@@ -28,6 +28,16 @@ class ValidationError(ValueError):
     """可定位到文件/行的校验失败。"""
 
 
+def _validate_meta(meta: dict) -> str:
+    """校验 meta.json：mode 必填合法，protocol_version 必填（版本化门禁）。"""
+    mode = str(meta.get("mode") or "").strip().lower()
+    if mode not in ("mock", "real"):
+        raise ValidationError("meta.json.mode 必须为 mock 或 real")
+    if not str(meta.get("protocol_version") or "").strip():
+        raise ValidationError("meta.json 缺少 protocol_version（评测协议版本化门禁）")
+    return mode
+
+
 def _read_json(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -57,10 +67,7 @@ def validate_results_dir(results_dir: Path, *, require_real: bool = False,
 
     meta_path = results_dir / "meta.json"
     if meta_path.exists():
-        meta = _read_json(meta_path)
-        mode = str(meta.get("mode") or "").strip().lower()
-        if mode not in ("mock", "real"):
-            raise ValidationError("meta.json.mode 必须为 mock 或 real")
+        mode = _validate_meta(_read_json(meta_path))
     elif legacy_mode in ("mock", "real"):
         mode = legacy_mode
     else:

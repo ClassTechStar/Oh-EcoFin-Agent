@@ -730,3 +730,69 @@
 - 用例：新增 `tests/test_diagnostics.py`：断言版本/能力/失败作业/成本字段齐全，对话正文与
   `sk-` 密钥样式文本不出现，前端入口与 Issue 模板静态断言；ruff 全绿。
 - 问题与修复：`agent_runs` 表无 `error` 列，初版查询报错 → 仅取元数据列并避免 summary 泄漏。
+
+## S4-T01～T15 SessionStore + 作业模型 + 冷启动/性能（方案 §5，§6，§7）
+
+- 变更：
+  - S4-T01/T02：新增 `backend/memory/research_sessions.py`（`research_sessions` 表；`append`/`save_checkpoint`
+    400ms 防抖、`flush()` 同步落盘、`load_last_session` 按 session_id/问题哈希读回步骤与检查点）；
+    `ReActEngine` 接入可选 `research_store`：每轮结束存检查点，重启后从 `next_round` 续跑，
+    非自然结束标 `interrupted`，并在 `finally` 落状态。
+  - S4-T03/T04：新增 `backend/reports/drafts.py`（`report_drafts` 表 + revision 递增 + `expected_revision`
+    冲突抛 409 且不覆盖），reports 路由新增 `GET/PUT /api/report-drafts/{id}`（路由金样有意增加）；
+    `DataView.vue` 草稿读写改走后端 API（400ms 防抖、版本冲突 toast 并刷新）。
+  - S4-T05/T06：新增 `backend/engine/research_jobs.py`（`ResearchJobManager`、事件序列
+    round/thought/tool/budget/done、thought 统一 `mask_text` 脱敏、`Ledger` 记录开始/结束成本并
+    `verify()` 通过）；agent 路由新增 `POST /api/researchjobs`、`GET /api/researchjobs/{id}/events`、
+    `DELETE /api/researchjobs/{id}`；`RunBudget.cancel()` 取消令牌在下一轮规划生效；
+    SettingsView 新增「研究作业」面板（`ResearchJobPanel.vue`）实时进度与取消。
+  - S4-T07/T08/T09：`backend/ops/startup.py` 定义 §5.3 五阶段文案与 `compute_ready`；`/api/health` 增加
+    `stage`、`ready.{demo,analysis,agent}`、`startup_stages`；AppShell 冷启动覆盖层显示阶段进度并 1s 轮询；
+    `docs/bench/startup.md` 记录本机实测口径与 Android 未实测诚实差距。
+  - S4-T10/T13/T14/T11/T12/T15：`/api/health` 增加 RSS（psapi/getrusage，采集失败 `not_available`）
+    与 `llm_pool`；`LLMGateway` 连接池并发上限 2（`pool_stats()`）；ReAct 证据预算（连续 2 轮无新增
+    证据提前终止 stop_reason=no_new_evidence，输出 rounds/empty_rate）、`on_round` 回调；
+    `DatasetService.profile` / `AnalysisService.run` 按 `(snapshot_sha, params)` 缓存（命中计数、版本变化失效）；
+    `scripts/bench_startup.py` 与 `bench.yml` 增加冷启动/内存基准并可产出 JSON。
+- 用例：`tests/test_s4_backend.py` 10 例 + `tests/test_s4_ui_bench.py` 2 例；全量回归通过；ruff 全绿。
+- 问题与修复：
+  1. `RunBudget` 为 frozen 数据类，取消令牌改经 `object.__setattr__` 置位；否则 `cancel()` 抛
+     `FrozenInstanceError` 被回调吞掉，取消不生效。
+  2. 证据预算初版只认 `evidence_id/result_hash`，压缩器会丢弃这些字段导致正常多轮工具被误判空转 →
+     增加「工具参数 + 压缩观察内容」摘要作为证据指纹，重复同参调用才算空转。
+  3. 复杂度棘轮暴露新增函数超预算：抽出 `_restore_research_session`/`_after_tool_round`/
+     `_augment_attribution_result`/`_match_report_*`/`_attach_health_runtime`/`register_*_routes` 等，
+     并裁剪 `wire_*` 行数回到基线内。
+  4. 路由新增导致 `tests/test_api_wiring.py` 端点清单、`tests/test_backup.py` counts 需同步更新（有意变更）。
+
+## S5-T01～T12 CI 路径/标签 + 评测协议 + 五场景 + 注入防线 + 实盘双保险 + UI/体积/北极星（方案 §6，§8，§9，§10.3，§13–§15）
+
+- 变更：
+  - S5-T01/T02：`ci.yml` 增 `changes` 路径过滤（backend/frontend/mobile/desktop/docs_only），
+    ruff 去 `--exit-zero` 且范围补 `tests desktop`，`pyproject.toml` 移除失效 `UP038` 并去重 `SIM108`；
+    新增 `android-build`/`windows-installer` 作业由 PR `run-ci` 标签门控，`bench.yml` 同样标签门控；
+    新增 `CONTRIBUTING.md` 与 README 写明新提交需重打标签。
+  - S5-T03/T04：`eval/metrics.py` 增 `PROTOCOL_VERSION`、`deterministic_metrics`、`citation_coverage`、
+    `null_rate`、`source_weight_sensitivity`；`eval/results/meta.json` 带 `protocol_version`，
+    `validate_eval_results.py` 缺版本号即失败；新增宿主脚本 `scripts/host_llm_rubric.py`（`--dry-run`，不进 CI）。
+  - S5-T05/T06：新增 `backend/scenarios.py` 五种 `ScenarioProfile` 与合规模板词汇门禁；
+    `scripts/verify_scenarios.py` 五场景金样全部通过。
+  - S5-T07：新增 `backend/security/untrusted.py`（untrusted_ingest 标记/分隔符/引用不等于指令）；
+    prompts（SYSTEM/分析师/多空/风控/综合）加入安全纪律；MCP `_compliant` 返回体统一带
+    `untrusted_ingest`；红队用例验证注入文本不产生被要求结论。
+  - S5-T08：新增 `backend/security/live_guard.py`（二次确认口令 + HMAC 配置签名）；AppContext 启动时
+    实盘缺任一条件保持关闭并记录原因；新增 `POST /api/live/enable` 双保险校验；前端设置页实盘卡片与
+    二次确认；MCP 只读反射仍不含实盘工具。
+  - S5-T09/T10：ChatView 回答元信息补「本轮/工具/花费/引用」；AuditView 增加 G1–G5 失败常驻
+    `blocked-banner`（已阻断 + 失败项）；theme/AppShell 增「高对比（WCAG AA）+ 简化导航」；
+    新增 `scripts/verify_ui_iron_law.py`（图标操作必须名称/用途 + 对比度校验）。
+  - S5-T11/T12：`verify_apk.py` 增 `mobile/apk-size-budget.json` 体积预算检查（超预算禁止分发）；
+    新增 `scripts/north_star_report.py` 汇总七项北极星指标（无法采集显式「未采集」不填 0）。
+- 用例：新增 `tests/test_s5_backend.py` 8 例；全量 pytest 通过；ruff 全绿；前端 `npm run build` 通过。
+- 问题与修复：
+  1. `wire_trading` 缺少 `Body` 导入导致 `NameError` → 补 `from fastapi import Body`。
+  2. `eval.metrics.null_rate` 初版把无 `value` 键的非 UNKNOWN 归因误算 null → 明确仅在标记 null/UNKNOWN/
+     unattributed 时计数。
+  3. UI 铁律门禁初版把 `{{ label }}` 插值按钮误判为无文本 → 保留插值并识别 `<slot>`；既有两个
+     组件通过，门禁零违规。
+  4. CI 新增路由/端点清单与基线变化导致既有 wiring/backup 用例失败 → 按有意变更更新断言。

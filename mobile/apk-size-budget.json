@@ -1,0 +1,7 @@
+{
+  "baseline_version": "1.1.6",
+  "baseline_bytes": 116725265,
+  "tolerance_ratio": 0.02,
+  "max_bytes": 119059770,
+  "note": "S5-T11 APK 体积预算：基线取 v1.1.6 发布包，允许小幅增长 2%；新增重依赖须先过本预算，超出即禁止分发。"
+}

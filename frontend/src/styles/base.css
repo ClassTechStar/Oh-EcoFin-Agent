@@ -80,3 +80,23 @@ html { scrollbar-width: thin; scrollbar-color: var(--border-default) transparent
 @media (max-width: 768px) {
   .desktop-only { display: none !important; }
 }
+
+/* S5-T10：高对比模式（WCAG AA ≥ 4.5:1，黑字白底/白字深底） */
+html.high-contrast {
+  --text-primary: #000000;
+  --text-secondary: #1a1a1a;
+  --text-muted: #262626;
+  --md-surface: #ffffff;
+  --md-surface-container-lowest: #ffffff;
+  --md-on-surface: #000000;
+}
+html.high-contrast[data-theme="dark"] {
+  --text-primary: #ffffff;
+  --text-secondary: #f2f2f2;
+  --text-muted: #d9d9d9;
+  --md-surface: #000000;
+  --md-surface-container-lowest: #000000;
+  --md-on-surface: #ffffff;
+}
+html.simple-nav .rail__adv-toggle,
+html.simple-nav .rail__item--adv { display: none !important; }

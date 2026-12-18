@@ -271,8 +271,19 @@ class AppContext:
         self.paper_open_equity = float(self.broker.initial_cash)
         self.live_connected = False
         self.live_gateway = None
+        self.live_guard_reasons: list[str] = []
         try:
-            self.live_gateway = build_live_gateway(self.settings)
+            from backend.security.live_guard import verify_live_config
+
+            if self.settings.execution.live_enabled:
+                live_ok, reasons = verify_live_config(self.settings.execution)
+                if not live_ok:
+                    self.live_guard_reasons = reasons
+                    logger.warning("实盘保持关闭（双保险未满足）：%s", "；".join(reasons))
+                else:
+                    self.live_gateway = build_live_gateway(self.settings)
+            else:
+                self.live_gateway = build_live_gateway(self.settings)
         except Exception:
             logger.exception("实盘通道装配失败（保持关闭）")
         self.registry = ToolRegistry()

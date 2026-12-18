@@ -36,7 +36,7 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
             load_key=lambda *a, **k: "", missing_required_keys=lambda *a, **k: [],
             loopback_clients=lambda: frozenset({"testclient"}))),
         [
-            "health", "capabilities",
+            "health", "capabilities", "mcp_connection", "diagnostics",
             "update_check", "update_apply", "update_status", "update_open",
             "create_session", "list_sessions", "get_messages",
             "llm_bindings", "secret_keys_status", "secret_keys_save",
@@ -62,6 +62,7 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
             "submit_feedback", "feedback_summary", "cost_summary",
             "memory_attribution_stats", "decision_history",
             "chat_stream", "chat", "resume", "debate_detail", "debate_resume",
+            "create_research_job", "research_job_events", "cancel_research_job",
         ],
         "/api/feedback/summary",
     ),
@@ -71,7 +72,7 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
             "signal_history", "signal_preview",
             "paper_quote", "paper_account", "paper_order", "paper_orders",
             "paper_risk_events", "paper_roll_day",
-            "live_status", "live_probe",
+            "live_status", "live_enable", "live_probe",
         ],
         "/api/live/status",
     ),
@@ -85,7 +86,8 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
     ),
     "reports": (
         lambda ctx, settings: wire_reports(ctx),
-        ["list_reports", "compose_report", "get_report", "export_report", "rerun_report"],
+        ["list_reports", "compose_report", "get_report", "export_report", "rerun_report",
+         "get_report_draft", "save_report_draft"],
         "/api/reports",
     ),
     "audit": (

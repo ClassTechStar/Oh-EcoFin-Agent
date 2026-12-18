@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 from pydantic import BaseModel, Field, ValidationError
 
 from backend.api.routing import ANALYSIS, RouteTable
@@ -51,10 +51,33 @@ def _norm_symbol(raw: str) -> str:
     return sym
 
 
+def register_live_enable(router: APIRouter, settings: Settings) -> None:
+    """实盘启用双保险（S5-T08）：设置页二次确认 + 配置文件签名，缺任一保持关闭。"""
+
+    @router.post("/api/live/enable")
+    async def live_enable(req: dict = Body(default={})):
+        from backend.security.live_guard import LIVE_CONFIRM_PHRASE, verify_live_config
+
+        phrase = str((req or {}).get("confirm_phrase") or "")
+        if phrase != LIVE_CONFIRM_PHRASE or not bool((req or {}).get("confirm_again")):
+            raise HTTPException(status_code=400, detail={
+                "code": "LIVE_CONFIRM_REQUIRED",
+                "message": "实盘启用需要设置页二次确认（口令 + 再次确认）",
+                "expected_phrase": LIVE_CONFIRM_PHRASE})
+        ok, reasons = verify_live_config(settings.execution, confirmation=phrase)
+        if not ok:
+            raise HTTPException(status_code=400, detail={
+                "code": "LIVE_GUARD_BLOCKED",
+                "message": "实盘双保险未满足：" + "；".join(reasons),
+                "reasons": reasons})
+        return {"ok": True, "live_ready": True,
+                "note": "二次确认与配置签名均通过；实盘适配器仍需重启装配",
+                "disclaimer": DISCLAIMER}
+
+
 def wire_trading(ctx: AppContext, settings: Settings) -> RouteTable:
     """装配交易域：不碰全局，只读取传入的依赖并返回路由表。"""
     router = APIRouter()
-
     def _paper_account(risk_level: str) -> dict:
         payload = account_payload(ctx.broker, ctx.snapshot, risk_level,
                                   ctx.paper_open_equity)
@@ -166,6 +189,7 @@ def wire_trading(ctx: AppContext, settings: Settings) -> RouteTable:
             "disclaimer": DISCLAIMER,
         }
 
+    register_live_enable(router, settings)
     @router.post("/api/live/probe")
     async def live_probe():
         if ctx.live_gateway is None:

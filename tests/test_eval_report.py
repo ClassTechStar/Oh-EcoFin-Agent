@@ -27,6 +27,7 @@ def _make_results(tmp_path: Path, *, mode: str = "mock", rows=None,
         encoding="utf-8")
     (out / "meta.json").write_text(json.dumps({
         "mode": meta_mode if meta_mode is not None else mode,
+        "protocol_version": "1.0.0",
         "configs": ["A"], "repeat": 2, "tasks": 3}), encoding="utf-8")
     name = md_name or f"ablation_20260101_000000{'_mock' if mode == 'mock' else ''}.md"
     text = "# 消融矩阵结果\n\n"

@@ -50,7 +50,7 @@ def test_backup_restore_roundtrip(tmp_path):
     manifest = verify_backup(archive)
     assert manifest["app"] == "oh-ecofin-agent"
     assert manifest["counts"] == {
-        "catalog_instruments": 1, "datasets": 1, "reports": 1}
+        "catalog_instruments": 1, "datasets": 1, "reports": 1, "mcp_calls": 0}
     paths = {item["path"] for item in manifest["files"]}
     assert {"finagent.db", "catalog/snapshot.json",
             "datasets/data.parquet", "reports/report.html"} <= paths

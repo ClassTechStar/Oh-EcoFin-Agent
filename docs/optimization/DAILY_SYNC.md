@@ -91,3 +91,42 @@
 - 待仓库所有者决定（不阻塞开发）：分支 `feat/deep-optimization-panache` 尚未推送；GitHub Actions 无法在
   本地运行，CI 相关改动（S0-T02 的门禁步骤、S5-T01 / S5-T02）目前只有本地验证，首次推送后需确认首跑结果。
   commit-msg 钩子为可选项，未在本克隆启用（启用方式见 TASKS.md §1）。
+
+## 2026-12-19（第二日）：S1 余项 + S2 + S3 + S4 + S5 全部完成
+
+### 今日完成
+
+- S1-T09（策略规则表）、S1-T10（因子去重流水）、S1-T11/T12/T13（辩论/ReAct/每日复盘状态机拆分）、
+  S1-T14/T15（度量 + 复杂度预算棘轮，基线 29 个存量函数只缩不涨）、S1-T16（agent.py 72%→98%、
+  app.py 94%→98% 行覆盖率，余下仅 main 入口与防御分支）。
+- S2-T01～T07：MCP 可信数据面（9 只读工具注解/协议文本/provenance/新工具/并发闸门/mcp_calls 审计/
+  零密钥启动断言/连接页/e2e 查数据→读报告→验哈希）。
+- S3-T01～T06：LessonsStore（证据必填、pending→validated/rejected、retired 永久、只读 validated）、
+  结算反思改登记 pending lesson 且不再直注 prompt、策略不可变版本 policy_version、归因 null 率与
+  Lessons 指标、脱敏诊断包 + Issue 模板。
+- S4-T01～T15：ResearchSessionStore 防抖落盘与 ReAct 检查点续跑、取消令牌、证据预算空转终止、
+  on_round 回调、报告草稿后端化 + expected_revision、研究作业 API/SSE/取消/哈希链账本/事件脱敏、
+  冷启动阶段 ready 字段 + 前端分段启动页 + 作业面板、RSS 与连接池观测、dataset_profile/analysis_run 缓存、
+  bench_startup 与 bench.yml 冷启动/内存项、Android 模拟器指标如实标注未实测。
+- S5-T01～T12：CI 路径过滤 + ruff 硬门禁 + 去重/清理失效 ignore、run-ci 标签门控 + CONTRIBUTING、
+  eval 确定性指标 + meta 协议版本化 + 宿主 rubric 脚本 + 信源权重敏感性、五场景 ScenarioProfile +
+  verify_scenarios + 合规词汇门禁、untrusted_ingest 提示注入防线与红队用例、实盘双保险（二次确认 +
+  HMAC 配置签名）、成本/证据可视化与已阻断常驻条、UI 铁律门禁 + 高对比/简化导航、APK 体积预算、
+  北极星七项指标汇总脚本（未采集显式标注）。
+- 质量数据：`ruff check backend scripts eval tests desktop` 全绿；全量 pytest 全部通过（含新增 S4/S5 用例）；
+  `verify_complexity_budget.py`、`verify_capabilities`、`verify_scenarios.py`、`verify_ui_iron_law.py`、
+  `npm run build` 均通过；路由金样更新至 73 条（有意新增：mcp/connection、diagnostics、report-drafts×2、
+  researchjobs×3、live/enable）。
+
+### 次日计划
+
+- 分支 `feat/deep-optimization-panache` 推送后观察 GitHub Actions 首跑（路径过滤 / `run-ci` 标签门控 /
+  bench 工作流），按实跑结果微调 CI 表达式。
+- Android 模拟器环境补测 S4-T09 指标并回填 `docs/bench/startup.md`（当前如实标注未实测）。
+- PR 描述附 `scripts/code_metrics.py --compare main..HEAD` 摘要；如需合并由仓库所有者执行。
+
+### 阻塞与需决策
+
+- 无代码阻塞。CI 工作流仅本地 YAML/脚本验证，无法在本机实际触发 GitHub Actions；分支尚未推送（沿用
+  「合并与推送由仓库所有者决定」约定，可按用户要求推送）。
+- Android 模拟器实测受本机环境限制未执行，已按「不编造」原则在 docs/bench 标注未采集。

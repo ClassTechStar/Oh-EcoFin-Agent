@@ -15,10 +15,28 @@ import MdChip from '../components/MdChip.vue'
 import MdIcon from '../components/MdIcon.vue'
 import MdButton from '../components/MdButton.vue'
 import UpdatePanel from '../components/UpdatePanel.vue'
+import ResearchJobPanel from '../components/ResearchJobPanel.vue'
 import { isAndroidNative, openReleaseLink } from '../update'
 import { useToast } from '../toast'
 
-const { mode, accent } = useTheme()
+const { mode, accent, highContrast, simplifyNav, theme } = useTheme()
+const livePhrase = ref('')
+const liveConfirming = ref(false)
+
+// S5-T08：实盘启用双保险（设置页二次确认 + 配置文件签名由后端校验）
+async function requestLiveEnable() {
+  if (!window.confirm('确认启用实盘通道？实盘涉及真实资金，需要二次确认。')) return
+  if (!window.confirm('再次确认：已了解实盘风险并持有有效签名配置？')) return
+  try {
+    const res: any = await api.liveEnable({
+      confirm_phrase: livePhrase.value.trim(),
+      confirm_again: true
+    })
+    show(res.live_ready ? '二次确认与配置签名均通过' : '实盘双保险未满足，保持关闭', res.live_ready ? 'success' : 'error')
+  } catch (e: any) {
+    show(`实盘保持关闭：${e?.message || e}`, 'error')
+  }
+}
 const health = ref<any>(null)
 const { show } = useToast()
 const autoRefresh = ref(true)
@@ -264,6 +282,16 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
           <MdSwitch :model-value="elderMode" label="长辈模式"
                     @update:model-value="(v: boolean) => setElder(v)" />
         </div>
+        <div class="field">
+          <span>高对比模式（WCAG AA）</span>
+          <MdSwitch :model-value="highContrast" label="高对比模式"
+                    @update:model-value="(v: boolean) => theme.setHighContrast(v)" />
+        </div>
+        <div class="field">
+          <span>简化导航（只保留核心入口）</span>
+          <MdSwitch :model-value="simplifyNav" label="简化导航"
+                    @update:model-value="(v: boolean) => theme.setSimplifyNav(v)" />
+        </div>
         <p class="hint-line">设置保存在本地浏览器；三端（桌面/移动/浏览器）同源生效。长辈模式配合「投顾合规」页的语音/点选测评，面向爸妈辈用户。</p>
       </MdCard>
 
@@ -314,6 +342,29 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
             <MdButton variant="outlined" small @click="openDesktopDownload">下载桌面版</MdButton>
           </div>
         </template>
+      </MdCard>
+
+      <!-- 研究作业（S4-T05/T07）：后台任务进度与取消入口 -->
+      <MdCard variant="filled" class="setting-card" id="research-jobs">
+        <h2>研究作业</h2>
+        <ResearchJobPanel />
+        <p class="hint-line">长研究任务在后台执行：实时显示轮次、工具与费用，取消在下一轮生效；事件摘要经脱敏。</p>
+      </MdCard>
+
+      <!-- 实盘通道双保险（S5-T08）：二次确认口令 + 配置文件签名 -->
+      <MdCard variant="filled" class="setting-card" id="live-guard">
+        <h2>实盘通道（双保险）</h2>
+        <p class="hint-line">
+          实盘出厂关闭。启用必须同时满足：设置页二次确认（输入口令 ENABLE_LIVE_TRADING 并两次确认）
+          + 配置文件有效 HMAC 签名；缺任一条件实盘保持关闭，MCP 任何版本不暴露实盘工具。
+        </p>
+        <div class="key-row__input">
+          <input v-model="livePhrase" class="key-input" type="password" autocomplete="off"
+                 placeholder="输入 ENABLE_LIVE_TRADING 后点击启用" aria-label="实盘启用二次确认口令" />
+          <MdButton variant="outlined" small :disabled="liveConfirming" @click="requestLiveEnable">
+            启用实盘（需二次确认）
+          </MdButton>
+        </div>
       </MdCard>
 
       <!-- 版本与更新（GitHub Release：启动自动检查 + 用户确认后下载安装） -->

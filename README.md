@@ -145,6 +145,11 @@ HITHINK_FINANCE_API_KEY=<your-api-key>
 - **许可证扫描**：`python scripts/check_licenses.py` 输出 allowed/review/exception/conflict；GPL 依赖（backtrader/ecos）进入显式例外清单，CI 以 conflict 为失败门禁；
 - **性能基准**：`python scripts/bench_core.py --rounds 30 --limit-ms 2000` 用 5 万行数据集与 2 万目录记录测核心接口 P50/P95，结果落 JSON 便于答辩留档；报告组合（三格式并行渲染）目标 P95 <800ms；
 - **代码结构与复杂度预算**：`python scripts/code_metrics.py --compare main..HEAD` 列出两提交间新增/删除/恶化/改善的函数，PR 描述请附上该摘要并说明是否触碰基线；`python scripts/verify_complexity_budget.py` 守护复杂度 ≤20 / 嵌套 ≤4 / 跨度 ≤120，存量超预算函数登记在 `docs/optimization/complexity_baseline.json` 且只允许缩小（拆分后运行 `--update` 收缩），CI 以同一脚本为失败门禁；
+- **CI 路径过滤与标签门控**：`ci.yml` 先按路径分流（backend/frontend/mobile/desktop/docs-only），`ruff` 为硬门禁；Android 构建、Windows 安装包与 `bench.yml` 需 PR 带 `run-ci` 标签才批准，**新提交需重打标签**（详见 `CONTRIBUTING.md`）；
+- **场景化配置**：`backend/scenarios.py` 提供课堂演示 / 个人研究 / 离线无网 / 低端 Android / 合规审查五种 `ScenarioProfile`，`python scripts/verify_scenarios.py` 跑五场景金样与合规词汇门禁；
+- **评测协议**：确定性指标（准确率/引用覆盖率/成本/轮数/null 率）在 `eval/metrics.py` 仓内计算，`eval/results/meta.json` 带 `protocol_version`；LLM 可读性 rubric 只在宿主 `scripts/host_llm_rubric.py` 运行，不进 CI；
+- **提示注入与实盘双保险**：外部/入库文本标 `untrusted_ingest`（引用不等于指令）；实盘启用需设置页二次确认 + 配置文件 HMAC 签名，缺任一条件保持关闭，MCP 永不暴露实盘；
+- **UI 与体积门禁**：`python scripts/verify_ui_iron_law.py` 检查图标操作有名称/用途与高对比 WCAG AA；`scripts/verify_apk.py` 带 APK 体积预算（`mobile/apk-size-budget.json`）；`python scripts/north_star_report.py` 汇总北极星七项指标（未采集项显式标注，不填 0）；
 - **MCP 适配**：`python scripts/mcp_server.py` 以 stdio JSON-RPC 暴露只读工具（目录检索/数据集列表与画像/分析模块/SQL），不启动 LLM、不暴露密钥。
 
 ## 自由代码隔离沙箱（P3）

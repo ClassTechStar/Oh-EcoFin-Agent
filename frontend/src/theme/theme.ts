@@ -66,6 +66,8 @@ function syncSystemBars(dark: boolean): void {
 function apply(accent: AccentPreset, dark: boolean): void {
   const root = document.documentElement
   root.setAttribute('data-theme', dark ? 'dark' : 'light')
+  root.classList.toggle('high-contrast', !!state.highContrast)
+  root.classList.toggle('simple-nav', !!state.simplifyNav)
   syncSystemBars(dark)
   const [r, g, b] = hexToRgb(accentHex(accent, dark))
   const rs = root.style
@@ -80,6 +82,8 @@ function apply(accent: AccentPreset, dark: boolean): void {
 const state = {
   mode: load().mode as ThemeMode,
   accent: load().accent as AccentPreset,
+  highContrast: localStorage.getItem('oh-ecofin.high_contrast') === '1',
+  simplifyNav: localStorage.getItem('oh-ecofin.simple_nav') === '1',
   listeners: new Set<() => void>(),
 }
 
@@ -116,6 +120,18 @@ export const theme = {
     persist()
     render()
   },
+  setHighContrast(value: boolean): void {
+    state.highContrast = value
+    localStorage.setItem('oh-ecofin.high_contrast', value ? '1' : '0')
+    render()
+  },
+  setSimplifyNav(value: boolean): void {
+    state.simplifyNav = value
+    localStorage.setItem('oh-ecofin.simple_nav', value ? '1' : '0')
+    render()
+  },
+  get highContrast(): boolean { return state.highContrast },
+  get simplifyNav(): boolean { return state.simplifyNav },
   subscribe(fn: () => void): () => void {
     state.listeners.add(fn)
     return () => state.listeners.delete(fn)
@@ -129,11 +145,15 @@ export function useTheme() {
   const mode = ref<ThemeMode>(state.mode)
   const accent = ref<AccentPreset>(state.accent)
   const isDark = ref(theme.isDark)
+  const highContrast = ref(theme.highContrast)
+  const simplifyNav = ref(theme.simplifyNav)
   const unsub = theme.subscribe(() => {
     mode.value = state.mode
     accent.value = state.accent
     isDark.value = theme.isDark
+    highContrast.value = theme.highContrast
+    simplifyNav.value = theme.simplifyNav
   })
   onUnmounted(unsub)
-  return { mode, accent, isDark, theme }
+  return { mode, accent, isDark, highContrast, simplifyNav, theme }
 }

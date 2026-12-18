@@ -40,6 +40,20 @@ def settle_return(close_series: pd.Series, anchor_date: str, horizon_days: int,
     return ret, str(s.index[target])[:10]
 
 
+def _register_reflection_lesson(store, decision: dict, reflection: str) -> None:
+    """S3-T03：结算反思登记为 pending lesson（单样本不进 prompt）。"""
+    try:
+        from backend.memory.lessons import LessonsStore
+
+        database = getattr(store, "db", None)
+        if database is not None:
+            LessonsStore(database).record_reflection(
+                decision["id"], str(decision.get("symbol") or ""), reflection)
+    except Exception:
+        logger.warning("结算反思登记 lesson 失败: decision #%s", decision.get("id"),
+                       exc_info=True)
+
+
 async def settle_pending(store: DecisionStore, get_close_fn, gateway,
                          calendar=None, max_reflections: int = 5,
                          *, attribution_gateway=None, attribute: bool = True,
@@ -104,17 +118,7 @@ async def settle_pending(store: DecisionStore, get_close_fn, gateway,
                 # 兼容仅实现 DecisionStore 协议的轻量测试桩。
                 store.mark_settled(d["id"], actual_return, reflection)
             if reflection:
-                # S3-T03：结算反思登记为 pending lesson（单样本不进 prompt）。
-                try:
-                    from backend.memory.lessons import LessonsStore
-
-                    database = getattr(store, "db", None)
-                    if database is not None:
-                        LessonsStore(database).record_reflection(
-                            d["id"], str(d.get("symbol") or ""), reflection)
-                except Exception:
-                    logger.warning("结算反思登记 lesson 失败: decision #%s", d.get("id"),
-                                   exc_info=True)
+                _register_reflection_lesson(store, d, reflection)
             attribution_record = None
             if attribution_enabled:
                 try:
