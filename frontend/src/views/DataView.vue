@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 数据分析工作台（M4）：数据集选择 → 模块参数 → 确定性结果 + ECharts 图表。
  *  导出 PNG/HTML 均由前端完成（HTML 内嵌 PNG 与数据表，无外部 CDN）。 */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api } from '../sse'
 import { useToast } from '../toast'
 import MdButton from '../components/MdButton.vue'
@@ -55,6 +55,11 @@ const reportTitle = ref('数据分析报告')
 const reportSubtitle = ref('')
 const composing = ref(false)
 const composed = ref<any>(null)
+// S4-T04：报告草稿后端化（草稿表 + revision 乐观锁）
+const DRAFT_ID = 'data'
+const draftRevision = ref(0)
+const draftLoading = ref(false)
+let draftTimer: number | undefined
 
 const dataset = computed(() => datasets.value.find(d => d.dataset_id === datasetId.value))
 const currentModule = computed(() => modules.value.find(m => m.name === moduleName.value))
@@ -130,6 +135,60 @@ async function run() {
   }
 }
 
+function draftBlocks() {
+  return draft.value.map(item => ({
+    type: 'analysis',
+    title: item.title,
+    dataset_id: item.dataset_id,
+    datasetName: item.datasetName,
+    module: item.module,
+    params: item.params,
+    version: item.version
+  }))
+}
+
+async function loadDraft() {
+  draftLoading.value = true
+  try {
+    const data = await api.reportDraft(DRAFT_ID)
+    draft.value = (data.blocks || []).map((block: any) => ({
+      ...block, _key: JSON.stringify(block)
+    }))
+    reportTitle.value = data.title || '数据分析报告'
+    reportSubtitle.value = data.subtitle || ''
+    draftRevision.value = data.revision || 0
+    await nextTick()
+  } catch { /* 后端未启动时保留本地状态 */ }
+  finally { draftLoading.value = false }
+}
+
+function scheduleDraftSave() {
+  if (draftLoading.value) return
+  if (draftTimer) window.clearTimeout(draftTimer)
+  draftTimer = window.setTimeout(() => { void saveDraft() }, 400)
+}
+
+async function saveDraft() {
+  if (draftLoading.value) return
+  try {
+    const res = await api.saveReportDraft(DRAFT_ID, {
+      title: reportTitle.value,
+      subtitle: reportSubtitle.value,
+      blocks: draftBlocks(),
+      expected_revision: draftRevision.value
+    })
+    draftRevision.value = res.revision
+  } catch (e: any) {
+    const msg = String(e?.message || e)
+    if (msg.includes('revision_conflict') || msg.includes('409') || msg.includes('版本冲突')) {
+      show('草稿版本冲突：已被其他页面更新，已刷新为服务器最新版本', 'error')
+      await loadDraft()
+    }
+  }
+}
+
+watch([draft, reportTitle, reportSubtitle], scheduleDraftSave, { deep: true })
+
 function addToReport() {
   if (!result.value) return
   const block = {
@@ -168,18 +227,12 @@ async function composeReport() {
   }
   composing.value = true
   try {
-    const blocks = draft.value.map(item => ({
-      type: 'analysis',
-      title: item.title,
-      dataset_id: item.dataset_id,
-      module: item.module,
-      params: item.params,
-      version: item.version
-    }))
+    if (draftTimer) window.clearTimeout(draftTimer)
+    await saveDraft()  // 破坏性操作（生成报告）前先确认草稿已落盘
     composed.value = await api.composeReport({
       title: reportTitle.value,
       subtitle: reportSubtitle.value,
-      blocks
+      blocks: draftBlocks()
     })
     show('报告已生成（HTML / Word / Excel）')
   } catch (e: any) {
@@ -282,6 +335,7 @@ watch(datasetId, () => { result.value = null })
 watch([reportTitle, reportSubtitle], () => { composed.value = null })
 
 onMounted(async () => {
+  void loadDraft()
   try {
     const [moduleRes] = await Promise.all([api.analysisModules(), loadDatasets()])
     modules.value = moduleRes.modules || []

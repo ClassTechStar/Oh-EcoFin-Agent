@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import time
 from dataclasses import dataclass, field
@@ -132,6 +133,14 @@ class LLMGateway:
         # 绑定关系（model id / base_url / key_name）唯一来源：LLMConfig.bindings()
         self.bindings = cfg.bindings()
         self.models = {tier: b["model"] for tier, b in self.bindings.items()}
+        # S4-T13：LLM 客户端连接池并发上限 2（观测字段供 /health 与测试）
+        import asyncio as _asyncio
+
+        self._pool_max = 2
+        self._pool_semaphore = _asyncio.Semaphore(self._pool_max)
+        self._pool_active = 0
+        self._pool_peak = 0
+        self._pool_calls = 0
         self.clients = {
             "primary": AsyncOpenAI(
                 base_url=self.bindings["primary"]["base_url"], api_key=glm_key or "missing",
@@ -150,11 +159,36 @@ class LLMGateway:
         b = self.bindings.get(tier, {})
         return f"{tier}={b.get('model', '?')} @ {b.get('base_url', '?')}"
 
+    def pool_stats(self) -> dict:
+        return {"max_concurrency": self._pool_max, "active": self._pool_active,
+                "peak": self._pool_peak, "calls": self._pool_calls,
+                "reused_clients": sorted(self.clients)}
+
+    @contextlib.asynccontextmanager
+    async def _pool_slot(self):
+        async with self._pool_semaphore:
+            self._pool_active += 1
+            self._pool_calls += 1
+            self._pool_peak = max(self._pool_peak, self._pool_active)
+            try:
+                yield
+            finally:
+                self._pool_active -= 1
+
     async def chat(self, messages: list[dict], tools: list[dict] | None = None,
                    tier: str = "primary", *, session_id: str = "", role: str = "chat",
                    stream_cb: StreamCallback | None = None,
                    temperature: float = 0.3) -> LLMResult:
-        """统一入口：tier 路由 + 成本熔断 + 降级链。"""
+        """统一入口：连接池并发上限 2 + tier 路由 + 成本熔断 + 降级链。"""
+        async with self._pool_slot():
+            return await self._chat_impl(
+                messages, tools, tier, session_id=session_id, role=role,
+                stream_cb=stream_cb, temperature=temperature)
+
+    async def _chat_impl(self, messages: list[dict], tools: list[dict] | None = None,
+                         tier: str = "primary", *, session_id: str = "", role: str = "chat",
+                         stream_cb: StreamCallback | None = None,
+                         temperature: float = 0.3) -> LLMResult:
         await self.cost_ledger.guard(tier)
         try:
             return await self._call(tier, messages, tools, stream_cb, session_id, role, temperature)
@@ -265,7 +299,16 @@ class LLMGateway:
     async def simple(self, messages: list[dict], tier: str = "economy",
                      *, session_id: str = "", role: str = "aux",
                      temperature: float = 0.3, max_tokens: int | None = None) -> str:
-        """无工具的一次性调用（摘要/标题/反思等模板化场景）。"""
+        """无工具的一次性调用（摘要/标题/反思等模板化场景）；共享连接池并发上限 2。"""
+        async with self._pool_slot():
+            return await self._simple_impl(
+                messages, tier, session_id=session_id, role=role,
+                temperature=temperature, max_tokens=max_tokens)
+
+    async def _simple_impl(self, messages: list[dict], tier: str = "economy",
+                           *, session_id: str = "", role: str = "aux",
+                           temperature: float = 0.3,
+                           max_tokens: int | None = None) -> str:
         await self.cost_ledger.guard(tier)
         client = self.clients[tier]
         model = self.models[tier]

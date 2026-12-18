@@ -113,6 +113,11 @@ class RunBudget:
     keep_recent_messages: int = 12
     tool_result_tokens: int = 2000
     total_tool_tokens: int = 12000
+    cancelled: bool = False
+
+    def cancel(self) -> None:
+        """取消令牌：在下一轮规划前生效（S4-T05）；frozen 数据类经 object.__setattr__ 置位。"""
+        object.__setattr__(self, "cancelled", True)
 
     @classmethod
     def from_config(cls, cfg, *, max_rounds: int = 12) -> RunBudget:

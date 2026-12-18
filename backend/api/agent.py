@@ -80,6 +80,109 @@ def _extract_symbol(text: str) -> str:
     return m.group(0) if m else ""
 
 
+def _augment_attribution_result(result: dict, ctx: AppContext, symbol: str,
+                                category: str) -> dict:
+    """S3-T05：附加 accuracy=null（缺人工标注）、归因 null 率与 Lessons 指标。"""
+    total = int(result.get("total") or 0)
+    unattributed = int(result.get("unattributed") or 0)
+    null_rate = round(unattributed / total, 6) if total else None
+    try:
+        from backend.memory.lessons import LessonsStore
+
+        lessons_stats = LessonsStore(ctx.db).stats(symbol=symbol, scenario=category)
+    except Exception:
+        lessons_stats = {"total": 0, "validated": 0, "readable": 0,
+                         "hit_rate": None, "unavailable": True}
+    result.update({
+        "accuracy": None, "accuracy_sample_count": 0,
+        "accuracy_status": "unavailable_without_human_labels",
+        "accuracy_note": "尚无人工标注的归因正确性样本，accuracy 为 null（不是 0）。",
+        "null_count": unattributed, "null_rate": null_rate,
+        "null_rate_curve": [{"scenario": category or "ALL", "total": total,
+                             "null_count": unattributed, "null_rate": null_rate,
+                             "accuracy": None}],
+        "lessons": lessons_stats,
+        "thresholds": {"lessons_consistency": 0.6, "lessons_min_samples": 3,
+                       "source": "backend/memory/lessons.py DEFAULT_* 常量（eval 标定入口）"},
+        "disclaimer": "归因仅用于复盘教学，不代表投资建议；样本量与收益均值"
+                      "不构成未来表现或准确率保证。",
+    })
+    return result
+
+
+def register_research_job_routes(router: APIRouter, ctx: AppContext, *,
+                                 sse_headers=None) -> None:
+    """研究作业模型（S4-T05/T06）：后台任务 + SSE 事件 + 取消 + 账本。"""
+
+    def _job_manager():
+        manager = getattr(ctx, "job_manager", None)
+        if manager is None:
+            from backend.engine.research_jobs import ResearchJobManager
+
+            manager = ResearchJobManager(ctx.db)
+            ctx.job_manager = manager
+        if ctx.react is not None:
+            manager.bind_engine(ctx.react)
+        return manager
+
+    headers = sse_headers or (lambda: {"X-Accel-Buffering": "no",
+                                       "Cache-Control": "no-store",
+                                       "Connection": "keep-alive"})
+
+    @router.post("/api/researchjobs")
+    async def create_research_job(req: dict = Body(default={})):
+        question = str((req or {}).get("question") or "").strip()
+        if not question:
+            raise HTTPException(422, "question 不能为空")
+        if ctx.react is None:
+            raise HTTPException(503, "智能体引擎未就绪")
+        manager = _job_manager()
+        job = manager.create_job(
+            ctx.react, question, mode=str((req or {}).get("mode") or "chat"),
+            session_id=str((req or {}).get("session_id") or ""))
+        return {"ok": True, "job_id": job.job_id, "status": job.status,
+                "events_url": f"/api/researchjobs/{job.job_id}/events"}
+
+    @router.get("/api/researchjobs/{job_id}/events")
+    async def research_job_events(job_id: str):
+        manager = _job_manager()
+        job = manager.get(job_id)
+        if job is None:
+            raise HTTPException(404, detail={
+                "code": "JOB_NOT_FOUND", "message": f"作业不存在: {job_id}"})
+
+        async def gen():
+            index = 0
+            while True:
+                while index < len(job.events):
+                    item = job.events[index]
+                    index += 1
+                    yield (f"id: {item.get('seq', index)}\n"
+                           f"event: {item.get('type', 'message')}\n"
+                           f"data: {json.dumps(item, ensure_ascii=False)}\n\n")
+                if job.status in ("completed", "failed", "cancelled"):
+                    break
+                queue = job.subscribe()
+                try:
+                    await asyncio.wait_for(queue.get(), timeout=5)
+                except TimeoutError:
+                    yield ": ping\n\n"
+                finally:
+                    job.unsubscribe(queue)
+
+        return StreamingResponse(gen(), media_type="text/event-stream",
+                                 headers=headers())
+
+    @router.delete("/api/researchjobs/{job_id}")
+    async def cancel_research_job(job_id: str):
+        manager = _job_manager()
+        job = manager.cancel(job_id)
+        if job is None:
+            raise HTTPException(404, detail={
+                "code": "JOB_NOT_FOUND", "message": f"作业不存在: {job_id}"})
+        return {"ok": True, "job_id": job.job_id, "status": job.status}
+
+
 def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
     """装配智能体域：不碰全局，只读取传入的依赖并返回路由表。"""
     router = APIRouter()
@@ -181,43 +284,7 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
                 "hint": "请检查 symbol/category/status/日期等过滤参数；"
                         "category 仅支持 DATA_STALE/DEBATE_BIAS/FORMULA_MISFIT/UNKNOWN。",
             }) from e
-        # 当前表没有人工正确性标注字段，不能把模型自评分或收益正负包装成准确率。
-        total = int(result.get("total") or 0)
-        unattributed = int(result.get("unattributed") or 0)
-        null_rate = round(unattributed / total, 6) if total else None
-        try:
-            from backend.memory.lessons import LessonsStore
-
-            lessons_stats = LessonsStore(ctx.db).stats(
-                symbol=symbol, scenario=category)
-        except Exception:
-            lessons_stats = {"total": 0, "validated": 0, "readable": 0,
-                             "hit_rate": None, "unavailable": True}
-        result.update({
-            "accuracy": None,
-            "accuracy_sample_count": 0,
-            "accuracy_status": "unavailable_without_human_labels",
-            "accuracy_note": "尚无人工标注的归因正确性样本，accuracy 为 null（不是 0）。",
-            # S3-T05：归因 null 率入指标（宁可 null 不乱猜）；与 Lessons 命中率同看。
-            "null_count": unattributed,
-            "null_rate": null_rate,
-            "null_rate_curve": [{
-                "scenario": category or "ALL",
-                "total": total,
-                "null_count": unattributed,
-                "null_rate": null_rate,
-                "accuracy": None,
-            }],
-            "lessons": lessons_stats,
-            "thresholds": {
-                "lessons_consistency": 0.6,
-                "lessons_min_samples": 3,
-                "source": "backend/memory/lessons.py DEFAULT_* 常量（eval 标定入口）",
-            },
-            "disclaimer": "归因仅用于复盘教学，不代表投资建议；样本量与收益均值"
-                          "不构成未来表现或准确率保证。",
-        })
-        return result
+        return _augment_attribution_result(result, ctx, symbol, category)
 
     @router.get("/api/decisions/{symbol}")
     async def decision_history(symbol: str):
@@ -522,5 +589,7 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
                 "confidence_penalty": result.get("confidence_penalty", 0.0),
                 "verification_note": result.get("verification_note", ""),
                 "verification_required": result.get("verification_required")}
+
+    register_research_job_routes(router, ctx)
 
     return RouteTable("agent", router, stage=AGENT)

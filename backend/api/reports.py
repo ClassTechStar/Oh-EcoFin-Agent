@@ -11,11 +11,20 @@ from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from backend.api.routing import ANALYSIS, RouteTable
 from backend.engine.prompts import DISCLAIMER
+from backend.reports.drafts import DraftConflictError, ReportDraftStore
 from backend.reports.models import ReportAuditError, ReportComposeRequest, ReportError
 from backend.reports.service import MEDIA_TYPES
+
+
+class ReportDraftRequest(BaseModel):
+    title: str = Field("数据分析报告", max_length=200)
+    subtitle: str = Field("", max_length=400)
+    blocks: list[dict] = Field(default_factory=list, max_length=100)
+    expected_revision: int | None = Field(None, ge=0)
 
 if TYPE_CHECKING:
     from backend.app import AppContext
@@ -73,6 +82,32 @@ def wire_reports(ctx: AppContext) -> RouteTable:
             raise HTTPException(status_code=400, detail={
                 "code": e.code, "message": str(e), "hint": e.hint}) from e
         return {**result, "disclaimer": DISCLAIMER}
+
+    # ---------- 报告草稿（S4-T03）：后端草稿表 + revision 乐观锁 ----------
+
+    @router.get("/api/report-drafts/{draft_id}")
+    async def get_report_draft(draft_id: str):
+        store = ReportDraftStore(ctx.db)
+        draft = await asyncio.to_thread(store.get, draft_id)
+        if draft is None:
+            return {"draft_id": draft_id, "title": "", "subtitle": "",
+                    "blocks": [], "revision": 0, "updated_at": "",
+                    "disclaimer": DISCLAIMER}
+        return {**draft, "disclaimer": DISCLAIMER}
+
+    @router.put("/api/report-drafts/{draft_id}")
+    async def save_report_draft(draft_id: str, req: ReportDraftRequest):
+        store = ReportDraftStore(ctx.db)
+        try:
+            draft = await asyncio.to_thread(
+                store.save, draft_id, title=req.title, subtitle=req.subtitle,
+                blocks=req.blocks, expected_revision=req.expected_revision)
+        except DraftConflictError as e:
+            raise HTTPException(status_code=409, detail={
+                "code": "revision_conflict", "message": str(e),
+                "current_revision": e.current_revision,
+                "expected_revision": e.expected_revision}) from e
+        return {**draft, "disclaimer": DISCLAIMER}
 
     return RouteTable("reports", router, stage=ANALYSIS)
 

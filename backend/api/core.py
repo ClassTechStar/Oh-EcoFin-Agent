@@ -25,6 +25,7 @@ from backend.capabilities import capability_payload, current_runtime
 from backend.config import Settings
 from backend.engine.prompts import DISCLAIMER
 from backend.mcp.connection import connection_payload
+from backend.ops.startup import health_stage_payload, memory_payload
 from backend.ops.updater import LOOPBACK_HOSTS, UPDATE_REQUEST_HEADER, UpdateError
 from backend.platform import is_android
 from backend.security.keyring_loader import KEY_ENV_MAP
@@ -56,6 +57,32 @@ class UpdateOpenLinkRequest(BaseModel):
     """应用内更新：请求用系统浏览器打开发布页/下载页（服务端再做主机白名单校验）。"""
 
     url: str = Field(..., min_length=8, max_length=2048)
+
+
+def _attach_health_runtime(payload: dict, ctx: AppContext) -> None:
+    """S4-T08/T10：健康响应附加冷启动阶段、RSS 采样与 LLM 连接池观测。"""
+    payload.update(health_stage_payload(ctx))
+    payload["memory"] = memory_payload()
+    gateway = getattr(ctx, "gateway", None)
+    if gateway is not None and hasattr(gateway, "pool_stats"):
+        payload["llm_pool"] = gateway.pool_stats()
+
+
+def register_connection_routes(router: APIRouter, ctx: AppContext) -> None:
+    """注册「连接 AI 客户端 / 脱敏诊断包」两个只读端点（独立于 wire_core 主体）。"""
+
+    @router.get("/api/mcp/connection")
+    async def mcp_connection():
+        """「连接 AI 客户端」配置：桌面端可复制 stdio 配置（不含密钥），Web/安卓只给下载链接。"""
+        return connection_payload()
+
+    @router.get("/api/diagnostics")
+    async def diagnostics():
+        """脱敏诊断包（S3-T06）：版本 / 能力矩阵 / 最近失败作业 / 成本统计，不含密钥与对话。"""
+        from backend.ops.diagnostics import build_diagnostics
+
+        return build_diagnostics(
+            ctx.settings, ctx.db, update_supported=ctx.updater.install_supported)
 
 
 @dataclass(frozen=True)
@@ -172,30 +199,17 @@ def wire_core(ctx: AppContext, settings: Settings, deps: CoreDeps) -> RouteTable
                     "token": ctx.lan_token,
                     "connect_url": f"http://{host}:{settings.server.port}/?t={ctx.lan_token}",
                 }
+        _attach_health_runtime(payload, ctx)
         payload["disclaimer"] = DISCLAIMER
         return payload
 
     # ---------- 三端能力矩阵（深度优化 §9）：声明矩阵 + 各端在本运行时下的实际能力 ----------
-
     @router.get("/api/capabilities")
     async def capabilities():
-        payload = capability_payload(current_runtime(
-            update_supported=ctx.updater.install_supported))
+        payload = capability_payload(current_runtime(update_supported=ctx.updater.install_supported))
         payload["disclaimer"] = DISCLAIMER
         return payload
-
-    @router.get("/api/mcp/connection")
-    async def mcp_connection():
-        """「连接 AI 客户端」配置：桌面端可复制 stdio 配置（不含密钥），Web/安卓只给下载链接。"""
-        return connection_payload()
-
-    @router.get("/api/diagnostics")
-    async def diagnostics():
-        """脱敏诊断包（S3-T06）：版本 / 能力矩阵 / 最近失败作业 / 成本统计，不含密钥与对话。"""
-        from backend.ops.diagnostics import build_diagnostics
-
-        return build_diagnostics(
-            settings, ctx.db, update_supported=ctx.updater.install_supported)
+    register_connection_routes(router, ctx)
 
     # ---------- 应用内更新（v1.1.5）：检查 / 安装 / 进度 ----------
 

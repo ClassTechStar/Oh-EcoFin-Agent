@@ -16,6 +16,7 @@ ask_user 挂起为 waiting_user；异常/预算耗尽 → failed。
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -88,6 +89,9 @@ class _TurnState:
     text_answer: str = ""
     last_text: str = ""
     last_context_tokens: int = 0
+    evidence_ids: set[str] = field(default_factory=set)
+    empty_rounds: int = 0
+    total_rounds: int = 0
 
 
 #: plan 事件生成（economy，1 次调用，≤3 步 ≤100 token）
@@ -136,7 +140,9 @@ class ReActEngine:
                  run_store: RunStore | None = None,
                  tool_store: ToolCallStore | None = None,
                  plan_enabled: bool = True,
-                 self_critique_enabled: bool = True):
+                 self_critique_enabled: bool = True,
+                 research_store=None,
+                 on_round=None):
         self.gw = gateway
         self.registry = registry
         self.ask_manager = ask_manager
@@ -145,6 +151,8 @@ class ReActEngine:
         self.tool_store = tool_store
         self.plan_enabled = plan_enabled
         self.self_critique_enabled = self_critique_enabled
+        self.research_store = research_store
+        self.on_round = on_round
         self._last_report: dict | None = None
 
     # ---------- 主循环 ----------
@@ -173,9 +181,10 @@ class ReActEngine:
             charts_emitted=[],
         )
         self._last_report: dict | None = None
+        start_round = self._restore_research_session(state, task)
 
         try:
-            for round_no in range(1, self.budget.max_rounds + 1):
+            for round_no in range(start_round, self.budget.max_rounds + 1):
                 terminal = await self._planning_step(state, round_no)
                 if terminal is not None:
                     return terminal
@@ -187,10 +196,14 @@ class ReActEngine:
                 if handled:
                     if terminal is not None:
                         return terminal
+                    self._save_checkpoint(state, round_no + 1)
                     continue
                 if resp.tool_calls:
-                    await self._act_and_observe(state, resp)
+                    terminal = await self._after_tool_round(state, resp, round_no)
+                    if terminal is not None:
+                        return terminal
                     continue
+                await self._notify_round(state, round_no)
                 return self._answer(state, resp)
 
             message = f"轮次上限({self.budget.max_rounds})，任务未完成"
@@ -224,13 +237,30 @@ class ReActEngine:
                                           self_critique=critique)
                 except Exception:
                     logger.exception("agent_runs 结束记录失败")
+            if self.research_store is not None:
+                try:
+                    status = "completed" if run.stop_reason == "answer" else "interrupted"
+                    self.research_store.set_status(task.session_id, status)
+                except Exception:
+                    logger.exception("研究会话状态落盘失败")
 
     # ---------- ReAct 状态机 handler ----------
 
     async def _planning_step(self, state: _TurnState, round_no: int) -> dict | None:
-        """规划阶段：切换状态 + 上下文压缩/预算检查；返回终态 payload 或 None。"""
+        """规划阶段：取消令牌 + 状态切换 + 上下文压缩/预算检查。"""
         run, stream = state.run, state.stream
         run.rounds = round_no
+        if self.budget.cancelled:
+            message = "任务已被用户取消"
+            self._emit(stream, "error", {
+                "code": "CANCELLED", "message": message, "recoverable": False})
+            return self._finish(
+                run, stream, state.usage, state.tool_stats,
+                stop_reason="cancelled", error=message,
+                final_text=self._wrap_up(state.last_text),
+                charts=state.charts_emitted, truncated=True,
+                context_tokens=state.last_context_tokens,
+                evidence_stats=self._evidence_stats(state))
         if run.state != RunState.PLANNING:
             self._transition(run, RunState.PLANNING, stream)
         fit = fit_context(
@@ -330,14 +360,60 @@ class ReActEngine:
         return True, None
 
     async def _act_and_observe(self, state: _TurnState, resp) -> None:
-        """执行阶段：并行/串行派发工具并把观察结果写回对话。"""
+        """执行阶段：并行/串行派发工具并把观察结果写回对话；统计新增证据。"""
         run, stream = state.run, state.stream
         self._transition(run, RunState.ACTING, stream)
+        before = len(state.messages)
         state.messages.append(self._assistant_tool_msg(resp))
         await self._dispatch_tools(
             resp, state.messages, state.task, stream, state.tool_stats,
             state.charts_emitted, run)
         self._transition(run, RunState.OBSERVING, stream)
+        state.total_rounds += 1
+        new_ids = self._evidence_from_messages(state.messages[before:])
+        new_ids -= state.evidence_ids
+        if new_ids:
+            state.evidence_ids.update(new_ids)
+            state.empty_rounds = 0
+        else:
+            state.empty_rounds += 1
+
+    @staticmethod
+    def _evidence_from_messages(messages: list[dict]) -> set[str]:
+        """从工具观察消息提取证据 ID（result_hash/evidence_id/sha256）及参数+结果摘要。"""
+        found: set[str] = set()
+        keys = ("evidence_id", "result_hash", "dataset_sha256", "sha256", "sql_hash")
+        tool_args: list[str] = []
+        tool_contents: list[str] = []
+
+        def walk(value) -> None:
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    if key in keys and isinstance(item, (str, int)) and str(item).strip():
+                        found.add(str(item))
+                    else:
+                        walk(item)
+            elif isinstance(value, list):
+                for item in value:
+                    walk(item)
+
+        for message in messages:
+            if message.get("role") == "assistant":
+                for tc in message.get("tool_calls") or []:
+                    function = tc.get("function") or {}
+                    tool_args.append(str(function.get("arguments") or ""))
+            if message.get("role") != "tool":
+                continue
+            content = str(message.get("content") or "")
+            tool_contents.append(content)
+            try:
+                walk(json.loads(content or "{}"))
+            except (TypeError, json.JSONDecodeError):
+                continue
+        if tool_contents:
+            raw = "\n".join(tool_args) + "\n" + "\n".join(tool_contents)
+            found.add("digest:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16])
+        return found
 
     def _answer(self, state: _TurnState, resp) -> dict:
         """收尾阶段：模型给出文本回复 → 唯一终态 done。"""
@@ -346,7 +422,8 @@ class ReActEngine:
         return self._finish(
             state.run, state.stream, state.usage, state.tool_stats,
             stop_reason="answer", final_text=state.text_answer,
-            charts=state.charts_emitted, context_tokens=state.last_context_tokens)
+            charts=state.charts_emitted, context_tokens=state.last_context_tokens,
+            evidence_stats=self._evidence_stats(state))
 
     # ---------- L2 自我批评 / plan 可视化 ----------
 
@@ -404,10 +481,95 @@ class ReActEngine:
         run.transition(next_state)
         self._emit_state(run, stream, previous)
 
+    @staticmethod
+    def _evidence_stats(state: _TurnState) -> dict:
+        rounds = max(int(state.total_rounds), 0)
+        empty = max(int(state.empty_rounds), 0)
+        return {
+            "rounds": rounds,
+            "empty_rounds": empty,
+            "empty_rate": round(empty / rounds, 4) if rounds else 0.0,
+            "evidence_count": len(state.evidence_ids),
+        }
+
+    def _restore_research_session(self, state: _TurnState, task: ChatTask) -> int:
+        """按 session_id / 问题哈希恢复检查点；返回起始轮次（无法续跑从 1 开始）。"""
+        if self.research_store is None:
+            return 1
+        saved = self.research_store.load_last_session(session_id=task.session_id)
+        if saved is None:
+            saved = self.research_store.load_last_session(task.user_message)
+        if saved is None:
+            self.research_store.create(task.session_id, task.user_message)
+            return 1
+        checkpoint = saved.get("checkpoint") or {}
+        if checkpoint.get("next_round") and isinstance(checkpoint.get("messages"), list):
+            state.messages = checkpoint["messages"]
+            for key in ("usage", "tool_stats"):
+                if isinstance(checkpoint.get(key), dict):
+                    getattr(state, key).update(checkpoint[key])
+            state.charts_emitted = list(checkpoint.get("charts_emitted") or [])
+            state.text_answer = str(checkpoint.get("text_answer") or "")
+            state.last_text = str(checkpoint.get("last_text") or "")
+            state.last_context_tokens = int(checkpoint.get("last_context_tokens") or 0)
+            self.research_store.set_status(task.session_id, "running")
+            return int(checkpoint["next_round"])
+        self.research_store.set_status(task.session_id, "running")
+        return 1
+
+    async def _after_tool_round(self, state: _TurnState, resp,
+                                round_no: int) -> dict | None:
+        """工具轮收尾：派发观察 → 轮次回调 → 检查点 → 证据预算空转终止。"""
+        await self._act_and_observe(state, resp)
+        await self._notify_round(state, round_no)
+        self._save_checkpoint(state, round_no + 1)
+        if state.empty_rounds < 2:
+            return None
+        message = "连续 2 轮无新增证据，提前收尾（避免空转）"
+        self._emit(state.stream, "error", {
+            "code": "EVIDENCE_STALL", "message": message, "recoverable": False})
+        return self._finish(
+            state.run, state.stream, state.usage, state.tool_stats,
+            stop_reason="no_new_evidence", error=message,
+            final_text=self._wrap_up(state.last_text),
+            charts=state.charts_emitted, truncated=True,
+            context_tokens=state.last_context_tokens,
+            evidence_stats=self._evidence_stats(state))
+
+    def _save_checkpoint(self, state: _TurnState, next_round: int) -> None:
+        if self.research_store is None:
+            return
+        try:
+            self.research_store.save_checkpoint(state.task.session_id, {
+                "next_round": next_round,
+                "messages": state.messages,
+                "usage": state.usage,
+                "tool_stats": state.tool_stats,
+                "charts_emitted": state.charts_emitted,
+                "last_text": state.last_text,
+                "last_context_tokens": state.last_context_tokens,
+                "text_answer": state.text_answer,
+            }, question=state.task.user_message)
+        except Exception:
+            logger.exception("ReAct 检查点写入失败")
+
+    async def _notify_round(self, state: _TurnState, round_no: int) -> None:
+        if self.on_round is None:
+            return
+        info = {"round": round_no, "state": state.run.state.value,
+                "tool_calls": state.run.tool_calls, "usage": dict(state.usage)}
+        try:
+            result = self.on_round(info)
+            if hasattr(result, "__await__"):
+                await result
+        except Exception:
+            logger.debug("on_round 回调异常（忽略）", exc_info=True)
+
     def _finish(self, run: AgentRun, stream: SessionStream, usage: dict,
                 tool_stats: dict, *, stop_reason: str, error: str = "",
                 final_text: str = "", charts: list | None = None,
-                truncated: bool = False, context_tokens: int = 0) -> dict:
+                truncated: bool = False, context_tokens: int = 0,
+                evidence_stats: dict | None = None) -> dict:
         """唯一的终态出口：保证一次 run 只发一个 done。"""
         if run.terminal_emitted and run.done_payload is not None:
             return run.done_payload
@@ -460,6 +622,7 @@ class ReActEngine:
                 "total_tool_tokens": self.budget.total_tool_tokens,
                 "context_used": context_tokens,
             },
+            "evidence_stats": evidence_stats or {},
             "disclaimer": DISCLAIMER,
             "prompt_tokens_est": context_tokens,
         }

@@ -7,9 +7,15 @@ on:
   schedule:
     - cron: "0 3 * * 1"  # 每周一 03:00 UTC
   workflow_dispatch: {}  # 支持手动触发
+  pull_request:
+    types: [opened, synchronize, labeled]
 
 jobs:
   bench-core:
+    # S5-T02：PR 须打 run-ci 标签才批准 bench.yml；新提交后需重新确认/重打标签
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'run-ci')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +45,20 @@ jobs:
               print(f"{flag}{name}: P95 {p95:.1f}ms")
               if p95 >= data['p95_limit_ms']:
                   sys.exit(f"{name} P95 {p95:.1f}ms 超红线 {data['p95_limit_ms']}ms")
+          PY
+      - name: 冷启动与内存基准（S4-T15）
+        run: |
+          mkdir -p docs/bench
+          python scripts/bench_startup.py --rounds 1 --out "docs/bench/bench_startup_${GITHUB_RUN_ID}.json"
+          python - <<'PY'
+          import json, glob, sys
+          path = sorted(glob.glob('docs/bench/bench_startup_*.json'))[-1]
+          data = json.load(open(path, encoding='utf-8'))
+          if not data.get('ok'):
+              sys.exit('bench_startup 报告 ok=False')
+          assert data['cold_start_ms'] < data['targets']['s4_seconds'] * 1000, data
+          assert data.get('stage') and data.get('ready'), data
+          print(f"cold_start_ms={data['cold_start_ms']} rss_mb={data['rss_mb']} stage={data['stage']}")
           PY
       - uses: actions/upload-artifact@v4
         with:
