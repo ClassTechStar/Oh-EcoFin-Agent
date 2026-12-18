@@ -23,6 +23,8 @@ jobs:
         run: |
           pip install ruff==0.14.6
           ruff check backend scripts eval --exit-zero
+      - name: 三端能力矩阵门禁（矩阵 / README / 装配对拍）
+        run: python scripts/verify_capability_matrix.py
       - name: 依赖许可证扫描（GPL 冲突门禁）
         run: python scripts/check_licenses.py
       - name: 未来函数扫描（零报警门禁）

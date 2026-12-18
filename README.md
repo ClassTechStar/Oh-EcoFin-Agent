@@ -308,6 +308,25 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
    该字段仅本机可见；
 3. APK「连接后端」对话框粘贴上述地址；顶栏「未连接」徽章可随时重新配对；清除应用数据恢复内嵌后端。
 
+## 三端能力矩阵
+
+同一份后端服务三端，但并非每项能力在三端都可用。下表由 `python scripts/verify_capability_matrix.py --write`
+生成，CI 逐格对拍；界面与诊断包读取的运行时结果见 `GET /api/capabilities`。
+
+<!-- capability-matrix:start -->
+| 能力 | 浏览器 | Windows 桌面 | Android |
+|---|---|---|---|
+| DEMO 卡带 | ✓ | ✓ | ✓ |
+| LLM 智能体 | 需 Key | 需 Key | 需 Key（冷启动后） |
+| 同花顺兜底 | 可选 Key | 可选 Key | 可选 Key |
+| MCP stdio | ✗ | ✓ | ✗ |
+| 应用内更新 | 跳转 Release | 下载+校验+覆盖安装 | 下载+校验+系统安装器 |
+| Windows 凭据管理器 | ✗ | ✓ | ✗ |
+<!-- capability-matrix:end -->
+
+源码方式运行的桌面端无法一键更新，界面会如实显示「跳转 Release」；MCP stdio 是后端所在机器上的本地进程，
+所以浏览器与 Android 不提供。
+
 ## 故障排查与诊断日志
 
 | 现象 | 说明与处理 |
