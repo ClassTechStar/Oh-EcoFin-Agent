@@ -498,3 +498,20 @@
      8 路并行取并集，约 1 分钟），不新增仓库依赖。
   4. 测试在 `create_app` 之后才替换 `LOOPBACK_CLIENTS` → 该依赖改为传入取值函数（调用时取值），
      而不是建应用时固化成集合。
+
+## S1-T14 代码结构度量脚本与两提交对比（方案 §10.2，§1-P8）
+
+- 变更：新增 `scripts/code_metrics.py`（纯 `ast`：复杂度 = 1 + 决策数；嵌套深度；跨度；
+  工作区与任意 git 引用的度量；`--compare` 对比新增/删除/恶化/改善）与 `tests/test_code_metrics.py`。
+- 真实度量（默认范围 `backend desktop eval scripts`，与方案附录 B 同量级）：
+  `wire_agent` 复杂度 44 / 跨度 425；`build_signal_strategy` 37 / 214；`wire_core` 33 / 260；
+  `deduplicate_factors` 31 / 嵌套 4 / 186；`DailyReviewService.run` 26 / 181；
+  `ReportService.compose` 23 / 217；`audit_report` 24 / 嵌套 6 / 139。
+- 用例（9 例）：复杂度/嵌套/跨度计数、类方法与嵌套函数计量、`async for` 与 `match`、
+  语法错误、路径遍历与排序、`diff_metrics` 五类变化、`resolve_range`、CLI JSON 输出、
+  对历史提交的 `--compare`、真实热点与方案同量级。
+- 结果：ruff 全绿；`tests/test_code_metrics.py` 9 passed。
+- 问题与修复：
+  1. 复杂度口径最初把列表推导的 `if` 算作决策节点 → 统一按 `ast.If` 等语句/表达式节点统计，
+     推导式内 `if` 不额外计数；断言与注释同步修正。
+  2. 初版测试残留未用 `Path`、脚本残留未用 `sys` → ruff 清理。
