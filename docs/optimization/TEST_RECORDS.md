@@ -515,3 +515,16 @@
   1. 复杂度口径最初把列表推导的 `if` 算作决策节点 → 统一按 `ast.If` 等语句/表达式节点统计，
      推导式内 `if` 不额外计数；断言与注释同步修正。
   2. 初版测试残留未用 `Path`、脚本残留未用 `sys` → ruff 清理。
+
+## S1-T08 热点：compose → 块渲染 / 引用收集 / 导出三组函数（方案 §10.1，§2.2-G2）
+
+- 变更：`backend/reports/service.py` 的 `ReportService.compose`（217 行 / 23 复杂度）拆为
+  `_render_block`（含 text / analysis / sql 三个块渲染函数，统一收集引用）、`_build_spec`、`_audit_spec`、
+  `_render_formats`、`_export_spec`；`compose` 只保留块数校验与编排。行为逐字段保持：
+  `spec_hash` 计算字段顺序、`citations` 仅在非空时加入哈希、blocked 时先落 spec 再抛 `ReportAuditError`、
+  渲染失败回滚目录、三格式并行渲染与图表串行前提均原样保留。
+- 度量（`scripts/code_metrics.py`）：`compose` 23/217 → **4/21**；新函数最大 `_render_sql_block` 5/1/35、
+  `_render_analysis_block` 4/1/43、`_export_spec` 4/1/37，均在预算内。
+- 用例：既有报告 / 审计 / 编排 / 装配 / 可信审计 / 信源分级用例未改动全部通过（125 passed）；
+  ruff 全绿。
+- 问题与修复：无行为差异；初次批量运行误把不存在的测试文件名传给 pytest，改为实际存在的 7 个文件。
