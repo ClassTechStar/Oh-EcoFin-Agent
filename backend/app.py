@@ -11,10 +11,8 @@ import logging
 import os
 import sys
 from pathlib import Path
-from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from backend.analysis.service import AnalysisService
@@ -23,8 +21,10 @@ from backend.api.agent import (  # noqa: F401 (eval 与测试从 backend.app 导
     _extract_symbol,
     wire_agent,
 )
+from backend.api.audit import wire_audit
 from backend.api.core import CoreDeps, wire_core
 from backend.api.data import wire_data
+from backend.api.reports import wire_reports
 from backend.api.routing import RouteTable, assemble, compose_lifespan
 from backend.api.trading import wire_trading
 from backend.audit.service import AuditService
@@ -41,7 +41,6 @@ from backend.engine.askuser import AskUserManager
 from backend.engine.debate import DebateOrchestrator
 from backend.engine.events import StreamHub
 from backend.engine.gateway import CostLedger, LLMGateway
-from backend.engine.prompts import DISCLAIMER
 from backend.engine.react import ReActEngine
 from backend.engine.run_state import RunBudget
 from backend.engine.runs import RunStore
@@ -78,12 +77,7 @@ from backend.query.engine import (
     QueryAuditStore,
     QueryEngine,
 )
-from backend.reports.models import (
-    ReportAuditError,
-    ReportComposeRequest,
-    ReportError,
-)
-from backend.reports.service import MEDIA_TYPES, ReportService
+from backend.reports.service import ReportService
 from backend.sandbox.models import (
     SandboxError,
 )
@@ -511,98 +505,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         wire_agent(ctx, settings),
         wire_trading(ctx, settings),
         wire_advisor(ctx, settings),
+        wire_reports(ctx),
+        wire_audit(ctx),
     ]
     app = FastAPI(title="Oh EcoFin Agent", version=APP_VERSION,
                   description="教学演示用 A 股投研智能体；所有输出不构成投资建议。",
                   lifespan=compose_lifespan(tables))
     app.state.ctx = ctx
     assemble(app, tables)
-    # ---------- M5 报告与导出 ----------
-
-    @app.get("/api/reports")
-    async def list_reports(limit: int = Query(50, ge=1, le=200)):
-        rows = await asyncio.to_thread(ctx.reports.list, limit)
-        return {"reports": rows, "count": len(rows), "disclaimer": DISCLAIMER}
-
-    @app.post("/api/reports")
-    async def compose_report(req: ReportComposeRequest):
-        try:
-            result = await asyncio.to_thread(ctx.reports.compose, req)
-        except ReportAuditError as e:
-            raise HTTPException(status_code=400, detail={
-                "code": e.code, "message": str(e), "hint": e.hint,
-                "report_id": e.report_id, "audit": e.audit}) from e
-        except ReportError as e:
-            status = 500 if e.code == "render_error" else 400
-            raise HTTPException(status_code=status, detail={
-                "code": e.code, "message": str(e), "hint": e.hint}) from e
-        return {**result, "disclaimer": DISCLAIMER}
-
-    @app.get("/api/reports/{report_id}")
-    async def get_report(report_id: str):
-        try:
-            result = await asyncio.to_thread(ctx.reports.get, report_id)
-        except ReportError as e:
-            raise HTTPException(status_code=404, detail={
-                "code": e.code, "message": str(e), "hint": e.hint}) from e
-        return {**result, "disclaimer": DISCLAIMER}
-
-    @app.get("/api/reports/{report_id}/export/{fmt}")
-    async def export_report(report_id: str,
-                            fmt: Literal["html", "docx", "xlsx"]):
-        try:
-            path, filename = await asyncio.to_thread(
-                ctx.reports.export_path, report_id, fmt)
-        except ReportError as e:
-            raise HTTPException(status_code=404, detail={
-                "code": e.code, "message": str(e), "hint": e.hint}) from e
-        return FileResponse(path, filename=filename,
-                            media_type=MEDIA_TYPES[fmt])
-
-    @app.post("/api/reports/{report_id}/rerun")
-    async def rerun_report(report_id: str):
-        try:
-            result = await asyncio.to_thread(ctx.reports.rerun, report_id)
-        except ReportError as e:
-            raise HTTPException(status_code=400, detail={
-                "code": e.code, "message": str(e), "hint": e.hint}) from e
-        return {**result, "disclaimer": DISCLAIMER}
-
-    # ---------- M7 可信审计 ----------
-
-    @app.get("/api/audit/reports")
-    async def audit_reports(limit: int = Query(50, ge=1, le=200)):
-        rows = await asyncio.to_thread(ctx.reports.list, limit)
-        return {"reports": rows, "count": len(rows),
-                "disclaimer": DISCLAIMER}
-
-    @app.get("/api/audit/reports/{report_id}")
-    async def audit_report_detail(report_id: str):
-        try:
-            report = await asyncio.to_thread(ctx.reports.get, report_id)
-        except ReportError as e:
-            raise HTTPException(status_code=404, detail={
-                "code": e.code, "message": str(e), "hint": e.hint}) from e
-        audit_data = await asyncio.to_thread(ctx.audit.get, report_id)
-        return {**audit_data, "report": report,
-                "audit": report.get("audit") or {},
-                "disclaimer": DISCLAIMER}
-
-    # ---------- M6 Agent 运行记录 ----------
-
-    @app.get("/api/runs")
-    async def list_runs(limit: int = Query(50, ge=1, le=200)):
-        return {"runs": ctx.run_store.recent(limit),
-                "count": ctx.run_store.count(),
-                "disclaimer": DISCLAIMER}
-
-    @app.get("/api/runs/{run_id}")
-    async def get_run(run_id: str):
-        row = ctx.run_store.get(run_id)
-        if row is None:
-            raise HTTPException(status_code=404, detail=f"运行记录不存在: {run_id}")
-        return {"run": row, "disclaimer": DISCLAIMER}
-
 
     # ---------- 静态托管（前端构建产物；相对路径三端同源） ----------
 

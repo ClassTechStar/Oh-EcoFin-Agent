@@ -391,3 +391,28 @@
   1. 拼接脚本生成的 `trading.py` 有三处空行不规整（类定义前少一行、两处多一行）且缺 `import re`
      → 逐处修正后 lint 全绿。
   2. 拼接后 24 个 import 不再使用 → `ruff --fix` 清理，补上两个 `wire_*` 的 import 并整理顺序。
+
+## S1-T06 `wire_reports` + `wire_audit`：报告 / 审计 / 运行记录（方案 §10.1）
+
+- 变更：新增 `backend/api/reports.py`——`wire_reports(ctx)`（5 条路由：列表 / 组合 / 读取 / 导出 / 重跑）与
+  `backend/api/audit.py`——`wire_audit(ctx)`（4 条路由：审计列表 / 审计详情 / 运行记录列表 / 详情）。
+  代码逐行搬移（脚本切片，仅把 `@app.` 换成 `@router.`）。至此 65 条路由全部来自各域路由表，
+  `create_app` 只剩「建上下文 → 建表 → 挂载 → 静态托管」，跨度 115 → 31 行，`app.py` 626 → 536 行。
+- 验证：路由金样 65 条逐条不变；`tests/test_api_reports.py`、`tests/test_api_audit.py`、
+  `tests/test_agent_tools.py` 未改动且全部通过；`tests/test_api_wiring.py` 登记两个域，
+  「挂载顺序」用例此时覆盖全部 65 条路由。
+- 用例（本任务新增 6 例，参数化覆盖 reports 与 audit）：
+
+| 用例 | 覆盖点 |
+|---|---|
+| `test_domain_table_is_repeatable_and_holds_no_global_state` ×2 | 两次装配互不共享路由对象 |
+| `test_domain_owns_exactly_its_routes_in_order` ×2 | 端点名与顺序（5 + 4），逐条等于金样 |
+| `test_domain_table_mounts_on_its_own` ×2 | 只挂一张表也能响应；其他域的探针路径均为 404 |
+
+- 结果：ruff 全绿；全量回归 **1211 passed / 1 skipped**（125.49 s，上一任务 1205 + 6）。
+  行覆盖率（标准库 `trace`，跑报告 / 审计 / 工具 / 装配 4 个用例文件）：
+  `backend/api/reports.py` **55/55 = 100%**、`backend/api/audit.py` **32/32 = 100%**。
+- 问题与修复：
+  1. 拼接脚本生成的两个模块各有多余空行（函数定义前多一行、`router = APIRouter()` 后多一行）
+     → 逐处修正。
+  2. 拼接后 9 个 import 不再使用 → `ruff --fix` 清理，补上两个 `wire_*` 的 import 并整理顺序。

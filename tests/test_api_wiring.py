@@ -17,8 +17,10 @@ from fastapi.testclient import TestClient
 from backend.api import agent
 from backend.api.advisor import wire_advisor
 from backend.api.agent import wire_agent
+from backend.api.audit import wire_audit
 from backend.api.core import CoreDeps, wire_core
 from backend.api.data import wire_data
+from backend.api.reports import wire_reports
 from backend.api.routing import assemble
 from backend.api.trading import wire_trading
 from backend.app import create_app
@@ -80,6 +82,16 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
             "advisor_goal", "advisor_statement",
         ],
         "/api/risk-questions",
+    ),
+    "reports": (
+        lambda ctx, settings: wire_reports(ctx),
+        ["list_reports", "compose_report", "get_report", "export_report", "rerun_report"],
+        "/api/reports",
+    ),
+    "audit": (
+        lambda ctx, settings: wire_audit(ctx),
+        ["audit_reports", "audit_report_detail", "list_runs", "get_run"],
+        "/api/runs",
     ),
 }
 

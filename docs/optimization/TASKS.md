@@ -132,7 +132,7 @@ S2 阶段（演示数据）可独立启动。
 - 优先级 P0 ｜ 工时 6h ｜ 依赖 S1-T01
 - 内容：`/api/reports*`、`/api/audit/*`、`/api/runs*` 迁入 `backend/api/reports.py` 与 `backend/api/audit.py`。
 - 验收：报告导出、引用编号、G1–G5 审计用例不变即通过；金样不变。
-- 状态 ☐ 未开始
+- 状态 ☑ 已完成
 
 #### S1-T07 `assemble` 收口 + `AppContext` 装配拆分 + 阶段挂载钩子（方案 §10.1「根函数 ≤ 80 行」，§5.3 前置）
 - 优先级 P0 ｜ 工时 8h ｜ 依赖 S1-T02、S1-T03、S1-T04、S1-T05、S1-T06
