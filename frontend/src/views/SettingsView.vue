@@ -15,6 +15,7 @@ import MdChip from '../components/MdChip.vue'
 import MdIcon from '../components/MdIcon.vue'
 import MdButton from '../components/MdButton.vue'
 import UpdatePanel from '../components/UpdatePanel.vue'
+import { isAndroidNative, openReleaseLink } from '../update'
 import { useToast } from '../toast'
 
 const { mode, accent } = useTheme()
@@ -99,6 +100,37 @@ function clearKey(name: string) {
     .catch((e: any) => show(`清除失败: ${e?.message || e}`, 'error'))
 }
 
+// ---- 连接 AI 客户端（MCP stdio；桌面端可复制配置，Web / 安卓显示本端无 MCP） ----
+const mcpInfo = ref<any>(null)
+
+/** 是否运行在 Windows 桌面壳（pywebview）而非浏览器 / 安卓壳。 */
+function isDesktopShell(): boolean {
+  if (isAndroidNative()) return false
+  return !!(window as any).pywebview
+    || new URLSearchParams(location.search).get('desktop') === '1'
+}
+
+const mcpAvailable = computed(() => !!mcpInfo.value?.available && isDesktopShell())
+
+async function loadMcpConnection() {
+  try { mcpInfo.value = await api.mcpConnection() } catch { /* 后端未启动 */ }
+}
+
+async function copyMcpConfig() {
+  const text = mcpInfo.value?.config_json || ''
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    show('MCP 配置已复制（不含密钥）', 'success')
+  } catch {
+    show('复制失败，请手动选择配置复制', 'error')
+  }
+}
+
+function openDesktopDownload() {
+  openReleaseLink(mcpInfo.value?.download_url)
+}
+
 /** 复制 LAN 连接地址（WebView2 / 浏览器对 127.0.0.1 视为安全上下文，clipboard 可用）。 */
 async function copyLanUrl() {
   const url = health.value?.lan?.connect_url
@@ -138,6 +170,7 @@ const MODE_OPTIONS: { value: ThemeMode; label: string; icon: string }[] = [
 onMounted(async () => {
   try { health.value = await api.health() } catch { /* ignore */ }
   await loadKeyStatuses()
+  await loadMcpConnection()
 })
 
 watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开关）', 'info') })
@@ -239,6 +272,31 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
           密钥三级读取：环境变量 FINAGENT_* → Windows 凭据管理器（keyring 服务名 oh-ecofin-agent）→ 本地 .env。
           绝不把"无密钥"伪装成"模型故障"。
         </p>
+      </MdCard>
+
+      <!-- 连接 AI 客户端（MCP stdio：桌面端可复制配置；Web / 安卓明确本端无 MCP） -->
+      <MdCard variant="filled" class="setting-card" id="mcp-connection">
+        <h2>连接 AI 客户端</h2>
+        <template v-if="mcpAvailable">
+          <p class="hint-line">
+            把下方配置粘贴到支持 MCP（stdio）的客户端（Claude Desktop / Cursor 等）。
+            仅暴露只读数据工具，配置只含本机路径，<strong>不含任何 API Key / 密钥</strong>。
+          </p>
+          <pre class="mcp-config">{{ mcpInfo?.config_json }}</pre>
+          <div class="chips-row">
+            <MdButton variant="filled" small icon="check" @click="copyMcpConfig">复制配置</MdButton>
+            <MdChip icon="shield">只读数据面 · 零密钥</MdChip>
+          </div>
+        </template>
+        <template v-else>
+          <p class="compliance-text">
+            本端无 MCP：MCP stdio 仅在 Windows 桌面版可用（Web / Android 端不提供本地 stdio 入口）。
+            请在 Windows 桌面版「设置 → 连接 AI 客户端」复制配置。
+          </p>
+          <div class="chips-row">
+            <MdButton variant="outlined" small @click="openDesktopDownload">下载桌面版</MdButton>
+          </div>
+        </template>
       </MdCard>
 
       <!-- 版本与更新（GitHub Release：启动自动检查 + 用户确认后下载安装） -->
@@ -354,6 +412,15 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
 }
 .key-input:focus { outline: none; border-color: var(--md-primary); }
 .key-input::placeholder { color: var(--text-muted); font-family: inherit; }
+
+/* 连接 AI 客户端：stdio 配置只读展示 */
+.mcp-config {
+  margin: var(--space-2) 0; padding: var(--space-3);
+  border-radius: var(--md-radius-m); border: 1px solid var(--border-subtle);
+  background: var(--md-surface-container-lowest); color: var(--text-primary);
+  font-family: monospace; font-size: 12px; line-height: 1.6;
+  white-space: pre-wrap; word-break: break-all; overflow-x: auto;
+}
 
 @media (max-width: 768px) {
   .settings__col { padding: var(--space-3) var(--space-3) var(--space-6); }

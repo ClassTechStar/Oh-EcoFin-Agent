@@ -1,6 +1,6 @@
 {
   "note": "拆分 create_app 前的路由清单金样（深度优化 §10.1）；由 tests/test_route_contract.py 守护。",
-  "count": 65,
+  "count": 66,
   "routes": [
     {"path": "/api/advisor/assess", "methods": ["POST"], "name": "advisor_assess"},
     {"path": "/api/advisor/goal", "methods": ["POST"], "name": "advisor_goal"},
@@ -33,6 +33,7 @@
     {"path": "/api/live/probe", "methods": ["POST"], "name": "live_probe"},
     {"path": "/api/live/status", "methods": ["GET"], "name": "live_status"},
     {"path": "/api/llm/bindings", "methods": ["GET"], "name": "llm_bindings"},
+    {"path": "/api/mcp/connection", "methods": ["GET"], "name": "mcp_connection"},
     {"path": "/api/memory/attribution_stats", "methods": ["GET"], "name": "memory_attribution_stats"},
     {"path": "/api/paper/account", "methods": ["GET"], "name": "paper_account"},
     {"path": "/api/paper/orders", "methods": ["GET"], "name": "paper_orders"},

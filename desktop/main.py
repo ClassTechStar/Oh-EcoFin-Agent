@@ -211,20 +211,21 @@ def main() -> None:
 
     host, port = "127.0.0.1", 8765
     url = f"http://{host}:{port}"
+    shell_url = f"{url}/?desktop=1"  # 桌面壳标记：设置页据此展示「连接 AI 客户端」MCP 配置
     _start_server(host, port)
     ready = _wait_ready(url, timeout=20)
     _log(f"窗口启动：ready={ready} url={url}")
     if ready:
         window = webview.create_window(
             "哦经金智能体 · Oh EcoFin Agent",
-            url,
+            shell_url,
             width=1280, height=860, min_size=(420, 640),
         )
     else:
         # 后端未就绪（启动慢/端口被占）：先显示引导页，健康后自动跳转，避免错误页
         window = webview.create_window(
             "哦经金智能体 · Oh EcoFin Agent",
-            html=_BOOTSTRAP.replace("__TARGET__", url),
+            html=_BOOTSTRAP.replace("__TARGET__", shell_url),
             width=1280, height=860, min_size=(420, 640),
         )
     stop = threading.Event()

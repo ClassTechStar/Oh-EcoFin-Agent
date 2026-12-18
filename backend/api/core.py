@@ -24,6 +24,7 @@ from backend.api.routing import DEMO, RouteTable, middleware
 from backend.capabilities import capability_payload, current_runtime
 from backend.config import Settings
 from backend.engine.prompts import DISCLAIMER
+from backend.mcp.connection import connection_payload
 from backend.ops.updater import LOOPBACK_HOSTS, UPDATE_REQUEST_HEADER, UpdateError
 from backend.platform import is_android
 from backend.security.keyring_loader import KEY_ENV_MAP
@@ -182,6 +183,11 @@ def wire_core(ctx: AppContext, settings: Settings, deps: CoreDeps) -> RouteTable
             update_supported=ctx.updater.install_supported))
         payload["disclaimer"] = DISCLAIMER
         return payload
+
+    @router.get("/api/mcp/connection")
+    async def mcp_connection():
+        """「连接 AI 客户端」配置：桌面端可复制 stdio 配置（不含密钥），Web/安卓只给下载链接。"""
+        return connection_payload()
 
     # ---------- 应用内更新（v1.1.5）：检查 / 安装 / 进度 ----------
 
