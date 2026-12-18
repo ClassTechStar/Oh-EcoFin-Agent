@@ -277,3 +277,36 @@
      `middleware(cls, *args, **kwargs)`，写法与 `app.add_middleware` 一致。
   2. 测试笔误：`TempPathFactory.mkdtemp` 应为 `mktemp`；FastAPI 的 `APIRouter.get` 不自动补 HEAD → 修正断言。
   3. 金样初版用 `indent=2` 展开，一条路由占 7 行，diff 不易读 → 改为一条路由一行。
+
+## S1-T02 `wire_core`：健康 / 中间件 / 应用内更新 / 密钥设置 / 模型绑定 / 会话基础面（方案 §10.1）
+
+- 变更：新增 `backend/api/core.py`——`wire_core(ctx, settings, deps)` 返回核心域路由表（12 条路由、
+  2 条中间件、lifespan）。`backend/app.py` 的 `create_app` 改为「建表 → `FastAPI(lifespan=compose_lifespan(tables))`
+  → `assemble`」，其余域的路由暂留原处；两个请求模型随路由迁入。`create_app` 跨度 1196 → 957 行，
+  `app.py` 1880 → 1619 行。
+- 依赖注入的接缝：`load_key` / `missing_required_keys` / `LOOPBACK_CLIENTS` 的既有用例是通过替换
+  `backend.app` 里的同名对象来隔离的（`test_updater` 甚至在应用建好之后才替换 `LOOPBACK_CLIENTS`），
+  所以由 `create_app` 经 `CoreDeps` 注入，回环集合按请求时取值——既有用例一行未改即通过。
+- 验证：路由金样 65 条逐条不变；`tests/test_updater.py`、`tests/test_api.py`、`tests/test_next_api.py`、
+  `tests/test_secret_store.py`、`tests/test_capabilities.py` 未改动且全部通过；新增 `tests/test_api_core.py`（8 例）：
+
+| 用例 | 覆盖点 |
+|---|---|
+| `test_wire_core_is_repeatable_and_holds_no_global_state` | 两次调用互不共享路由对象；表名、阶段、中间件、lifespan 齐备 |
+| `test_wire_core_owns_exactly_the_core_routes_in_order` | 12 个端点及顺序，逐条等于金样 |
+| `test_core_table_mounts_on_its_own` | 核心表可单独挂到新应用上启动并提供健康 / 能力接口；其他域路由不在表内 |
+| `test_loopback_clients_is_read_at_request_time` | 应用建好后再改回环集合，路由按请求时的值判定 |
+| `test_create_app_keeps_the_backend_app_seam_for_loopback_clients` | 替换 `backend.app.LOOPBACK_CLIENTS` 的既有接缝仍有效 |
+| `test_health_reports_missing_keys_through_injected_dep` | 替换 `backend.app.missing_required_keys` 后健康接口如实报 degraded |
+| `test_core_lifespan_starts_and_stops_the_snapshot` | lifespan 进入时启动快照、退出时停止 |
+| `test_access_control_sits_outside_cors` | 中间件栈顺序：访问控制在 CORS 之外 |
+
+- 结果：ruff 全绿；全量回归 **1190 passed / 1 skipped**（123.93 s，上一任务 1182 + 8）。
+  行覆盖率（标准库 `trace`，跑核心域相关的 6 个用例文件）：`backend/api/core.py` **217/217 = 100%**。
+- 问题与修复：
+  1. 拼接 `app.py` 后留下 11 个不再使用的 import → 用 `ruff --fix --select F401` 清理，再补上
+     `wire_core` / `CoreDeps` / `assemble` / `compose_lifespan` / `RouteTable` 的 import。
+  2. 测试输出里偶发「Windows fatal exception: code 0x8001010d」（`ssl.create_default_context` 初始化证书
+     上下文时由系统层抛出；进程未中断、退出码 0）。回查历史日志：S0-T01 / S0-T02 / S0-T05 的全量回归里
+     各出现过一次，基线与 S1-T01 没有——与本次改动无关的环境噪声（COM 错误码
+     `RPC_E_CANTCALLOUT_ININPUTSYNCCALL`），未处理，记录备查。

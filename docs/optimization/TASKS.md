@@ -104,7 +104,7 @@ S2 阶段（演示数据）可独立启动。
   `/api/settings/keys*`、`/api/llm/bindings`、`/api/sessions*` 基础面）迁入 `backend/api/core.py` 的
   `wire_core(ctx)`：纯函数、输入依赖、返回路由表，不碰全局。
 - 验收：相关 `test_updater` / `test_api*` 用例不变即通过；路由契约金样不变。
-- 状态 ☐ 未开始
+- 状态 ☑ 已完成
 
 #### S1-T03 `wire_data`：目录 / 数据集 / SQL / 沙箱 / 分析（方案 §10.1）
 - 优先级 P0 ｜ 工时 6h ｜ 依赖 S1-T01
@@ -115,8 +115,8 @@ S2 阶段（演示数据）可独立启动。
 
 #### S1-T04 `wire_agent`：会话 / 反馈 / 成本 / 记忆归因 / 决策 / 聊天 / 辩论 / 研究（方案 §10.1）
 - 优先级 P0 ｜ 工时 8h ｜ 依赖 S1-T01
-- 内容：`/api/sessions*`（业务面）、`/api/feedback*`、`/api/cost/*`、`/api/memory/*`、`/api/decisions/*`、
-  `/api/chat*`、`/api/debate/*` 迁入 `backend/api/agent.py`（含 `_run_debate` 等内部 helper）。
+- 内容：`/api/feedback*`、`/api/cost/*`、`/api/memory/*`、`/api/decisions/*`、`/api/chat*`、`/api/debate/*`
+  迁入 `backend/api/agent.py`（含 `_run_debate` 等内部 helper）；`/api/sessions*` 三条是会话基础面，已随 S1-T02 进 core。
 - 验收：聊天 SSE / 辩论 / 研究管线用例不变即通过；金样不变。
 - 状态 ☐ 未开始
 

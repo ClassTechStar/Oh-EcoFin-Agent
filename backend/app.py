@@ -13,20 +13,19 @@ import os
 import re
 import sys
 import uuid
-from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.analysis.models import AnalysisError, AnalysisRunRequest
 from backend.analysis.service import AnalysisService
+from backend.api.core import CoreDeps, wire_core
+from backend.api.routing import RouteTable, assemble, compose_lifespan
 from backend.audit.service import AuditService
-from backend.capabilities import capability_payload, current_runtime
 from backend.catalog.importer import import_financedatabase
 from backend.catalog.models import CatalogError, CatalogQuery
 from backend.catalog.store import CatalogStore
@@ -96,9 +95,6 @@ from backend.memory.summarize import (
 from backend.ops.backup import create_backup  # noqa: F401 (ops CLI 复用)
 from backend.ops.updater import (
     LOOPBACK_CLIENTS,
-    LOOPBACK_HOSTS,
-    UPDATE_REQUEST_HEADER,
-    UpdateError,
     UpdateService,
 )
 from backend.platform import is_android
@@ -126,10 +122,9 @@ from backend.sandbox.models import (
     SandboxValidationError,
 )
 from backend.sandbox.service import SandboxService
-from backend.security.keyring_loader import KEY_ENV_MAP, load_key, missing_required_keys
+from backend.security.keyring_loader import load_key, missing_required_keys
 from backend.security.logmask import SensitiveFilter, mask_result_for_storage
 from backend.security.secret_store import SecretStore
-from backend.security.tokens import generate_token, verify_token
 from backend.seed import load_mini_catalog
 from backend.signals import SignalStore
 from backend.signals.service import SignalDataError, preview_signals
@@ -250,24 +245,6 @@ class SandboxRunRequest(BaseModel):
 
     code: str = Field(..., min_length=1, max_length=20000)
     dataset_ids: list[str] = Field(default_factory=list, max_length=5)
-
-
-class SecretKeysRequest(BaseModel):
-    """设置页 API 密钥保存请求：非空字段加密入库；remove 中的名称会被清除。"""
-
-    glm_key: str = Field("", max_length=300)
-    deepseek_key: str = Field("", max_length=300)
-    bocha_key: str = Field("", max_length=300)
-    zhipu_search_key: str = Field("", max_length=300)
-    tushare_token: str = Field("", max_length=300)
-    hithink_finance_api_key: str = Field("", max_length=300)
-    remove: list[str] = Field(default_factory=list, max_length=8)
-
-
-class UpdateOpenLinkRequest(BaseModel):
-    """应用内更新：请求用系统浏览器打开发布页/下载页（服务端再做主机白名单校验）。"""
-
-    url: str = Field(..., min_length=8, max_length=2048)
 
 
 class AdvisorAssessRequest(BaseModel):
@@ -674,85 +651,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     ctx = AppContext(settings)
 
-    @asynccontextmanager
-    async def lifespan(_app: FastAPI):
-        ctx.wire()
-        missing = missing_required_keys()
-        if missing:
-            logger.error(
-                "缺少必需密钥: %s —— 请设置环境变量 FINAGENT_*，"
-                "或配置 Windows 凭据管理器（keyring 服务名 oh-ecofin-agent），"
-                "或填写 .env（复制 .env.example）。绝不把无密钥伪装成模型故障。", missing)
-        if settings.app.lan_mode:
-            ctx.lan_token = load_key("lan_token", ctx.secret_store) or generate_token()
-            # 令牌不再明文写日志（日志可能被复制/共享用于排障）；
-            # 完整令牌经 /api/health 的 lan 字段仅对本机（127.0.0.1/::1）可见
-            logger.warning("局域网模式已开启（URL ?t= 校验；令牌见 /api/health 的 lan 字段，"
-                           "本机可见），令牌指纹: %s…", ctx.lan_token[:4])
-        if not settings.app.demo_mode:
-            # 交易日历补抓（跨年自动补抓）；DEMO_MODE 跳过联网
-            asyncio.get_running_loop().create_task(ctx.calendar.refresh())
-        try:
-            # 启动不阻塞于外部行情源：超时后先提供 /api/health，后台循环继续重试
-            await asyncio.wait_for(ctx.snapshot.refresh_once(), timeout=20)
-        except TimeoutError:
-            logger.warning("启动快照刷新超时（20s），继续启动并在后台重试")
-        ctx.snapshot.start()
-        # T+N 决策结算定时任务（交易日历感知，30 分钟一次）
-        settle_stop = asyncio.Event()
-
-        async def settle_loop():
-            from backend.memory.reflections import settle_pending
-
-            while not settle_stop.is_set():
-                try:
-                    settled = await settle_pending(
-                        ctx.decisions, ctx.market.get_close_series, ctx.gateway)
-                    if settled:
-                        logger.info("T+N 决策结算 %d 笔", len(settled))
-                except Exception:
-                    logger.exception("结算循环异常")
-                try:
-                    await asyncio.wait_for(settle_stop.wait(), timeout=1800)
-                except TimeoutError:
-                    continue
-
-        settle_task = asyncio.get_running_loop().create_task(settle_loop())
-        yield
-        settle_stop.set()
-        settle_task.cancel()
-        await ctx.snapshot.stop()
-
+    # 各域路由表（方案 §10.1）：core 先行，其余域随拆分进度逐个加入
+    tables: list[RouteTable] = [
+        wire_core(ctx, settings, CoreDeps(
+            # 测试会替换 backend.app 里的这些名字来隔离密钥与回环判定，所以在这里注入而不是在
+            # wire_core 里直接 import；loopback_clients 按调用时取值（test_updater 在建好应用后才替换）
+            load_key=load_key, missing_required_keys=missing_required_keys,
+            loopback_clients=lambda: LOOPBACK_CLIENTS)),
+    ]
     app = FastAPI(title="Oh EcoFin Agent", version=APP_VERSION,
                   description="教学演示用 A 股投研智能体；所有输出不构成投资建议。",
-                  lifespan=lifespan)
+                  lifespan=compose_lifespan(tables))
     app.state.ctx = ctx
-
-    # 移动壳（Capacitor WebView 源 http://localhost）跨域访问局域网后端；
-    # 中间件顺序说明（Starlette 语义）：add_middleware 后添加的在栈的最外层，
-    # 因此 access_control（@app.middleware，后注册）实际位于 CORSMiddleware 之外；
-    # 预检 OPTIONS 不携带自定义头，access_control 内显式跳过 OPTIONS（见下），
-    # 保证 LAN 模式下预检不要求令牌——不依赖前端把 ?t= 拼进预检 URL。
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[
-            "http://localhost", "https://localhost",
-            "capacitor://localhost", "ionic://localhost",
-        ],
-        allow_methods=["*"], allow_headers=["*"], allow_credentials=False,
-    )
-
-    @app.middleware("http")
-    async def access_control(request: Request, call_next):
-        # CORS 预检（OPTIONS）不携带自定义头，也不应被令牌校验拦截
-        if request.method != "OPTIONS" and settings.app.lan_mode:
-            client = request.client.host if request.client else ""
-            if client not in ("127.0.0.1", "::1", "testclient"):
-                token = request.query_params.get("t") or request.headers.get("X-Access-Token", "")
-                if not verify_token(token, ctx.lan_token):
-                    return JSONResponse({"detail": "无效访问令牌（局域网模式需 ?t= 校验）"},
-                                        status_code=403)
-        return await call_next(request)
+    assemble(app, tables)
 
     def _sse_headers() -> dict:
         return {"X-Accel-Buffering": "no", "Cache-Control": "no-store",
@@ -780,122 +691,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return validate_risk_level(raw)
         except InvalidRiskLevelError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
-
-    # ---------- 基础端点 ----------
-
-    @app.get("/api/health")
-    async def health(request: Request):
-        missing = missing_required_keys(ctx.secret_store)
-        payload = {
-            "status": "ok" if not missing else "degraded",
-            "version": app.version,
-            "platform": "android" if is_android() else "desktop",
-            "missing_keys": missing,
-            "demo_mode": settings.app.demo_mode,
-            "lan_mode": settings.app.lan_mode,
-            "snapshot": {"as_of": ctx.snapshot.as_of,
-                         "source": ctx.snapshot._source,
-                         **ctx.snapshot.freshness()},
-            "catalog": {"instruments": ctx.catalog.count(),
-                        "snapshots": len(ctx.catalog.snapshots(5))},
-            "datasets": {"count": ctx.datasets.store.count()},
-            "analysis": {"modules": len(ctx.analysis.modules())},
-            "reports": {"count": ctx.reports.store.count()},
-            "agent": {"runs": ctx.run_store.count(),
-                      "side_effects": ctx.registry.side_effect_map()},
-            "sandbox": {"enabled": settings.sandbox.enabled,
-                        "runs": ctx.sandbox.count()},
-            "data_dirs": {"catalog": settings.catalog.dir,
-                          "datasets": settings.datasets.dir,
-                          "workspaces": settings.datasets.workspace_dir},
-        }
-        # LAN 令牌仅对本机可见（供桌面端设置页展示连接 URL/二维码用）；
-        # 远端请求到不了这里（LAN 模式下非本机须先过 ?t= 令牌校验）
-        if settings.app.lan_mode:
-            client = request.client.host if request.client else ""
-            if client in ("127.0.0.1", "::1", "testclient"):
-                host = request.url.hostname or "127.0.0.1"
-                payload["lan"] = {
-                    "token": ctx.lan_token,
-                    "connect_url": f"http://{host}:{settings.server.port}/?t={ctx.lan_token}",
-                }
-        payload["disclaimer"] = DISCLAIMER
-        return payload
-
-    # ---------- 三端能力矩阵（深度优化 §9）：声明矩阵 + 各端在本运行时下的实际能力 ----------
-
-    @app.get("/api/capabilities")
-    async def capabilities():
-        payload = capability_payload(current_runtime(
-            update_supported=ctx.updater.install_supported))
-        payload["disclaimer"] = DISCLAIMER
-        return payload
-
-    # ---------- 应用内更新（v1.1.5）：检查 / 安装 / 进度 ----------
-
-    def _loopback_client(request: Request) -> bool:
-        return (request.client.host if request.client else "") in LOOPBACK_CLIENTS
-
-    def _loopback_host(request: Request) -> bool:
-        host = (request.url.hostname or "").lower()
-        return host in LOOPBACK_HOSTS
-
-    async def _update_get(func, *args):
-        return await asyncio.to_thread(func, *args)
-
-    @app.get("/api/update/check")
-    async def update_check(request: Request, force: bool = False):
-        """检查 GitHub Release 最新版（结果按 update.check_interval_minutes 缓存）。
-
-        回环客户端强制刷新才绕过缓存；局域网客户端只能读到缓存的公开信息。
-        """
-        return await _update_get(ctx.updater.check, force and _loopback_client(request))
-
-    @app.post("/api/update/apply")
-    async def update_apply(request: Request):
-        """下载 → 校验 → 提权启动安装器 → 退出应用（仅桌面安装版本机可用）。
-
-        三重限制：回环客户端 + 回环 Host（防 DNS 重绑定）+ 自定义请求头（强制跨域预检）。
-        """
-        _guard_update_mutation(request)
-        try:
-            return ctx.updater.apply()
-        except UpdateError as e:
-            raise HTTPException(status_code=409, detail=str(e)) from e
-
-    @app.get("/api/update/status")
-    async def update_status(request: Request):
-        _guard_update_mutation(request, header=False)
-        return ctx.updater.status()
-
-    @app.post("/api/update/open")
-    async def update_open(request: Request, body: UpdateOpenLinkRequest):
-        """用系统浏览器打开发布页 / 下载页（仅白名单地址）。"""
-        _guard_update_mutation(request)
-        try:
-            await _update_get(ctx.updater.open_link, body.url)
-        except UpdateError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        return {"ok": True}
-
-    def _guard_update_mutation(request: Request, *, header: bool = True) -> None:
-        if not (_loopback_client(request) and _loopback_host(request)):
-            raise HTTPException(status_code=403, detail="更新操作仅限本机桌面端")
-        if header and request.headers.get("X-Requested-With") != UPDATE_REQUEST_HEADER:
-            raise HTTPException(status_code=403, detail="更新请求缺少校验头")
-
-    @app.post("/api/sessions")
-    async def create_session():
-        return ctx.sessions.create()
-
-    @app.get("/api/sessions")
-    async def list_sessions():
-        return {"sessions": ctx.sessions.list_sessions()}
-
-    @app.get("/api/sessions/{sid}/messages")
-    async def get_messages(sid: str):
-        return {"messages": ctx.sessions.messages(sid),
-                "disclaimer": DISCLAIMER}
 
     # ---------- L1 反馈回流（👍/👎 → feedback 表 → 每周 digest） ----------
 
@@ -1279,72 +1074,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if row is None:
             raise HTTPException(status_code=404, detail=f"运行记录不存在: {run_id}")
         return {"run": row, "disclaimer": DISCLAIMER}
-
-    # ---------- LLM 模型↔密钥绑定（只读，绝不回传密钥明文） ----------
-
-    @app.get("/api/llm/bindings")
-    async def llm_bindings():
-        """tier → 模型 id / 展示名 / base_url / 密钥名与配置状态。
-
-        新增或调整模型关联只改 LLMConfig（或 config.yaml llm.*），本接口自动反映。
-        """
-        items = []
-        for tier, binding in settings.llm.bindings().items():
-            key = load_key(binding["key_name"], ctx.secret_store)
-            items.append({"tier": tier, **binding, "key_configured": bool(key)})
-        return {"bindings": items, "disclaimer": DISCLAIMER}
-
-    # ---------- 设置页：API 密钥（AES-256 加密存储） ----------
-
-    UI_SECRET_KEYS = ("glm_key", "deepseek_key", "bocha_key", "zhipu_search_key")
-    OPTIONAL_SECRET_KEYS = ("tushare_token", "hithink_finance_api_key")
-    MANAGED_SECRET_KEYS = (*UI_SECRET_KEYS, *OPTIONAL_SECRET_KEYS)
-
-    def _secret_statuses(names=UI_SECRET_KEYS) -> list[dict]:
-        stored = ctx.secret_store.configured(list(names))
-        statuses = []
-        for name in names:
-            # 读取优先级提示：env/keyring/.env 优先于 UI 保存值
-            env_name = KEY_ENV_MAP.get(name, f"FINAGENT_{name.upper()}")
-            overridden = bool(os.environ.get(env_name, "").strip())
-            statuses.append({
-                "name": name,
-                "env_var": env_name,
-                "required": name in ("glm_key", "deepseek_key"),
-                "encrypted_stored": stored[name],
-                "env_overridden": overridden,
-                "source": ("environment" if overridden
-                           else ("encrypted_store" if stored[name] else "missing")),
-            })
-        return statuses
-
-    @app.get("/api/settings/keys")
-    async def secret_keys_status():
-        """只返回配置状态，绝不回传明文；optional_keys 为可选数据源。"""
-        names = UI_SECRET_KEYS if is_android() else MANAGED_SECRET_KEYS
-        return {"keys": _secret_statuses(names),
-                "optional_keys": _secret_statuses(OPTIONAL_SECRET_KEYS),
-                "disclaimer": DISCLAIMER}
-
-    @app.post("/api/settings/keys")
-    async def secret_keys_save(req: SecretKeysRequest):
-        saved, removed = [], []
-        for name in MANAGED_SECRET_KEYS:
-            value = getattr(req, name, "").strip()
-            if value:
-                try:
-                    ctx.secret_store.set_secret(name, value)
-                except ValueError as e:
-                    raise HTTPException(status_code=400, detail=str(e)) from e
-                saved.append(name)
-        for name in req.remove:
-            if name in MANAGED_SECRET_KEYS and ctx.secret_store.delete_secret(name):
-                removed.append(name)
-        return {"saved": saved, "removed": removed,
-                "keys": _secret_statuses(),
-                "optional_keys": _secret_statuses(OPTIONAL_SECRET_KEYS),
-                "hint": "密钥已 AES-256-GCM 加密落库；重启应用后对 LLM/搜索/数据源链路生效。",
-                "disclaimer": DISCLAIMER}
 
     # ---------- M7 信号与组合看板 ----------
 
