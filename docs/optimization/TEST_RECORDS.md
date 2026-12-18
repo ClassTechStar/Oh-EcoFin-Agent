@@ -89,3 +89,39 @@
      测试文件去掉参数化后残留的 `import pytest`（F401）→ 删除。
   5. 统计覆盖率时 `python -m trace -m pytest` 被当成「标注缺失行」选项（短选项 `-m` ≠ `--module`）
      → 改用长选项 `--module pytest`。
+
+## S0-T03 CHANGELOG 条目四要素规范与守护（方案 §11.1）
+
+- 变更：CHANGELOG 头部写入「未发布」条目四要素规范（默认 / 迁移 / 回滚 / 平台，附两种写法的示例）；
+  新增 `scripts/verify_changelog.py`（解析「未发布」段与条目、校验四要素、命令行入口；解析函数供发布页
+  生成器复用）与 `tests/test_changelog_format.py`；README 发布清单第 2 步与仓库结构表同步说明。
+- 用例（21 例）：
+
+| 组 | 用例 | 覆盖点 |
+|---|---|---|
+| 真实文件 | `test_real_unreleased_entries_carry_four_elements` | 仓库 CHANGELOG「未发布」条目四要素齐全 |
+| | `test_changelog_header_states_the_rule` | 头部写明规范、四个字段与守护测试名 |
+| | `test_readme_release_checklist_points_to_the_rule` | README 发布清单指向该规则 |
+| 单个条目 | `test_complete_entry_passes` ×2 | 方案示例（默认值在标题括注）与四字段都写在正文两种写法 |
+| | `test_missing_field_fails` ×4 | 任一要素缺失 → 恰好一条失败并点名该要素 |
+| | `test_empty_field_value_fails` | 字段写了但内容为空 → 失败 |
+| | `test_platform_must_name_an_end` | 「平台：无」→ 提示可写的端 |
+| | `test_platform_values_in_use_are_accepted` | 实际会用的平台写法均通过 |
+| | `test_half_width_colon_and_parentheses_accepted` | 半角冒号 / 括号兼容 |
+| 分段与切分 | `test_archived_versions_are_not_checked` | 已归档版本不受影响 |
+| | `test_failure_names_the_entry_title` | 失败说明带条目标题、不串条 |
+| | `test_subsections_inside_unreleased_are_still_checked` | 「未发布」内的三级标题不漏检 |
+| | `test_empty_or_missing_unreleased_section_passes` | 空段 / 无该段（发版日）通过 |
+| | `test_split_entries_keeps_continuation_lines_and_skips_headings` | 缩进续行归入条目，标题与段落不计入 |
+| | `test_crlf_is_tolerated` | CRLF 文件 |
+| 命令行 | `test_main_passes_on_real_changelog` | 真实文件退出码 0 |
+| | `test_main_reports_failures_with_nonzero_exit` | 逐条 `[FAIL]` 输出、退出码 1 |
+
+- 结果：ruff 全绿；全量回归 **1066 passed / 1 skipped**（115.71 s，基线 1013 + S0-T01 16 + S0-T02 16 + 本任务 21）。
+  行覆盖率（标准库 `trace`，仅跑本任务用例）：`scripts/verify_changelog.py` **65/65 = 100%**。
+  另对真实 CHANGELOG 的副本做变异检查：删「回滚」、删「平台」、「平台」写「无」三种改法，
+  命令行均以非零码退出并点名条目。
+- 问题与修复：
+  1. 测试文件初稿误留一行无意义断言 → 提交前删除。
+  2. 发现既有配置问题（非本任务引入）：`pyproject.toml` 的 ruff `ignore` 含已被移除的 `UP038`，
+     每次运行 ruff 都输出一条告警，`SIM108` 重复列出 → 记入 S5-T01（ruff 改硬门禁）一并清理。

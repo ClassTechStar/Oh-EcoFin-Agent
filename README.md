@@ -276,6 +276,8 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
    `tests/test_release_version.py` 会逐项守护；
 2. **文档同步**：README 顶部版本徽标与双端下载链接；`CHANGELOG.md` 将「未发布」归档为本次版本
    （含行为变更的升级提示）；如为修补批次，另更新 `docs/repair/`（变更说明 + 测试报告）；
+   「未发布」条目在开发时就写全「默认 / 迁移 / 回滚 / 平台」四要素
+   （`tests/test_changelog_format.py` 守护，格式见 CHANGELOG 头部），归档时原样保留；
 3. 全量回归：`ruff check backend tests desktop scripts eval` + `pytest --tb=no` + 前端 `npm run build`；
 4. 双端构建（上节）→ 冒烟：
    - Windows：启动 exe 后 `curl http://127.0.0.1:8765/api/health` 断言 `version=<新版本>`、`platform=desktop`，并在设置页真实保存一次密钥；
@@ -370,7 +372,7 @@ installer/  windows/(Inno Setup iss + WebView2 离线补装)
 release/    双端安装包分发目录（gitignore，不入库）
 docs/       bench/(性能基准留档)；cost_report/ 由 export_cost.py 运行后生成（当前未入库）
             repair/(修补批次变更说明与测试报告)
-CHANGELOG.md  版本变更记录（含行为变更的升级提示；发版前将「未发布」归档）
+CHANGELOG.md  版本变更记录（含行为变更的升级提示；「未发布」条目带默认/迁移/回滚/平台四要素，发版前归档）
 ```
 
 ## 关键红线（验收口径）
