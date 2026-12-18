@@ -528,3 +528,21 @@
 - 用例：既有报告 / 审计 / 编排 / 装配 / 可信审计 / 信源分级用例未改动全部通过（125 passed）；
   ruff 全绿。
 - 问题与修复：无行为差异；初次批量运行误把不存在的测试文件名传给 pytest，改为实际存在的 7 个文件。
+
+## S1-T09 热点：`quant/strategies.py build_signal_strategy` → 规则表驱动（方案 §10.1，§2.2-G2）
+
+- 变更：`backend/quant/strategies.py` 的原 214 行 `build_signal_strategy`（按 `kind` 写 if/elif 分支）
+  改为 `SignalRule` 规则表驱动：模块级 `SIGNAL_RULES`（`macd` / `rsi` / `bollinger` / `boll` / `grid`）
+  登记 setup / entry / exit，`SIZING_RULES`（`all_in` / `grid`）与 `RISK_RULES`（`daily_limit`）
+  为仓位与风控注册表；执行账本逻辑抽为 `_init_strategy` / `_next` / `_next_directional` / `_next_grid` /
+  `_queue_grid_levels` / `_submit` / `_notify_order` / `_record_execution` / `_remove_lot` / `_record_equity`，
+  返回的 `_NextStrategy` 只做委托。Backtrader 仍延迟导入。未登记的 `kind` 明确抛 `ValueError`。
+- 度量（`scripts/code_metrics.py`）：`build_signal_strategy` 37/214 → **1/26**；新函数最大 `_next_grid` 8/2/46，
+  其余均 ≤ 4/25，全部在预算内。
+- 用例：新增 `tests/test_signal_rules.py` 5 例（规则表覆盖全部策略、未知 kind 报错、返回 bt.Strategy 子类、
+  monkeypatch 登记新规则一行生效、仓位/风控注册表可插拔）；既有策略/回测/量化/信号/因子用例
+  129 例通过；`tests/test_code_metrics.py` 热点断言改为检查拆分后函数在预算内；ruff 全绿。
+- 问题与修复：
+  1. T08/T09 拆分后 `test_code_metrics.py` 的热点规模断言（要求 repo 存在 ≥20 复杂度函数）失效 →
+     改为断言已拆分函数均落在复杂度 ≤20、跨度 ≤120 预算内。
+  2. 规则函数需要访问配置与指标，统一以 `strategy._config` / `strategy` 实例属性传递，不引入额外依赖。

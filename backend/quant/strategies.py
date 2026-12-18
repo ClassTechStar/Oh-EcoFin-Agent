@@ -7,7 +7,8 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Callable
 
 
 def _integer(name: str, value: Any, minimum: int = 1) -> int:
@@ -174,223 +175,326 @@ class GridStrategy:
         })
 
 
+# ---------------------------------------------------------------- 规则表驱动的策略工厂
+
+@dataclass(frozen=True)
+class SignalRule:
+    """一条策略的规则登记：指标初始化 / 入场 / 出场 / 仓位算法 / 风控算法。"""
+
+    setup: Callable | None
+    entry: Callable | None
+    exit_signal: Callable | None
+    sizing: str
+    risk: str = "daily_limit"
+    mode: str = "directional"
+
+
+def _setup_macd(strategy, bt, config) -> None:
+    strategy.macd = bt.ind.MACD(
+        strategy.data.close,
+        period_me1=config["fast"], period_me2=config["slow"],
+        period_signal=config["signal"],
+    )
+
+
+def _entry_macd(strategy, close: float) -> bool:
+    return float(strategy.macd.macd[0]) > float(strategy.macd.signal[0])
+
+
+def _exit_macd(strategy, close: float) -> bool:
+    return float(strategy.macd.macd[0]) < float(strategy.macd.signal[0])
+
+
+def _setup_rsi(strategy, bt, config) -> None:
+    # 零波动时 Backtrader 原生 RSI 会 0/0；safediv 给出中性 50。
+    strategy.rsi = bt.ind.RSI(
+        strategy.data.close, period=config["period"], safediv=True,
+    )
+
+
+def _entry_rsi(strategy, close: float) -> bool:
+    return float(strategy.rsi.rsi[0]) <= strategy._config["oversold"]
+
+
+def _exit_rsi(strategy, close: float) -> bool:
+    return float(strategy.rsi.rsi[0]) >= strategy._config["overbought"]
+
+
+def _setup_bollinger(strategy, bt, config) -> None:
+    strategy.boll = bt.ind.BollingerBands(
+        strategy.data.close, period=config["period"],
+        devfactor=config["devfactor"],
+    )
+
+
+def _entry_bollinger(strategy, close: float) -> bool:
+    top = float(strategy.boll.top[0])
+    bot = float(strategy.boll.bot[0])
+    # 零波动时上下轨与收盘重合，不构成均值回归信号。
+    return top > bot and close <= bot
+
+
+def _exit_bollinger(strategy, close: float) -> bool:
+    top = float(strategy.boll.top[0])
+    bot = float(strategy.boll.bot[0])
+    return top > bot and close >= top
+
+
+SIGNAL_RULES: dict[str, SignalRule] = {
+    "macd": SignalRule(_setup_macd, _entry_macd, _exit_macd, "all_in"),
+    "rsi": SignalRule(_setup_rsi, _entry_rsi, _exit_rsi, "all_in"),
+    "bollinger": SignalRule(_setup_bollinger, _entry_bollinger, _exit_bollinger, "all_in"),
+    "boll": SignalRule(_setup_bollinger, _entry_bollinger, _exit_bollinger, "all_in"),
+    "grid": SignalRule(None, None, None, "grid", "daily_limit", "grid"),
+}
+
+def _sizing_all_in(strategy) -> int:
+    """全仓买入：按开盘价与现金计算整手数（保留 0.5% 费用缓冲）。"""
+    from backend.quant.backtest import LOT_SIZE
+
+    cash = strategy.broker.getcash()
+    price = float(strategy.data.open[0])
+    size = int(cash * 0.995 / price / LOT_SIZE) * LOT_SIZE
+    return max(size, 0)
+
+
+def _sizing_grid(strategy) -> int:
+    """网格单档预算买入：每档独立预算，按开盘价取整手。"""
+    price = float(strategy.data.open[0])
+    return int(strategy._budget * 0.995 / price / 100) * 100
+
+
+#: 仓位算法注册表（新增仓位方式在此登记，并在规则里引用其名字）。
+SIZING_RULES: dict[str, Callable] = {"all_in": _sizing_all_in, "grid": _sizing_grid}
+
+
+def _risk_daily_limit(strategy) -> bool:
+    """日涨跌停风控：开盘相对昨收偏离达到涨跌停阈值（留 1% 容差）即当日不交易。"""
+    if not (strategy.p.pct_limit and len(strategy.data) >= 2):
+        return False
+    prev_close = strategy.data.close[-1]
+    open_today = strategy.data.open[0]
+    if not prev_close:
+        return False
+    change = abs(open_today / prev_close - 1) * 100
+    return change >= strategy.p.pct_limit * 0.99
+
+
+#: 风控算法注册表（返回 True 表示当日应跳过交易）。
+RISK_RULES: dict[str, Callable] = {"daily_limit": _risk_daily_limit}
+
+
+def _init_strategy(strategy, bt, kind: str, config: dict, rule: SignalRule) -> None:
+    strategy._kind = kind
+    strategy._config = config
+    strategy._rule = rule
+    strategy._pending = None
+    strategy._context = None
+    strategy._lots: list[dict] = []
+    strategy.executions: list[dict] = []
+    strategy.skipped: dict[str, int] = {
+        "limit_hit": 0, "insufficient_cash": 0, "out_of_range": 0,
+    }
+    strategy.equity: list[dict] = []
+    strategy._anchor = None
+    strategy._upper = None
+    strategy._levels: list[dict] = []
+    strategy._queue: list[int] = []
+    strategy._queued: set[int] = set()
+    strategy._budget = 0.0
+    if rule.setup is not None:
+        rule.setup(strategy, bt, config)
+
+
+def _next(strategy) -> None:
+    risk = RISK_RULES[strategy._rule.risk]
+    if risk(strategy):
+        strategy.skipped["limit_hit"] += 1
+        _record_equity(strategy)
+        return
+    if strategy._pending is not None:
+        _record_equity(strategy)
+        return
+    if strategy._rule.mode == "grid":
+        _next_grid(strategy)
+    else:
+        _next_directional(strategy)
+    _record_equity(strategy)
+
+
+def _next_directional(strategy) -> None:
+    today = strategy.data.datetime.date(0)
+    close = float(strategy.data.close[0])
+    rule = strategy._rule
+    want_buy = rule.entry(strategy, close)
+    want_sell = rule.exit_signal(strategy, close)
+    if not strategy.position:
+        if want_buy:
+            size = SIZING_RULES[rule.sizing](strategy)
+            if size < 100:
+                strategy.skipped["insufficient_cash"] += 1
+                return
+            _submit(strategy, strategy.buy(size=size), "buy")
+    elif want_sell and any(lot["date"] < today for lot in strategy._lots):
+        _submit(strategy, strategy.close(), "sell")
+
+
+def _next_grid(strategy) -> None:
+    close = float(strategy.data.close[0])
+    config = strategy._config
+    if strategy._anchor is None:
+        strategy._anchor = close
+        count = config["grid_count"]
+        step = config["grid_pct"]
+        strategy._budget = float(strategy.broker.getcash()) / count
+        strategy._levels = [
+            {"price": close * (1 - step * (i + 1)), "lot": None}
+            for i in range(count)
+        ]
+        strategy._upper = close * (1 + step * count)
+        return
+
+    today = strategy.data.datetime.date(0)
+    # 先处理已持仓档位的止盈；每天最多一笔，成交不确定性最小。
+    for i, level in enumerate(strategy._levels):
+        lot = level["lot"]
+        if (lot is not None and lot["date"] < today
+                and close >= lot["entry_price"] * (1 + config["grid_pct"])):
+            _submit(strategy, strategy.sell(size=lot["size"]), "sell", level_index=i)
+            return
+
+    lowest = strategy._levels[-1]["price"]
+    if close < lowest or close > strategy._upper:
+        # 越界后撤销尚未执行的陈旧挂单意图，不在区间外继续加仓。
+        strategy._queue.clear()
+        strategy._queued.clear()
+        strategy.skipped["out_of_range"] += 1
+        return
+
+    _queue_grid_levels(strategy, close)
+
+    while strategy._queue:
+        i = strategy._queue.pop(0)
+        strategy._queued.discard(i)
+        level = strategy._levels[i]
+        if level["lot"] is not None:
+            continue
+        size = SIZING_RULES["grid"](strategy)
+        if size < 100:
+            strategy.skipped["insufficient_cash"] += 1
+            return
+        _submit(strategy, strategy.buy(size=size), "buy", level_index=i)
+        return
+
+
+def _queue_grid_levels(strategy, close: float) -> None:
+    """把「昨收在上方、今收下穿档位」的价位加入待买入队列（每天最多触发一档）。"""
+    prev_close = float(strategy.data.close[-1]) if len(strategy.data) >= 2 else close
+    for i, level in enumerate(strategy._levels):
+        if (level["lot"] is None and i not in strategy._queued
+                and prev_close > level["price"] >= close):
+            strategy._queue.append(i)
+            strategy._queued.add(i)
+
+
+def _submit(strategy, order, side: str, level_index: int | None = None) -> None:
+    # notify_order 收到的可能是克隆对象；用 ref 跟踪，不能比较对象身份。
+    # 账本记录信号日，与双均线一致：T 日信号、T+1 买入，
+    # 最早 T+1 日发卖出信号、T+2 卖出成交。
+    strategy._pending = order.ref
+    strategy._context = {
+        "side": side, "level_index": level_index,
+        "signal_date": strategy.data.datetime.date(0),
+    }
+
+
+def _notify_order(strategy, order) -> None:
+    if order.status in (order.Submitted, order.Accepted):
+        return
+    context = strategy._context or {}
+    if order.status == order.Completed:
+        _record_execution(strategy, order, context)
+    elif order.status in (order.Canceled, order.Margin, order.Rejected):
+        if order.isbuy():
+            strategy.skipped["insufficient_cash"] += 1
+
+    if strategy._pending == order.ref:
+        strategy._pending = None
+        strategy._context = None
+
+
+def _record_execution(strategy, order, context: dict) -> None:
+    side = "buy" if order.isbuy() else "sell"
+    date = strategy.data.datetime.date(0).isoformat()
+    price = round(float(order.executed.price), 4)
+    size = int(abs(order.executed.size))
+    strategy.executions.append({
+        "date": date,
+        "side": side,
+        "price": price,
+        "size": size,
+        "commission": round(float(order.executed.comm), 2),
+    })
+    if side == "buy":
+        lot = {"date": context.get("signal_date"), "size": size,
+               "entry_price": price}
+        strategy._lots.append(lot)
+        i = context.get("level_index")
+        if strategy._kind == "grid" and i is not None:
+            strategy._levels[i]["lot"] = lot
+        return
+    i = context.get("level_index")
+    if strategy._kind == "grid" and i is not None:
+        lot = strategy._levels[i]["lot"]
+        if lot is not None:
+            _remove_lot(strategy, lot)
+            strategy._levels[i]["lot"] = None
+    else:
+        strategy._lots.clear()
+
+
+def _remove_lot(strategy, target: dict) -> None:
+    for i, lot in enumerate(strategy._lots):
+        if lot is target:
+            strategy._lots.pop(i)
+            return
+
+
+def _record_equity(strategy) -> None:
+    strategy.equity.append({
+        "date": strategy.data.datetime.date(0).isoformat(),
+        "value": round(float(strategy.broker.getvalue()), 2),
+    })
+
+
 def build_signal_strategy(kind: str, symbol: str, config: dict):
-    """延迟导入 Backtrader，构造共用 A 股执行账本的策略类。"""
+    """延迟导入 Backtrader，按规则表构造共用 A 股执行账本的策略类。"""
     import backtrader as bt
+
+    if kind not in SIGNAL_RULES:
+        raise ValueError(f"未登记的信号规则: {kind}")
+    rule = SIGNAL_RULES[kind]
 
     class _NextStrategy(bt.Strategy):
         params = (("symbol", symbol), ("pct_limit", None))
 
         def __init__(self):
-            self._config = config
-            self._pending = None
-            self._context = None
-            self._lots: list[dict] = []
-            self.executions: list[dict] = []
-            self.skipped: dict[str, int] = {
-                "limit_hit": 0, "insufficient_cash": 0, "out_of_range": 0,
-            }
-            self.equity: list[dict] = []
-            self._anchor = None
-            self._upper = None
-            self._levels: list[dict] = []
-            self._queue: list[int] = []
-            self._queued: set[int] = set()
-            self._budget = 0.0
-
-            if kind == "macd":
-                self.macd = bt.ind.MACD(
-                    self.data.close,
-                    period_me1=config["fast"], period_me2=config["slow"],
-                    period_signal=config["signal"],
-                )
-            elif kind == "rsi":
-                # 零波动时 Backtrader 原生 RSI 会 0/0；safediv 给出中性 50。
-                self.rsi = bt.ind.RSI(
-                    self.data.close, period=config["period"], safediv=True,
-                )
-            elif kind == "bollinger":
-                self.boll = bt.ind.BollingerBands(
-                    self.data.close, period=config["period"],
-                    devfactor=config["devfactor"],
-                )
+            _init_strategy(self, bt, kind, config, rule)
 
         def next(self):
-            if self.p.pct_limit and len(self.data) >= 2:
-                prev_close = self.data.close[-1]
-                open_today = self.data.open[0]
-                if prev_close:
-                    change = abs(open_today / prev_close - 1) * 100
-                    if change >= self.p.pct_limit * 0.99:
-                        self.skipped["limit_hit"] += 1
-                        self._record_equity()
-                        return
-
-            if self._pending is not None:
-                self._record_equity()
-                return
-
-            if kind == "grid":
-                self._next_grid()
-            else:
-                self._next_directional()
-            self._record_equity()
-
-        def _next_directional(self) -> None:
-            today = self.data.datetime.date(0)
-            close = float(self.data.close[0])
-            if kind == "macd":
-                want_buy = float(self.macd.macd[0]) > float(self.macd.signal[0])
-                want_sell = float(self.macd.macd[0]) < float(self.macd.signal[0])
-            elif kind == "rsi":
-                want_buy = float(self.rsi.rsi[0]) <= self._config["oversold"]
-                want_sell = float(self.rsi.rsi[0]) >= self._config["overbought"]
-            else:
-                top = float(self.boll.top[0])
-                bot = float(self.boll.bot[0])
-                # 零波动时上下轨与收盘重合，不构成均值回归信号。
-                has_bandwidth = top > bot
-                want_buy = has_bandwidth and close <= bot
-                want_sell = has_bandwidth and close >= top
-
-            if not self.position:
-                if want_buy:
-                    size = self._allin_size()
-                    if size < 100:
-                        self.skipped["insufficient_cash"] += 1
-                        return
-                    self._submit(self.buy(size=size), "buy")
-            elif want_sell and any(lot["date"] < today for lot in self._lots):
-                self._submit(self.close(), "sell")
-
-        def _next_grid(self) -> None:
-            close = float(self.data.close[0])
-            if self._anchor is None:
-                self._anchor = close
-                count = self._config["grid_count"]
-                step = self._config["grid_pct"]
-                self._budget = float(self.broker.getcash()) / count
-                self._levels = [
-                    {"price": close * (1 - step * (i + 1)), "lot": None}
-                    for i in range(count)
-                ]
-                self._upper = close * (1 + step * count)
-                return
-
-            today = self.data.datetime.date(0)
-            # 先处理已持仓档位的止盈；每天最多一笔，成交不确定性最小。
-            for i, level in enumerate(self._levels):
-                lot = level["lot"]
-                if (lot is not None and lot["date"] < today
-                        and close >= lot["entry_price"] * (1 + self._config["grid_pct"])):
-                    order = self.sell(size=lot["size"])
-                    self._submit(order, "sell", level_index=i)
-                    return
-
-            lowest = self._levels[-1]["price"]
-            if close < lowest or close > self._upper:
-                # 越界后撤销尚未执行的陈旧挂单意图，不在区间外继续加仓。
-                self._queue.clear()
-                self._queued.clear()
-                self.skipped["out_of_range"] += 1
-                return
-
-            prev_close = float(self.data.close[-1]) if len(self.data) >= 2 else close
-            for i, level in enumerate(self._levels):
-                if (level["lot"] is None and i not in self._queued
-                        and prev_close > level["price"] >= close):
-                    self._queue.append(i)
-                    self._queued.add(i)
-
-            while self._queue:
-                i = self._queue.pop(0)
-                self._queued.discard(i)
-                level = self._levels[i]
-                if level["lot"] is not None:
-                    continue
-                price = float(self.data.open[0])
-                size = int(self._budget * 0.995 / price / 100) * 100
-                if size < 100:
-                    self.skipped["insufficient_cash"] += 1
-                    return
-                order = self.buy(size=size)
-                self._submit(order, "buy", level_index=i)
-                return
-
-        def _submit(self, order, side: str, level_index: int | None = None) -> None:
-            # notify_order 收到的可能是克隆对象；用 ref 跟踪，不能比较对象身份。
-            # 账本记录信号日，与双均线一致：T 日信号、T+1 买入，
-            # 最早 T+1 日发卖出信号、T+2 卖出成交。
-            self._pending = order.ref
-            self._context = {
-                "side": side, "level_index": level_index,
-                "signal_date": self.data.datetime.date(0),
-            }
+            _next(self)
 
         def notify_order(self, order):
-            if order.status in (order.Submitted, order.Accepted):
-                return
-            context = self._context or {}
-            if order.status == order.Completed:
-                side = "buy" if order.isbuy() else "sell"
-                date = self.data.datetime.date(0).isoformat()
-                price = round(float(order.executed.price), 4)
-                size = int(abs(order.executed.size))
-                self.executions.append({
-                    "date": date,
-                    "side": side,
-                    "price": price,
-                    "size": size,
-                    "commission": round(float(order.executed.comm), 2),
-                })
-                if side == "buy":
-                    lot = {"date": context.get("signal_date"), "size": size,
-                           "entry_price": price}
-                    self._lots.append(lot)
-                    i = context.get("level_index")
-                    if kind == "grid" and i is not None:
-                        self._levels[i]["lot"] = lot
-                else:
-                    i = context.get("level_index")
-                    if kind == "grid" and i is not None:
-                        lot = self._levels[i]["lot"]
-                        if lot is not None:
-                            self._remove_lot(lot)
-                            self._levels[i]["lot"] = None
-                    else:
-                        self._lots.clear()
-            elif order.status in (order.Canceled, order.Margin, order.Rejected):
-                if order.isbuy():
-                    self.skipped["insufficient_cash"] += 1
+            _notify_order(self, order)
 
-            if self._pending == order.ref:
-                self._pending = None
-                self._context = None
-
-        def _remove_lot(self, target: dict) -> None:
-            for i, lot in enumerate(self._lots):
-                if lot is target:
-                    self._lots.pop(i)
-                    return
-
-        def _allin_size(self) -> int:
-            from backend.quant.backtest import LOT_SIZE
-
-            cash = self.broker.getcash()
-            price = float(self.data.open[0])
-            size = int(cash * 0.995 / price / LOT_SIZE) * LOT_SIZE
-            return max(size, 0)
-
-        def _record_equity(self) -> None:
-            self.equity.append({
-                "date": self.data.datetime.date(0).isoformat(),
-                "value": round(float(self.broker.getvalue()), 2),
-            })
+        def _submit(self, order, side: str, level_index: int | None = None) -> None:
+            _submit(self, order, side, level_index)
 
     return _NextStrategy
 
 
-#: 策略标识 → 策略类。新增策略只需在此注册并实现 defaults/validate/grid/build。
+#: 策略标识 → 策略类。新增策略无需再写 if/elif 分支：在 SIGNAL_RULES 登记一条规则，
+#: 同时在本表注册 defaults/validate/grid/build 即可。
 STRATEGY_REGISTRY = {
     "macd": MACDStrategy,
     "rsi": RSIStrategy,

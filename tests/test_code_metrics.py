@@ -123,11 +123,10 @@ def test_cli_compare_against_previous_commit(capsys):
     assert "新增" in capsys.readouterr().out
 
 
-def test_repo_hotspots_are_measured_with_plan_scale():
+def test_repo_split_hotspots_stay_within_complexity_budget():
+    """S1-T08 / T09 拆分后：compose 与 build_signal_strategy 都应落入预算（复杂度 ≤ 20）。"""
     metrics = {cm.key_of(m): m for m in cm.measure_paths(["backend"])}
     compose = metrics["backend/reports/service.py::ReportService.compose"]
-    dedupe = metrics["backend/quant/factor_layers.py::deduplicate_factors"]
-    strategy = metrics["backend/quant/strategies.py::build_signal_strategy"]
-    assert compose["complexity"] >= 20 and compose["span"] >= 150
-    assert dedupe["complexity"] >= 25 and dedupe["nesting"] >= 3
-    assert strategy["complexity"] >= 30 and strategy["span"] >= 180
+    factory = metrics["backend/quant/strategies.py::build_signal_strategy"]
+    assert compose["complexity"] <= 20 and compose["span"] <= 120
+    assert factory["complexity"] <= 20 and factory["span"] <= 120
