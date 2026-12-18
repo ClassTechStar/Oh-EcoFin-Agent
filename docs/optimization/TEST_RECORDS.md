@@ -657,3 +657,44 @@
   1. 直接 `python scripts/verify_complexity_budget.py` 运行时 `scripts` 包不可导入 →
      脚本启动时把仓库根目录加入 `sys.path`。
   2. ruff B007 循环变量未使用 → 改为遍历基线 key 并用字典索引取值。
+
+## S2-T01～S2-T05 MCP 可信数据面（方案 §4.2，§4.3）
+
+- 变更：`backend/mcp/adapter.py`
+  - S2-T01：9 个工具 `annotations: {readOnlyHint: true, openWorldHint: false}`（预留 `OPEN_WORLD_TOOLS`
+    触网集合）；描述逐字附协议文本 `PROTOCOL_TEXT`；返回体统一附 `not_investment_advice: true`、
+    `as_of`；反射测试锁定 `READONLY_TOOLS` 之外不可调用。
+  - S2-T02：返回体统一 `provenance: {provider, dataset_sha, snapshot_id, as_of, grade, cached, status}`；
+    缺数据填 `not_available`，超时 `status=timeout`，清单类工具显式标 `not_available` 不编造快照号。
+  - S2-T03：新增只读 `report_get` / `report_verify` / `decisions_get`（含参数模型、报告免责声明
+    `DISCLAIMER` 与 README 同源、结算决策脱敏只读）。
+  - S2-T04：`asyncio.Semaphore(2)` 触网闸门，等待超时直接返回 `timeout` 且不重试（`_call_gated`）。
+  - S2-T05：`backend/db.py` 新增 `mcp_calls` 表；每次 `call` 记录工具/耗时/是否触网/成功与状态；
+    `scripts/backup.py` 的 counts 与 DB 快照包含 `mcp_calls`；`scripts/mcp_server.py` 启动
+    `assert_no_llm_or_secrets()` 断言未加载 LLM/搜索/密钥模块（前后各一次）。
+- 用例：新增 `tests/test_mcp_adapter.py` 8 例（注解/协议/九工具、反射拒绝写与交易、六工具合规字段与
+  provenance、timeout 语义、报告读写与决策、并发第 3 个超时且不重试、审计行与备份导出、零密钥启动断言）。
+- 结果：8 例通过；既有能力矩阵/路由/备份相关用例通过；ruff 全绿。
+- 问题与修复：
+  1. `catalog_search` 等工具返回体本身无 `ok` 字段，审计判定改用 `ok` 默认 True + provenance.status；
+  2. e2e 初版断言 catalog_search 含 `ok` 失败 → 改为校验 items/total 与 provenance.status。
+
+## S2-T06 「连接 AI 客户端」连接页（方案 §4.2，§13）
+
+- 变更：新增 `backend/mcp/connection.py`（`stdio_client_config` / `connection_payload`，路径指向
+  `scripts/mcp_server.py`，`env` 为空、明确 `contains_secrets: false`，含桌面版下载链接）；
+  `backend/api/core.py` 新增 `GET /api/mcp/connection`（路由金样 65→66 条，有意新增）；
+  `frontend/src/views/SettingsView.vue` 新增「连接 AI 客户端」卡片：桌面壳（`window.pywebview` 或
+  `?desktop=1`）展示并复制 stdio 配置，Web/安卓显示「本端无 MCP」+ 下载桌面版；`sse.ts` 增
+  `api.mcpConnection()`；`desktop/main.py` 以 `?desktop=1` 标记桌面壳。
+- 用例：新增 `tests/test_mcp_connection.py` 2 例（配置路径与入口契约且无密钥、接口与前端三分支静态断言）；
+  `npm run build` 通过。
+- 问题与修复：无。
+
+## S2-T07 MCP stdio 外部客户端端到端走查（方案 §15-S2）
+
+- 变更：新增 `tests/test_mcp_stdio_e2e.py`，以子进程拉起 `scripts/mcp_server.py --db <tmp>`，
+  一次性发送 initialize / initialized / tools/list / catalog_search / report_get / report_verify /
+  shutdown，断言握手、9 工具注解与协议文本、查数据来源字段、读报告免责声明与引用、哈希校验命中、
+  `mcp_calls` 审计三行落库，全程零密钥。
+- 结果：e2e 通过；S2 全部任务完成。
