@@ -602,3 +602,23 @@
   1. 单测里 `CommitteeTranscript(context={...})` 需 `CommitteeContext` 对象（带 `context_id`）→
      改用 `build_context(...)` 构造。
   2. 合并输出降级切分断言长度写错（`text[600:1200]` 对 1100 字符夹具为 500 个 b）→ 修正期望。
+
+## S1-T12 热点：`engine/react.py run` → 状态机拆 handler（方案 §10.1，§2.2-G2）
+
+- 变更：新增 `_TurnState` 承载 task/stream/run/messages/usage/tool_stats/charts 与
+  `text_answer/last_text/last_context_tokens`；`run` 拆为 `_planning_step`（状态迁移 +
+  `fit_context` 压缩/超预算终态）、`_call_model`（`RecoverableLLMError` → llm_unavailable、
+  其他异常 → llm_error）、`_record_usage`、`_handle_ask`（挂起/超时/点选回填）、
+  `_act_and_observe`（ACTING→工具派发→OBSERVING）、`_answer`（SYNTHESIZING→唯一 done）；
+  `self._last_report` 移入 `__init__` 初始化（每次 run 仍重置）。所有事件、状态迁移、
+  done payload 与 finally 中的 self_critique 落库逻辑保持原样。
+- 度量：`run` 168 行 → **14 / 4 / 75**（进入 ≤20/≤4/≤120 预算）；`_dispatch_tools` 15/1/99、
+  嵌套 `run_one` 12/2/74 均在预算内。
+- 用例：新增 `tests/test_react_handlers.py` 7 例（规划迁移与消息替换、超预算终态、
+  模型两类异常与正常返回、usage 累计、ask 挂起超时/点选/非挂起、工具派发与观察回填、
+  answer 唯一 done 去重）；既有 `test_engine.py`、`test_api_orchestration.py`、
+  `test_api_agent_errors.py` 共 36 例通过；ruff 全绿。
+- 问题与修复：
+  1. 单测直接调 handler 时 `_finish` 访问未初始化的 `_last_report` → 在 `__init__` 初始化。
+  2. 工具观察消息经 `compact_result` 压缩后不含 symbol 字段 → 断言改为检查压缩后的 price
+     与 tool_call_id。

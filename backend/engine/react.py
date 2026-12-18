@@ -21,7 +21,6 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any
 
 from backend.engine.askuser import AskUserManager
 from backend.engine.compactor import pack as compact_result
@@ -73,6 +72,22 @@ class ChatTask:
     history_block: str = ""                             # 决策记忆注入块
     mode: str = "chat"                                  # chat | debate | advisor
     last_self_critique: str = ""                        # 上次过程教训注入（L2 进化）
+
+
+@dataclass
+class _TurnState:
+    """单轮 ReAct 运行的状态载体：供规划 / 调模型 / 工具 / 收尾 handler 共享并单独单测。"""
+
+    task: ChatTask
+    stream: SessionStream
+    run: AgentRun
+    messages: list[dict]
+    usage: dict
+    tool_stats: dict
+    charts_emitted: list[str]
+    text_answer: str = ""
+    last_text: str = ""
+    last_context_tokens: int = 0
 
 
 #: plan 事件生成（economy，1 次调用，≤3 步 ≤100 token）
@@ -130,6 +145,7 @@ class ReActEngine:
         self.tool_store = tool_store
         self.plan_enabled = plan_enabled
         self.self_critique_enabled = self_critique_enabled
+        self._last_report: dict | None = None
 
     # ---------- 主循环 ----------
 
@@ -147,160 +163,190 @@ class ReActEngine:
         if self.plan_enabled:
             await self._emit_plan(task, stream, run)
 
-        messages = self._assemble(task)
-        usage = {"tokens_in": 0, "tokens_out": 0, "cost_cents": 0, "calls": 0}
-        tool_stats: dict[str, Any] = {
-            "calls": 0, "errors": 0, "blocked": 0, "truncated": 0,
-            "cached": 0, "ms_total": 0, "tokens": 0,
-        }
-        charts_emitted: list[str] = []
-        text_answer = ""
-        last_text = ""
-        last_context_tokens = 0
+        state = _TurnState(
+            task=task, stream=stream, run=run, messages=self._assemble(task),
+            usage={"tokens_in": 0, "tokens_out": 0, "cost_cents": 0, "calls": 0},
+            tool_stats={
+                "calls": 0, "errors": 0, "blocked": 0, "truncated": 0,
+                "cached": 0, "ms_total": 0, "tokens": 0,
+            },
+            charts_emitted=[],
+        )
         self._last_report: dict | None = None
 
         try:
             for round_no in range(1, self.budget.max_rounds + 1):
-                run.rounds = round_no
-                if run.state != RunState.PLANNING:
-                    self._transition(run, RunState.PLANNING, stream)
-
-                fit = fit_context(
-                    messages,
-                    context_tokens=self.budget.context_tokens,
-                    tool_result_tokens=self.budget.tool_result_tokens,
-                    keep_recent_messages=self.budget.keep_recent_messages,
-                )
-                last_context_tokens = fit.used_after
-                if fit.compressed:
-                    self._emit(stream, "budget", {
-                        "run_id": run.run_id, "action": "compressed",
-                        "used_before": fit.used_before, "used_after": fit.used_after,
-                        "budget": self.budget.context_tokens,
-                        "tool_compressed": fit.tool_compressed,
-                        "dropped_units": fit.dropped_units,
-                    })
-                messages = fit.messages
-                if fit.over_budget:
-                    message = "上下文预算已用尽，本次任务提前收尾"
-                    self._emit(stream, "budget", {
-                        "run_id": run.run_id, "action": "wrap_up",
-                        "used": fit.used_after, "budget": self.budget.context_tokens,
-                        "message": message,
-                    })
-                    self._emit(stream, "error", {
-                        "code": "CONTEXT_BUDGET", "message": message,
-                        "recoverable": False})
-                    return self._finish(
-                        run, stream, usage, tool_stats,
-                        stop_reason="context_budget", error=message,
-                        final_text=self._wrap_up(last_text), charts=charts_emitted,
-                        truncated=True, context_tokens=last_context_tokens)
-
-                try:
-                    resp = await self.gw.chat(
-                        messages, tools=self.registry.schemas(),
-                        stream_cb=self._stream_cb(stream), session_id=task.session_id,
-                        role=f"react:{task.mode}",
-                    )
-                except RecoverableLLMError as e:
-                    self._emit(stream, "error", {
-                        "code": "LLM_UNAVAILABLE", "message": str(e),
-                        "recoverable": True})
-                    return self._finish(
-                        run, stream, usage, tool_stats,
-                        stop_reason="llm_unavailable", error=str(e),
-                        final_text=last_text, charts=charts_emitted,
-                        context_tokens=last_context_tokens)
-                except Exception as e:  # 成本熔断等不可恢复
-                    self._emit(stream, "error", {
-                        "code": type(e).__name__, "message": str(e),
-                        "recoverable": False})
-                    return self._finish(
-                        run, stream, usage, tool_stats,
-                        stop_reason="llm_error", error=str(e),
-                        final_text=last_text, charts=charts_emitted,
-                        context_tokens=last_context_tokens)
-
-                usage["tokens_in"] += resp.usage_in
-                usage["tokens_out"] += resp.usage_out
-                usage["cost_cents"] += resp.cost_cents
-                usage["calls"] += 1
-                last_text = resp.text or last_text
-
-                if resp.tool_calls and (ask := self._detect_ask(resp)):
-                    # ask_user 挂起：不执行、不回填，事件挂起等待点选
-                    self._transition(run, RunState.WAITING_USER, stream)
-                    pa = await self.ask_manager.create(
-                        task.session_id, ask["question"], ask.get("options", []),
-                        ask.get("context"))
-                    self._emit(stream, "ask_user", {
-                        "qid": pa.qid, "question": pa.question,
-                        "options": pa.options, "context": pa.context})
-                    answer = await self.ask_manager.wait(pa)
-                    if answer.get("timeout"):
-                        message = "提问超时未作答"
-                        self._emit(stream, "error", {
-                            "code": "ASK_TIMEOUT", "message": message,
-                            "recoverable": True})
-                        return self._finish(
-                            run, stream, usage, tool_stats,
-                            stop_reason="ask_timeout", error=message,
-                            final_text=last_text, charts=charts_emitted,
-                            context_tokens=last_context_tokens)
-                    messages.append({
-                        "role": "user",
-                        "content": f"（用户点选）{answer['choice']}"})
-                    self._transition(run, RunState.PLANNING, stream)
+                terminal = await self._planning_step(state, round_no)
+                if terminal is not None:
+                    return terminal
+                resp, terminal = await self._call_model(state)
+                if terminal is not None:
+                    return terminal
+                self._record_usage(state, resp)
+                handled, terminal = await self._handle_ask(state, resp)
+                if handled:
+                    if terminal is not None:
+                        return terminal
                     continue
-
                 if resp.tool_calls:
-                    self._transition(run, RunState.ACTING, stream)
-                    messages.append(self._assistant_tool_msg(resp))
-                    await self._dispatch_tools(
-                        resp, messages, task, stream, tool_stats,
-                        charts_emitted, run)
-                    self._transition(run, RunState.OBSERVING, stream)
+                    await self._act_and_observe(state, resp)
                     continue
-
-                # 终态：文本回复
-                text_answer = resp.text
-                self._transition(run, RunState.SYNTHESIZING, stream)
-                return self._finish(
-                    run, stream, usage, tool_stats, stop_reason="answer",
-                    final_text=text_answer, charts=charts_emitted,
-                    context_tokens=last_context_tokens)
+                return self._answer(state, resp)
 
             message = f"轮次上限({self.budget.max_rounds})，任务未完成"
             self._emit(stream, "error", {
                 "code": "MAX_ROUNDS", "message": message, "recoverable": False})
             return self._finish(
-                run, stream, usage, tool_stats, stop_reason="max_rounds",
-                error=message, final_text=self._wrap_up(last_text),
-                charts=charts_emitted, truncated=True,
-                context_tokens=last_context_tokens)
+                run, stream, state.usage, state.tool_stats, stop_reason="max_rounds",
+                error=message, final_text=self._wrap_up(state.last_text),
+                charts=state.charts_emitted, truncated=True,
+                context_tokens=state.last_context_tokens)
         except Exception as e:
             logger.exception("ReAct 运行异常")
             self._emit(stream, "error", {
                 "code": "INTERNAL", "message": f"引擎异常: {e}",
                 "recoverable": False})
             return self._finish(
-                run, stream, usage, tool_stats, stop_reason="internal_error",
-                error=str(e), final_text=self._wrap_up(last_text),
-                charts=charts_emitted, truncated=True,
-                context_tokens=last_context_tokens)
+                run, stream, state.usage, state.tool_stats,
+                stop_reason="internal_error", error=str(e),
+                final_text=self._wrap_up(state.last_text),
+                charts=state.charts_emitted, truncated=True,
+                context_tokens=state.last_context_tokens)
         finally:
             if self.run_store is not None:
                 critique = ""
                 # L2 自我批评：仅自然作答（stop_reason=answer）的 run 产出过程教训
                 if self.self_critique_enabled and run.stop_reason == "answer":
-                    critique = await self._self_critique(task, text_answer,
-                                                         tool_stats, run, stream)
+                    critique = await self._self_critique(
+                        task, state.text_answer, state.tool_stats, run, stream)
                 try:
                     self.run_store.finish(run, summary=run.summary,
                                           self_critique=critique)
                 except Exception:
                     logger.exception("agent_runs 结束记录失败")
+
+    # ---------- ReAct 状态机 handler ----------
+
+    async def _planning_step(self, state: _TurnState, round_no: int) -> dict | None:
+        """规划阶段：切换状态 + 上下文压缩/预算检查；返回终态 payload 或 None。"""
+        run, stream = state.run, state.stream
+        run.rounds = round_no
+        if run.state != RunState.PLANNING:
+            self._transition(run, RunState.PLANNING, stream)
+        fit = fit_context(
+            state.messages,
+            context_tokens=self.budget.context_tokens,
+            tool_result_tokens=self.budget.tool_result_tokens,
+            keep_recent_messages=self.budget.keep_recent_messages,
+        )
+        state.last_context_tokens = fit.used_after
+        if fit.compressed:
+            self._emit(stream, "budget", {
+                "run_id": run.run_id, "action": "compressed",
+                "used_before": fit.used_before, "used_after": fit.used_after,
+                "budget": self.budget.context_tokens,
+                "tool_compressed": fit.tool_compressed,
+                "dropped_units": fit.dropped_units,
+            })
+        state.messages = fit.messages
+        if not fit.over_budget:
+            return None
+        message = "上下文预算已用尽，本次任务提前收尾"
+        self._emit(stream, "budget", {
+            "run_id": run.run_id, "action": "wrap_up",
+            "used": fit.used_after, "budget": self.budget.context_tokens,
+            "message": message,
+        })
+        self._emit(stream, "error", {
+            "code": "CONTEXT_BUDGET", "message": message, "recoverable": False})
+        return self._finish(
+            run, stream, state.usage, state.tool_stats,
+            stop_reason="context_budget", error=message,
+            final_text=self._wrap_up(state.last_text),
+            charts=state.charts_emitted, truncated=True,
+            context_tokens=state.last_context_tokens)
+
+    async def _call_model(self, state: _TurnState):
+        """调用主模型；模型不可用/熔断等异常转为终态 payload。"""
+        run, stream = state.run, state.stream
+        try:
+            resp = await self.gw.chat(
+                state.messages, tools=self.registry.schemas(),
+                stream_cb=self._stream_cb(stream),
+                session_id=state.task.session_id, role=f"react:{state.task.mode}",
+            )
+        except RecoverableLLMError as e:
+            self._emit(stream, "error", {
+                "code": "LLM_UNAVAILABLE", "message": str(e), "recoverable": True})
+            return None, self._finish(
+                run, stream, state.usage, state.tool_stats,
+                stop_reason="llm_unavailable", error=str(e),
+                final_text=state.last_text, charts=state.charts_emitted,
+                context_tokens=state.last_context_tokens)
+        except Exception as e:  # 成本熔断等不可恢复
+            self._emit(stream, "error", {
+                "code": type(e).__name__, "message": str(e), "recoverable": False})
+            return None, self._finish(
+                run, stream, state.usage, state.tool_stats,
+                stop_reason="llm_error", error=str(e),
+                final_text=state.last_text, charts=state.charts_emitted,
+                context_tokens=state.last_context_tokens)
+        return resp, None
+
+    @staticmethod
+    def _record_usage(state: _TurnState, resp) -> None:
+        state.usage["tokens_in"] += resp.usage_in
+        state.usage["tokens_out"] += resp.usage_out
+        state.usage["cost_cents"] += resp.cost_cents
+        state.usage["calls"] += 1
+        state.last_text = resp.text or state.last_text
+
+    async def _handle_ask(self, state: _TurnState, resp) -> tuple[bool, dict | None]:
+        """观察阶段：挂起类工具转 ask_user 等待；返回 (是否拦截, 终态 payload)。"""
+        ask = self._detect_ask(resp) if resp.tool_calls else None
+        if not ask:
+            return False, None
+        run, stream, task = state.run, state.stream, state.task
+        self._transition(run, RunState.WAITING_USER, stream)
+        pa = await self.ask_manager.create(
+            task.session_id, ask["question"], ask.get("options", []),
+            ask.get("context"))
+        self._emit(stream, "ask_user", {
+            "qid": pa.qid, "question": pa.question,
+            "options": pa.options, "context": pa.context})
+        answer = await self.ask_manager.wait(pa)
+        if answer.get("timeout"):
+            message = "提问超时未作答"
+            self._emit(stream, "error", {
+                "code": "ASK_TIMEOUT", "message": message, "recoverable": True})
+            return True, self._finish(
+                run, stream, state.usage, state.tool_stats,
+                stop_reason="ask_timeout", error=message,
+                final_text=state.last_text, charts=state.charts_emitted,
+                context_tokens=state.last_context_tokens)
+        state.messages.append({
+            "role": "user", "content": f"（用户点选）{answer['choice']}"})
+        self._transition(run, RunState.PLANNING, stream)
+        return True, None
+
+    async def _act_and_observe(self, state: _TurnState, resp) -> None:
+        """执行阶段：并行/串行派发工具并把观察结果写回对话。"""
+        run, stream = state.run, state.stream
+        self._transition(run, RunState.ACTING, stream)
+        state.messages.append(self._assistant_tool_msg(resp))
+        await self._dispatch_tools(
+            resp, state.messages, state.task, stream, state.tool_stats,
+            state.charts_emitted, run)
+        self._transition(run, RunState.OBSERVING, stream)
+
+    def _answer(self, state: _TurnState, resp) -> dict:
+        """收尾阶段：模型给出文本回复 → 唯一终态 done。"""
+        state.text_answer = resp.text
+        self._transition(state.run, RunState.SYNTHESIZING, state.stream)
+        return self._finish(
+            state.run, state.stream, state.usage, state.tool_stats,
+            stop_reason="answer", final_text=state.text_answer,
+            charts=state.charts_emitted, context_tokens=state.last_context_tokens)
 
     # ---------- L2 自我批评 / plan 可视化 ----------
 
