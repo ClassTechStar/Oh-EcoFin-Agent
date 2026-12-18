@@ -36,6 +36,7 @@ class OrderRequest(BaseModel):
 
     id: str = Field(default_factory=lambda: f"ord-{uuid.uuid4().hex[:12]}")
     strategy_id: str = "manual"
+    policy_version: str = "v1"
     symbol: str
     side: OrderSide
     qty: int = Field(..., ge=1, description="委托股数（买侧须为整手）")

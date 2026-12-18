@@ -1348,37 +1348,40 @@ def render_history_rows(rows: Sequence[Mapping], *, symbol: str = "",
 def history_block(source: Any, symbol: str = "", *,
                   limit: int = DEFAULT_HISTORY_LIMIT,
                   max_chars: int = DEFAULT_HISTORY_CHARS,
-                  include_legacy: bool = True) -> str:
-    """同标的归因注入：支持记录列表，或 Database/DecisionStore/AttributionStore。"""
+                  include_legacy: bool = False) -> str:
+    """同标的教训注入（S3-T03）：只注入 LessonsStore.read 的 validated 条目。
+
+    单样本 reflection / 未验证归因不再进入 prompt；保留旧列表调用形式的渲染入口
+    （仍不包含单样本 reflection 教训）。
+    """
     if isinstance(source, (list, tuple)):
         return render_history_rows(source, symbol=symbol, limit=limit, max_chars=max_chars)
     store = AttributionStore(source)
     symbol = str(symbol or "").strip()
     if not symbol:
         return ""
-    rows: dict[Any, dict] = {}
-    for row in store.recent(symbol, limit=limit):
-        rows[row.get("decision_id")] = row
-    if include_legacy:
-        legacy = store.db.query(
-            "SELECT id AS decision_id, symbol, verdict, data_as_of, settled,"
-            " settled_at, reflection FROM decisions"
-            " WHERE symbol=? AND settled IS NOT NULL"
-            " ORDER BY id DESC LIMIT ?",
-            (symbol, limit))
-        for row in legacy:
-            decision_id = row.get("decision_id")
-            existing = rows.get(decision_id)
-            if existing:
-                # 归因表没有 verdict/thesis 等决策字段，补齐用于历史渲染。
-                merged = dict(row)
-                merged.update(existing)
-                rows[decision_id] = merged
-            elif str(row.get("reflection") or "").strip():
-                rows[decision_id] = row
-    ordered = sorted(rows.values(), key=lambda r: int(r.get("decision_id") or 0),
-                     reverse=True)
-    return render_history_rows(ordered, symbol=symbol, limit=limit, max_chars=max_chars)
+    try:
+        from backend.memory.lessons import LessonsStore
+
+        lessons = LessonsStore(store.db).read(symbol)
+    except Exception:
+        logger.debug("读取 validated lessons 失败，按无教训处理", exc_info=True)
+        lessons = []
+    if not lessons:
+        return ""
+    lines = ["【该标的的历史决策记忆（记得上次的教训）】"]
+    for row in lessons[:limit]:
+        lesson = str(row.get("lesson") or "").strip()
+        if not lesson:
+            continue
+        stamp = str(row.get("created_at") or "")[:10]
+        line = f"- {stamp} 已验证教训: {lesson}"
+        if sum(len(item) + 1 for item in lines) + len(line) > max_chars:
+            break
+        lines.append(line)
+    if len(lines) == 1:
+        return ""
+    return "\n".join(lines)[:max_chars]
 
 
 attribution_history_block = history_block

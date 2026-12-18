@@ -182,11 +182,38 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
                         "category 仅支持 DATA_STALE/DEBATE_BIAS/FORMULA_MISFIT/UNKNOWN。",
             }) from e
         # 当前表没有人工正确性标注字段，不能把模型自评分或收益正负包装成准确率。
+        total = int(result.get("total") or 0)
+        unattributed = int(result.get("unattributed") or 0)
+        null_rate = round(unattributed / total, 6) if total else None
+        try:
+            from backend.memory.lessons import LessonsStore
+
+            lessons_stats = LessonsStore(ctx.db).stats(
+                symbol=symbol, scenario=category)
+        except Exception:
+            lessons_stats = {"total": 0, "validated": 0, "readable": 0,
+                             "hit_rate": None, "unavailable": True}
         result.update({
             "accuracy": None,
             "accuracy_sample_count": 0,
             "accuracy_status": "unavailable_without_human_labels",
             "accuracy_note": "尚无人工标注的归因正确性样本，accuracy 为 null（不是 0）。",
+            # S3-T05：归因 null 率入指标（宁可 null 不乱猜）；与 Lessons 命中率同看。
+            "null_count": unattributed,
+            "null_rate": null_rate,
+            "null_rate_curve": [{
+                "scenario": category or "ALL",
+                "total": total,
+                "null_count": unattributed,
+                "null_rate": null_rate,
+                "accuracy": None,
+            }],
+            "lessons": lessons_stats,
+            "thresholds": {
+                "lessons_consistency": 0.6,
+                "lessons_min_samples": 3,
+                "source": "backend/memory/lessons.py DEFAULT_* 常量（eval 标定入口）",
+            },
             "disclaimer": "归因仅用于复盘教学，不代表投资建议；样本量与收益均值"
                           "不构成未来表现或准确率保证。",
         })
