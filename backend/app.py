@@ -12,23 +12,26 @@ import logging
 import os
 import re
 import sys
-import uuid
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
-from fastapi import Body, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.analysis.service import AnalysisService
+from backend.api.agent import (  # noqa: F401 (eval 与测试从 backend.app 导入 _extract_symbol)
+    _extract_symbol,
+    wire_agent,
+)
 from backend.api.core import CoreDeps, wire_core
 from backend.api.data import wire_data
 from backend.api.routing import RouteTable, assemble, compose_lifespan
 from backend.audit.service import AuditService
 from backend.catalog.store import CatalogStore
 from backend.config import Settings, load_settings
-from backend.data.calendar import TradeCalendar, now_cst
+from backend.data.calendar import TradeCalendar
 from backend.data.precompute import PrecomputeService
 from backend.data.providers import build_provider
 from backend.data.ratelimit import TokenBucket
@@ -39,8 +42,8 @@ from backend.engine.askuser import AskUserManager
 from backend.engine.debate import DebateOrchestrator
 from backend.engine.events import StreamHub
 from backend.engine.gateway import CostLedger, LLMGateway
-from backend.engine.prompts import DISCLAIMER, PROMPT_VERSION
-from backend.engine.react import ChatTask, ReActEngine
+from backend.engine.prompts import DISCLAIMER
+from backend.engine.react import ReActEngine
 from backend.engine.run_state import RunBudget
 from backend.engine.runs import RunStore
 from backend.engine.tool_calls import ToolCallStore
@@ -72,19 +75,8 @@ from backend.integrations.hithink.tools import (
     HithinkNewsParams,
     HithinkSpecialParams,
 )
-from backend.memory.attribution import AttributionStore
 from backend.memory.decisions import DecisionStore
-from backend.memory.reflections import history_block
 from backend.memory.store import SessionStore
-from backend.memory.summarize import (
-    build_summary_prompt,
-    estimate_tokens,
-    fact_readback_verify,
-    keep_recent,
-    parse_summary_json,
-    render_history,
-    should_summarize,
-)
 from backend.ops.backup import create_backup  # noqa: F401 (ops CLI 复用)
 from backend.ops.updater import (
     LOOPBACK_CLIENTS,
@@ -110,7 +102,7 @@ from backend.sandbox.models import (
 )
 from backend.sandbox.service import SandboxService
 from backend.security.keyring_loader import load_key, missing_required_keys
-from backend.security.logmask import SensitiveFilter, mask_result_for_storage
+from backend.security.logmask import SensitiveFilter
 from backend.security.secret_store import SecretStore
 from backend.seed import load_mini_catalog
 from backend.signals import SignalStore
@@ -159,23 +151,6 @@ for _h in logging.root.handlers:
     _h.addFilter(SensitiveFilter())
 logger = logging.getLogger(__name__)
 
-DEBATE_KEYWORDS = ("值得买", "能不能买", "研判", "分析一下", "怎么看", "多空",
-                   "值得投资", "要不要买", "对比")
-ADVISOR_KEYWORDS = ("测评", "风险等级", "投顾", "组合", "配置")
-
-
-class ChatRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=8000)
-    session_id: str = ""
-    mode: str = Field("auto", description="auto|chat|debate|advisor")
-
-
-class ResumeRequest(BaseModel):
-    session_id: str
-    qid: str
-    choice: str
-
-
 class PaperOrderRequest(BaseModel):
     """仿真下单请求：价格由服务端按最新快照决定（禁止前端伪造成交价）。"""
 
@@ -193,23 +168,6 @@ def _norm_symbol(raw: str) -> str:
     if not re.fullmatch(r"\d{6}", sym):
         raise HTTPException(status_code=400, detail=f"非法股票代码: {raw}")
     return sym
-
-
-def _load_debate_run(row: dict | None) -> dict | None:
-    """回放 debate_runs 时附加解析后的指标；旧记录保持 None。"""
-    if row is None:
-        return None
-    run = dict(row)
-    raw = run.pop("debate_metrics_json", "")
-    metrics: dict[str, Any] | None = None
-    if raw:
-        try:
-            parsed = json.loads(raw)
-            metrics = parsed if isinstance(parsed, dict) else None
-        except (TypeError, json.JSONDecodeError):
-            logger.warning("辩论指标 JSON 损坏 run=%s", run.get("id", ""))
-    run["debate_metrics"] = metrics
-    return run
 
 
 class AdvisorAssessRequest(BaseModel):
@@ -606,12 +564,6 @@ class AppContext:
         self.precompute.set_fetcher(self.market.get_kline_raw)
 
 
-def _extract_symbol(text: str) -> str:
-    """从消息中提取 6 位股票代码。"""
-    m = re.search(r"(?<!\d)\d{6}(?!\d)", text or "")
-    return m.group(0) if m else ""
-
-
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     ctx = AppContext(settings)
@@ -624,25 +576,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             load_key=load_key, missing_required_keys=missing_required_keys,
             loopback_clients=lambda: LOOPBACK_CLIENTS)),
         wire_data(ctx, settings),
+        wire_agent(ctx, settings),
     ]
     app = FastAPI(title="Oh EcoFin Agent", version=APP_VERSION,
                   description="教学演示用 A 股投研智能体；所有输出不构成投资建议。",
                   lifespan=compose_lifespan(tables))
     app.state.ctx = ctx
     assemble(app, tables)
-
-    def _sse_headers() -> dict:
-        return {"X-Accel-Buffering": "no", "Cache-Control": "no-store",
-                "Connection": "keep-alive"}
-
-    def _persist_event(session_id: str):
-        def fn(event_id: int, event: str, payload: dict):
-            try:
-                ctx.db.append_event(session_id, event_id, event,
-                                    mask_result_for_storage(payload))
-            except Exception:
-                logger.exception("事件落库失败")
-        return fn
 
     # ---------- M7/M10 看板辅助 ----------
 
@@ -657,106 +597,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return validate_risk_level(raw)
         except InvalidRiskLevelError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
-
-    # ---------- L1 反馈回流（👍/👎 → feedback 表 → 每周 digest） ----------
-
-    @app.post("/api/feedback")
-    async def submit_feedback(req: dict = Body(default={})):
-        """会话级反馈：done 后一枚 👍/👎 + 可选文字；prompt_version 由服务端盖章。"""
-        rating = str((req or {}).get("rating") or "")
-        if rating not in ("up", "down"):
-            raise HTTPException(422, "rating 必须是 up 或 down")
-        comment = str((req or {}).get("comment") or "")[:500]
-        ctx.db.execute(
-            "INSERT INTO feedback(session_id, run_id, rating, comment,"
-            " prompt_version, created_at) VALUES(?,?,?,?,?,?)",
-            (str((req or {}).get("session_id") or ""),
-             str((req or {}).get("run_id") or ""),
-             rating, comment, PROMPT_VERSION,
-             now_cst().strftime("%Y-%m-%d %H:%M:%S")))
-        return {"ok": True}
-
-    @app.get("/api/feedback/summary")
-    async def feedback_summary():
-        """反馈汇总（按 prompt 版本分桶——L3 A/B 的数据面）。"""
-        rows = ctx.db.query(
-            "SELECT prompt_version, rating, COUNT(*) AS c FROM feedback"
-            " GROUP BY prompt_version, rating ORDER BY prompt_version")
-        recent = ctx.db.query(
-            "SELECT session_id, rating, comment, prompt_version, created_at"
-            " FROM feedback ORDER BY created_at DESC, id DESC LIMIT 20")
-        return {"buckets": [dict(r) for r in rows],
-                "recent": [dict(r) for r in recent],
-                "disclaimer": DISCLAIMER}
-
-    @app.get("/api/cost/summary")
-    async def cost_summary():
-        today = await ctx.adb.cost_today_cents()
-        cap = int(settings.llm.daily_cost_cap_cny * 100)
-        return {"today_cents": today, "cap_cents": cap,
-                "fuse_open": today >= cap,
-                "by_model": ctx.db.export_cost_breakdown(),
-                "disclaimer": DISCLAIMER}
-
-    @app.get("/api/memory/attribution_stats")
-    async def memory_attribution_stats(
-        symbol: str = Query("", max_length=32),
-        category: str = Query("", max_length=32),
-        status: str = Query("", max_length=32),
-        verdict: str = Query("", max_length=40),
-        decision_id: int | None = Query(None, ge=1),
-        debate_run_id: str = Query("", max_length=120),
-        agent_run_id: str = Query("", max_length=120),
-        run_id: str = Query("", max_length=120),
-        horizon_days: int | None = Query(None, ge=1, le=1000),
-        start: str = Query("", max_length=20),
-        end: str = Query("", max_length=20),
-        from_: str = Query("", alias="from", max_length=20),
-        to: str = Query("", max_length=20),
-        date_from: str = Query("", max_length=20),
-        date_to: str = Query("", max_length=20),
-        created_from: str = Query("", max_length=32),
-        created_to: str = Query("", max_length=32),
-        limit: int = Query(100, ge=1, le=500),
-        offset: int = Query(0, ge=0),
-    ):
-        """T+N 归因聚合与明细；accuracy 仅在存在人工核对样本时计算。"""
-        filters = {
-            "symbol": symbol, "category": category, "status": status,
-            "verdict": verdict, "decision_id": decision_id,
-            "debate_run_id": debate_run_id,
-            "agent_run_id": agent_run_id, "run_id": run_id,
-            "horizon_days": horizon_days, "start": start, "end": end,
-            "from": from_, "to": to,
-            "date_from": date_from, "date_to": date_to,
-            "created_from": created_from, "created_to": created_to,
-            "limit": limit, "offset": offset,
-        }
-        try:
-            result = await asyncio.to_thread(
-                AttributionStore(ctx.db).stats, filters)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail={
-                "code": "INVALID_ATTRIBUTION_FILTER",
-                "message": str(e),
-                "hint": "请检查 symbol/category/status/日期等过滤参数；"
-                        "category 仅支持 DATA_STALE/DEBATE_BIAS/FORMULA_MISFIT/UNKNOWN。",
-            }) from e
-        # 当前表没有人工正确性标注字段，不能把模型自评分或收益正负包装成准确率。
-        result.update({
-            "accuracy": None,
-            "accuracy_sample_count": 0,
-            "accuracy_status": "unavailable_without_human_labels",
-            "accuracy_note": "尚无人工标注的归因正确性样本，accuracy 为 null（不是 0）。",
-            "disclaimer": "归因仅用于复盘教学，不代表投资建议；样本量与收益均值"
-                          "不构成未来表现或准确率保证。",
-        })
-        return result
-
-    @app.get("/api/decisions/{symbol}")
-    async def decision_history(symbol: str):
-        return {"decisions": ctx.decisions.history_for(symbol.zfill(6)),
-                "disclaimer": DISCLAIMER}
 
     # ---------- M5 报告与导出 ----------
 
@@ -1058,313 +898,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def advisor_statement(req: StatementCheckRequest):
         review = review_advice({}, "R3", statement=req.text)
         return {"ok": True, **review}
-
-    # ---------- 会话切换：SSE 断线重连重放 ----------
-
-    @app.get("/api/chat/stream")
-    async def chat_stream(request: Request, sid: str = Query(...),
-                          last_event_id: int = 0, replay_only: bool = False):
-        """断线重连重放：Last-Event-ID 之后全部重放，随后实时尾部（长连）。
-
-        replay_only=true 仅回放历史（会话切换加载历史消息），回放完即返回。
-        """
-        stream = ctx.hub.get(sid)
-        if last_event_id == 0:
-            try:
-                last_event_id = int(request.headers.get("Last-Event-ID", "0"))
-            except ValueError:
-                last_event_id = 0
-        db_rows = await ctx.adb.load_events_after(sid, last_event_id)
-
-        async def gen():
-            for ev in stream.replay_from(last_event_id, db_rows):
-                yield ev.sse_format()
-            if replay_only:
-                yield stream.publish("ping", {}).sse_format()  # 终止哨兵
-                return
-            q = stream.subscribe()
-            idle = 0
-            try:
-                while True:
-                    if await request.is_disconnected():
-                        break
-                    try:
-                        ev = await asyncio.wait_for(
-                            q.get(), timeout=settings.server.sse_heartbeat_seconds)
-                        yield ev.sse_format()
-                        idle = 0
-                    except TimeoutError:
-                        idle += 1
-                        yield stream.publish("ping", {}).sse_format()
-                        if idle > 20:  # ~5 分钟无活动主动断开（客户端可再重连）
-                            break
-            finally:
-                stream.unsubscribe(q)
-
-        return StreamingResponse(gen(), media_type="text/event-stream",
-                                 headers=_sse_headers())
-
-    # ---------- 主入口：POST /api/chat → SSE v2 ----------
-
-    @app.post("/api/chat")
-    async def chat(req: ChatRequest):
-        sid = req.session_id or uuid.uuid4().hex[:16]
-        session = ctx.sessions.get(sid)
-        if session is None:
-            ctx.sessions.create("")
-        ctx.sessions.rename(sid, req.message[:12])
-
-        stream = ctx.hub.get(sid)
-        stream.persist_fn = _persist_event(sid)
-
-        mode = req.mode
-        if mode == "auto":
-            if any(k in req.message for k in DEBATE_KEYWORDS):
-                mode = "debate"
-            elif any(k in req.message for k in ADVISOR_KEYWORDS):
-                mode = "advisor"
-            else:
-                mode = "chat"
-
-        history = ctx.sessions.messages(sid)[-40:]
-        history_block_text = ""
-        if mode == "debate":
-            symbol = _extract_symbol(req.message)
-            if symbol:
-                # 传 DecisionStore 而非 history 列表：可同时读取新归因表与旧反思，
-                # 仅注入同标的、已结算的教训（内部有条数与字符上限）。
-                history_block_text = history_block(ctx.decisions, symbol)
-
-        rendered = await _maybe_summarize(history)
-
-        # L2 进化注入：上次同类任务的过程教训（self_critique）
-        last_critique = ""
-        if settings.agent.self_critique_enabled:
-            try:
-                last_critique = ctx.run_store.latest_self_critique(sid, mode)
-            except Exception:
-                logger.exception("self_critique 检索失败（忽略）")
-
-        task = ChatTask(session_id=sid, user_message=req.message,
-                        history=rendered, history_block=history_block_text,
-                        mode=mode, last_self_critique=last_critique)
-        ctx.sessions.insert_message(sid, "user", req.message)
-
-        async def gen():
-            q = stream.subscribe()
-            runner: asyncio.Task | None = None
-            assistant_saved = False
-            try:
-                if mode == "debate":
-                    symbol = _extract_symbol(req.message)
-                    runner = asyncio.create_task(
-                        _run_debate_guarded(sid, symbol, req.message, stream,
-                                            history_block=history_block_text))
-                else:
-                    runner = asyncio.create_task(ctx.react.run(task, stream))
-                done_seen = False
-                while not done_seen:
-                    try:
-                        ev = await asyncio.wait_for(
-                            q.get(), timeout=settings.server.sse_heartbeat_seconds)
-                    except TimeoutError:
-                        yield stream.publish("ping", {}).sse_format()
-                        continue
-                    yield ev.sse_format()
-                    # M6：只有 done 是终态；error 是过程告警
-                    if ev.event == "done":
-                        done_seen = True
-                if not done_seen:
-                    stream.publish("error", {
-                        "code": "NO_TERMINAL", "message": "引擎未发送终态事件",
-                        "recoverable": False})
-                    stream.publish("done", {
-                        "terminal": True, "stop_reason": "no_terminal",
-                        "rounds": 0, "tool_stats": {"calls": 0},
-                        "error": "引擎未发送终态事件", "disclaimer": DISCLAIMER})
-                if runner is not None:
-                    try:
-                        result = await runner
-                        ctx.sessions.insert_message(
-                            sid, "assistant",
-                            json.dumps(result, ensure_ascii=False, default=str)[:8000])
-                        assistant_saved = True
-                    except Exception:
-                        logger.exception("引擎任务异常")
-            finally:
-                stream.unsubscribe(q)
-                if runner and not runner.done():
-                    runner.cancel()
-                if not assistant_saved:
-                    pass  # done 事件已含结果，消息落库尽力而为
-
-        return StreamingResponse(gen(), media_type="text/event-stream",
-                                 headers=_sse_headers())
-
-    async def _run_debate_guarded(sid: str, symbol: str, question: str, stream,
-                                  history_block: str = ""):
-        try:
-            return await _run_debate(sid, symbol, question, stream,
-                                     history_block=history_block)
-        except Exception as e:
-            logger.exception("辩论运行异常")
-            stream.publish("error", {
-                "code": "DEBATE_ERROR", "message": str(e), "recoverable": False})
-            stream.publish("done", {
-                "terminal": True, "stop_reason": "debate_error",
-                "mode": "debate", "rounds": 0,
-                "tool_stats": {"calls": 0}, "error": str(e),
-                "disclaimer": DISCLAIMER,
-            })
-            return {"error": str(e)}
-
-    async def _run_debate(sid: str, symbol: str, question: str, stream,
-                          resume_datapack: str | None = None,
-                          history_block: str = ""):
-        result = await ctx.debate.run(sid, [symbol] if symbol else ["000001"],
-                                      question, stream,
-                                      resume_datapack=resume_datapack,
-                                      history_block=history_block)
-        # 六段原文 + context_id + DataPack checkpoint 落库（报告 5.9 debate_runs；
-        # checkpoint 供 Step 2/3 失败后续跑，不重复最贵的分析师取数）
-        transcript = result.get("transcript")
-        if transcript:
-            try:
-                from backend.engine.committee import persist_audit
-
-                result["debate_run_id"] = persist_audit(
-                    ctx.db, transcript, symbol=symbol or "000001",
-                    verdict=str(result.get("report", {}).get("verdict", "neutral")),
-                    status="review" if result.get("verification_required") else "ok",
-                    datapack=str(result.get("datapack") or ""))
-                ctx.db.execute(
-                    "UPDATE debate_runs SET debate_metrics_json=? WHERE id=?",
-                    (json.dumps(result.get("debate_metrics") or {},
-                                ensure_ascii=False, sort_keys=True, default=str),
-                     result["debate_run_id"]))
-            except Exception:
-                logger.exception("辩论审计落库失败")
-        stream.publish("message_delta", {"text": json.dumps(
-            {"type": "report", "report": result["report"],
-             "debate": {k: v for k, v in result["debate"].items()},
-             "debate_metrics": result.get("debate_metrics"),
-             "datapack": result["datapack"][:2000]},
-            ensure_ascii=False, default=str)})
-        report = result.get("report", {})
-        if report and symbol:
-            try:
-                ctx.decisions.save_decision(
-                    symbol, report.get("verdict", "neutral"),
-                    report.get("thesis_digest", ""),
-                    {"datapack": result["datapack"], "question": question,
-                     "raw_tool_results": result["raw_tool_results"][:20]},
-                    report.get("meta", {}).get("data_as_of", ""), horizon_days=5)
-            except Exception:
-                logger.exception("决策落库失败")
-        stream.publish("done", {
-            "terminal": True, "stop_reason": "debate_answer",
-            "usage": {"calls": 1},
-            "cost_breakdown": {"note": "分模型聚合见 /api/cost/summary"},
-            "rounds": result["debate"].get("rounds", 0) + 1,
-            "tool_stats": {"calls": len(result["raw_tool_results"])},
-            "mode": "debate",
-            "debate_run_id": result.get("debate_run_id", ""),
-            "debate_metrics": result.get("debate_metrics"),
-            "needs_extra_round": result["debate"].get("needs_extra_round", False),
-            "confidence_penalty": result["debate"].get("confidence_penalty", 0.0),
-            "verification_note": result["debate"].get("verification_note", ""),
-            "disclaimer": DISCLAIMER,
-        })
-        return {"report": report, "debate": result["debate"],
-                "debate_metrics": result.get("debate_metrics"),
-                "needs_extra_round": result.get("needs_extra_round", False),
-                "confidence_penalty": result.get("confidence_penalty", 0.0),
-                "verification_note": result.get("verification_note", ""),
-                "verification_required": result.get("verification_required", False),
-                "debate_run_id": result.get("debate_run_id", "")}
-
-    async def _maybe_summarize(history: list[dict]) -> list[dict]:
-        """触发条件：tokens > 20k 或轮次 > 20 → 分层摘要（economy）+ 事实回读校验。"""
-        msgs = [{"role": m["role"], "content": m["content"]} for m in history]
-        total_chars = sum(len(str(m["content"])) for m in msgs)
-        n_tokens = estimate_tokens("x" * total_chars)
-        n_rounds = sum(1 for m in msgs if m["role"] == "user")
-        if not should_summarize(n_tokens, n_rounds,
-                                token_trigger=settings.memory.summarize_trigger_tokens,
-                                round_trigger=settings.memory.summarize_trigger_rounds):
-            return msgs
-        try:
-            conv_text, recent = keep_recent(msgs, settings.memory.keep_recent_rounds)
-            if not conv_text:
-                return recent
-            summary_text = await ctx.gateway.simple(
-                [{"role": "user", "content": build_summary_prompt(conv_text)}],
-                "economy", role="summarize", max_tokens=800)
-            summary = fact_readback_verify(parse_summary_json(summary_text), conv_text)
-            return render_history(summary, recent)
-        except Exception:
-            logger.exception("分层摘要失败，降级原文")
-            return msgs
-
-    # ---------- resume ----------
-
-    @app.post("/api/chat/resume")
-    async def resume(req: ResumeRequest):
-        ok = await ctx.ask_manager.resume(req.session_id, req.qid, req.choice)
-        if not ok:
-            raise HTTPException(404, "无匹配的挂起提问（可能已超时）")
-        return {"ok": True}
-
-    # ---------- 辩论质量指标与 checkpoint 续跑 ----------
-
-    @app.get("/api/debate/{run_id}")
-    async def debate_detail(run_id: str):
-        from backend.engine.committee import load_audit
-
-        audit = await asyncio.to_thread(load_audit, ctx.db, run_id)
-        if audit is None:
-            raise HTTPException(status_code=404, detail={
-                "code": "DEBATE_RUN_NOT_FOUND", "message": f"debate_run 不存在: {run_id}",
-                "hint": "请确认 run_id；旧记录若没有指标，debate_metrics 返回 null。"})
-        run = _load_debate_run(audit.get("run"))
-        return {"run": run, "sections": audit.get("sections", []),
-                "debate_metrics": (run or {}).get("debate_metrics"),
-                "disclaimer": DISCLAIMER}
-
-    @app.post("/api/debate/{run_id}/resume")
-    async def debate_resume(run_id: str, req: dict = Body(default={})):
-        """从 debate_runs.datapack checkpoint 续跑辩论（Step 2/3 失败后的重试入口）。
-
-        不重复分析师取数（最贵链路）；原始工具结果不可再得，续跑结果标注 resumed=True。
-        """
-        from backend.engine.committee import load_audit
-
-        row = load_audit(ctx.db, run_id)
-        if row is None:
-            raise HTTPException(404, f"debate_run 不存在: {run_id}")
-        row["run"] = _load_debate_run(row.get("run"))
-        datapack = str(row["run"].get("datapack") or "").strip()
-        if not datapack:
-            raise HTTPException(409, "该辩论无 DataPack checkpoint（旧版本落库），请全链重跑")
-        symbol = str(row["run"].get("symbol") or "000001")
-        question = str((req or {}).get("question") or f"{symbol} 综合研判（checkpoint 续跑）")
-        sid = str((req or {}).get("session_id") or uuid.uuid4().hex[:16])
-        stream = ctx.hub.get(sid)
-        stream.persist_fn = _persist_event(sid)
-        result = await _run_debate(sid, symbol, question, stream,
-                                   resume_datapack=datapack,
-                                   history_block=history_block(ctx.decisions, symbol))
-        if "error" in result:
-            raise HTTPException(502, result["error"])
-        return {"ok": True, "resumed": True, "session_id": sid,
-                "debate_run_id": result.get("debate_run_id"),
-                "report": result.get("report"),
-                "debate": result.get("debate"),
-                "debate_metrics": result.get("debate_metrics"),
-                "needs_extra_round": result.get("needs_extra_round", False),
-                "confidence_penalty": result.get("confidence_penalty", 0.0),
-                "verification_note": result.get("verification_note", ""),
-                "verification_required": result.get("verification_required")}
 
     # ---------- 静态托管（前端构建产物；相对路径三端同源） ----------
 

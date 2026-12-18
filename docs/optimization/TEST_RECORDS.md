@@ -336,3 +336,33 @@
 - 问题与修复：
   1. 拼接脚本的模型区行号差一行（锚点断言拦下，未写入文件）→ 按实际行号修正后重跑。
   2. 拼接后 16 个 import 不再使用 → `ruff --fix --select F401` 清理，补上 `wire_data` 的 import。
+
+## S1-T04 `wire_agent`：反馈 / 成本 / 记忆归因 / 决策 / 聊天 / 辩论（方案 §10.1）
+
+- 变更：新增 `backend/api/agent.py`——`wire_agent(ctx, settings)` 返回智能体域路由表（10 条路由，含
+  `_run_debate` 等内部 helper 与 `_sse_headers` / `_persist_event`）；随路由迁入的还有 `ChatRequest` /
+  `ResumeRequest` 模型、模式判定关键词 `DEBATE_KEYWORDS` / `ADVISOR_KEYWORDS`、`_load_debate_run` 与
+  `_extract_symbol`。`create_app` 跨度 761 → 342 行，`app.py` 1388 → 921 行。
+- 代码逐行搬移（脚本切片，仅把 `@app.` 换成 `@router.`），未重新录入。
+- 兼容接缝：`eval/run_ablation.py` 与 `tests/test_api.py` 从 `backend.app` 导入 `_extract_symbol`——函数本体
+  迁入 agent，`backend.app` 保留再导出，有用例锁定两者是同一个函数。
+- 验证：路由金样 65 条逐条不变；`tests/test_api.py`、`tests/test_api_orchestration.py`、`tests/test_next_api.py`
+  未改动且通过；`tests/test_api_wiring.py` 登记 agent 域并新增 2 例。
+- 用例（本任务新增 5 例）：
+
+| 用例 | 覆盖点 |
+|---|---|
+| `test_domain_table_is_repeatable_and_holds_no_global_state[agent]` | 两次装配互不共享路由对象 |
+| `test_domain_owns_exactly_its_routes_in_order[agent]` | 10 个端点及顺序，逐条等于金样 |
+| `test_domain_table_mounts_on_its_own[agent]` | 只挂智能体表也能响应；其他域的探针路径均为 404 |
+| `test_extract_symbol_is_re_exported_from_backend_app` | `backend.app._extract_symbol` 与 agent 里的是同一个函数 |
+| `test_chat_mode_keywords_unchanged_by_the_move` | 模式判定关键词搬移后不变 |
+
+- 结果：ruff 全绿；全量回归 **1199 passed / 1 skipped**（123.39 s，上一任务 1194 + 5）。
+  行覆盖率（标准库 `trace`，跑聊天 / 编排 / 新接口相关的 5 个用例文件）：`backend/api/agent.py` **304/304 = 100%**。
+- 问题与修复：
+  1. 第一版拼接脚本把装饰器连同缩进一起替换（`@router.` 落在第 1 列，20 处语法错误）→ 从 git 恢复
+     `app.py` 后改为保留缩进重做。
+  2. 通用用例「其他域路由不在表内」原用 `GET /api/chat` 判 404，对智能体表会得到 405（该路径只有 POST）
+     → 改为逐个检查其他域的探针路径。
+  3. 拼接后 17 个 import 不再使用 → `ruff --fix` 清理，补上 `wire_agent` 与 `_extract_symbol` 的 import 并整理顺序。

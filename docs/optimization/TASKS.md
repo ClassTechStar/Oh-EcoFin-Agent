@@ -118,7 +118,7 @@ S2 阶段（演示数据）可独立启动。
 - 内容：`/api/feedback*`、`/api/cost/*`、`/api/memory/*`、`/api/decisions/*`、`/api/chat*`、`/api/debate/*`
   迁入 `backend/api/agent.py`（含 `_run_debate` 等内部 helper）；`/api/sessions*` 三条是会话基础面，已随 S1-T02 进 core。
 - 验收：聊天 SSE / 辩论 / 研究管线用例不变即通过；金样不变。
-- 状态 ☐ 未开始
+- 状态 ☑ 已完成
 
 #### S1-T05 `wire_trading` + `wire_advisor`：信号 / 模拟盘 / 实盘状态 / 投顾合规（方案 §10.1 归域）
 - 优先级 P0 ｜ 工时 6h ｜ 依赖 S1-T01

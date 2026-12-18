@@ -14,6 +14,8 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
+from backend.api import agent
+from backend.api.agent import wire_agent
 from backend.api.core import CoreDeps, wire_core
 from backend.api.data import wire_data
 from backend.api.routing import assemble
@@ -49,6 +51,15 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
             "analysis_modules", "analysis_run",
         ],
         "/api/analysis/modules",
+    ),
+    "agent": (
+        wire_agent,
+        [
+            "submit_feedback", "feedback_summary", "cost_summary",
+            "memory_attribution_stats", "decision_history",
+            "chat_stream", "chat", "resume", "debate_detail", "debate_resume",
+        ],
+        "/api/feedback/summary",
     ),
 }
 
@@ -92,7 +103,9 @@ def test_domain_table_mounts_on_its_own(built, domain):
     mounted = assemble(FastAPI(), [table])
     with TestClient(mounted) as client:
         assert client.get(probe).status_code == 200
-        assert client.get("/api/chat").status_code == 404
+        for other, (_, _, other_probe) in DOMAINS.items():
+            if other != domain:
+                assert client.get(other_probe).status_code == 404, f"{domain} 表里不应有 {other} 域的路由"
 
 
 def test_create_app_mounts_domain_tables_in_order(built):
@@ -104,3 +117,20 @@ def test_create_app_mounts_domain_tables_in_order(built):
         expected += endpoints
     assert mounted[:len(expected)] == expected, "各域路由表按登记顺序排在应用路由之前"
     assert len(set(mounted)) == len(mounted) == GOLDEN["count"], "其余路由随拆分进度逐域迁出，总数不变"
+
+
+# ---------- 域内随路由迁走的常量与兼容接缝 ----------
+
+
+def test_extract_symbol_is_re_exported_from_backend_app():
+    """eval/run_ablation.py 与既有测试从 backend.app 导入 _extract_symbol；函数本体已随聊天入口迁入 agent。"""
+    import backend.app as app_module
+
+    assert app_module._extract_symbol is agent._extract_symbol
+    assert agent._extract_symbol("怎么看 600519 和 000001") == "600519"
+
+
+def test_chat_mode_keywords_unchanged_by_the_move():
+    assert agent.DEBATE_KEYWORDS == (
+        "值得买", "能不能买", "研判", "分析一下", "怎么看", "多空", "值得投资", "要不要买", "对比")
+    assert agent.ADVISOR_KEYWORDS == ("测评", "风险等级", "投顾", "组合", "配置")
