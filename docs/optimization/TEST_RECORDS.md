@@ -571,3 +571,16 @@
   1. 智能体域首次写成在 TestClient 上下文外读取 `ctx.react`/`ctx.debate` → 引擎在 lifespan 启动时才装配，
      全部改为进入 `with TestClient(app)` 后再打桩。
   2. 摘要降级断言原按 4 条历史计数，实际上一轮对话已落库为 6 条 → 改为断言不含 system 摘要块且长度为 6。
+
+## S1-T10 热点：`quant/factor_layers.py deduplicate_factors` → 分步流水（方案 §10.1，§2.2-G2）
+
+- 变更：`deduplicate_factors`（186 行 / 31 复杂度）拆为 `_validate_dedupe_args`、`_matrix_names`、
+  `_empty_dedupe_result`、`_fill_ic_stats_from_series`、`_rank_factors`、`_build_correlation`、
+  `_strongest_correlation`、`_decision_payload`、`_greedy_dedupe`；主函数只做输入规范化与结果组装，
+  校验顺序、IC 序列补充、排序键、原因文案、矩阵舍入与查询样本口径逐字段保持。
+- 度量：`deduplicate_factors` 31/4/186 → 2/0/37；新函数最大 `_greedy_dedupe` 5/4/36，全部在预算内。
+- 用例：既有 `tests/test_factor_layers.py` 34 例（含 16 例去重用例）不改动全部通过；
+  新增 `tests/test_factor_dedupe_golden.py` 1 例锁定固定夹具的 kept/removed、原因文案、
+  决策顺序、相关矩阵与优先级金样；ruff 全绿。
+- 问题与修复：金样中决策顺序按 |IC 均值| 应为 momentum(0.07) 在 quality(0.06) 之前，
+  修正期望顺序后通过；实现无行为变化。

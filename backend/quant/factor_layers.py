@@ -374,59 +374,40 @@ def _ic_value(stats: Any, key: str) -> float | None:
     return None
 
 
-def deduplicate_factors(
-    factors: pd.DataFrame | Mapping[str, Any] | None,
-    ic_stats: dict | None = None,
-    threshold: float = 0.85,
-    *,
-    correlation_matrix: pd.DataFrame | Mapping | None = None,
-    method: str = "spearman",
-) -> dict:
-    """按 IC 强度、IC 稳定性优先的贪心相关性去重。
-
-    排序主键为 ``|ic_mean|``，次键为 ``|ic_ir|``（缺失时参考 ``|t_stat|``）。
-    候选因子与任一已保留因子的 ``|corr| >= threshold`` 时剔除；负相关同样处理。
-    常数或共同样本不足导致的不可计算相关性不参与剔除。
-    """
+def _validate_dedupe_args(threshold: Any, method: str) -> float:
     threshold_value = _float_or_none(threshold)
     if threshold_value is None or not 0.0 <= threshold_value <= 1.0:
         raise ValueError("threshold 必须是 [0, 1] 区间内的数值")
     if method not in {"pearson", "spearman", "kendall"}:
         raise ValueError("method 必须是 pearson、spearman 或 kendall")
+    return threshold_value
 
-    factors, ic_stats, ic_series, correlation_matrix = _extract_ic_inputs(
-        factors, ic_stats, correlation_matrix
-    )
-    observations = _observations_frame(factors)
 
-    stats_names = [str(name) for name in ic_stats]
-    observation_names = [str(name) for name in observations.columns]
-    if observations.columns.has_duplicates:
-        raise ValueError("factors 不能包含重复列名")
+def _matrix_names(correlation_matrix: Any) -> list[str]:
+    if isinstance(correlation_matrix, pd.DataFrame):
+        return [str(name) for name in correlation_matrix.index]
+    if isinstance(correlation_matrix, Mapping):
+        return [str(name) for name in correlation_matrix]
+    return []
 
-    matrix_names: list[str] = []
-    if correlation_matrix is not None:
-        raw_matrix = correlation_matrix
-        if isinstance(raw_matrix, pd.DataFrame):
-            matrix_names = [str(name) for name in raw_matrix.index]
-        elif isinstance(raw_matrix, Mapping):
-            matrix_names = [str(name) for name in raw_matrix]
 
-    names = list(dict.fromkeys(observation_names + matrix_names + stats_names))
-    if not names:
-        return {
-            "ok": False,
-            "reason": "没有可去重的因子",
-            "threshold": threshold_value,
-            "method": method,
-            "kept": [],
-            "removed": [],
-            "decisions": [],
-            "reasons": {},
-            "correlation_matrix": {},
-        }
+def _empty_dedupe_result(threshold_value: float, method: str) -> dict:
+    return {
+        "ok": False,
+        "reason": "没有可去重的因子",
+        "threshold": threshold_value,
+        "method": method,
+        "kept": [],
+        "removed": [],
+        "decisions": [],
+        "reasons": {},
+        "correlation_matrix": {},
+    }
 
-    # IC 序列可补充 ic_mean/ic_ir；若没有原始因子值，也可作为相关性观测。
+
+def _fill_ic_stats_from_series(names: list[str], ic_stats: dict,
+                               ic_series: Any) -> pd.DataFrame:
+    """IC 序列可补充 ic_mean/ic_ir；若没有原始因子值，也可作为相关性观测。"""
     series_frame = _observations_frame(ic_series)
     if series_frame.columns.has_duplicates:
         raise ValueError("ic_series 不能包含重复因子列名")
@@ -445,7 +426,11 @@ def deduplicate_factors(
                 if needs_ir:
                     stats["ic_ir"] = ic_ir(values)
                 ic_stats[name] = stats
+    return series_frame
 
+
+def _rank_factors(names: list[str], ic_stats: dict
+                  ) -> tuple[dict[str, dict], list[str]]:
     priorities: dict[str, dict] = {}
     rank_values: dict[str, tuple[float, float, float]] = {}
     order = {name: index for index, name in enumerate(names)}
@@ -474,7 +459,12 @@ def deduplicate_factors(
             order[name],
         ),
     )
+    return priorities, ranked
 
+
+def _build_correlation(names: list[str], observations: pd.DataFrame,
+                       series_frame: pd.DataFrame, correlation_matrix: Any,
+                       method: str) -> tuple[pd.DataFrame, str]:
     if correlation_matrix is not None:
         corr = _normalise_matrix(correlation_matrix, names)
         correlation_basis = "provided_matrix"
@@ -492,20 +482,44 @@ def deduplicate_factors(
     corr = corr.reindex(index=names, columns=names)
     for name in names:
         corr.loc[name, name] = 1.0
+    return corr, correlation_basis
 
+
+def _strongest_correlation(name: str, kept: list[str],
+                           corr: pd.DataFrame) -> tuple[float, float, str] | None:
+    comparisons = []
+    for retained in kept:
+        value = _float_or_none(corr.loc[name, retained])
+        if value is not None:
+            comparisons.append((abs(value), value, retained))
+    return max(comparisons, default=None)
+
+
+def _decision_payload(name: str, action: str, reason: str,
+                      correlated_with: str | None,
+                      strongest: tuple[float, float, str] | None,
+                      threshold_value: float, priorities: dict[str, dict]) -> dict:
+    return {
+        "factor": name,
+        "action": action,
+        "reason": reason,
+        "correlated_with": correlated_with,
+        "correlation": _rounded(strongest[1]) if strongest else None,
+        "abs_correlation": _rounded(strongest[0]) if strongest else None,
+        "threshold": threshold_value,
+        "priority": dict(priorities[name]),
+    }
+
+
+def _greedy_dedupe(ranked: list[str], corr: pd.DataFrame, threshold_value: float,
+                   priorities: dict[str, dict]
+                   ) -> tuple[list[str], list[str], list[dict], dict[str, str]]:
     kept: list[str] = []
     removed: list[str] = []
     decisions: list[dict] = []
     reasons: dict[str, str] = {}
-
     for name in ranked:
-        comparisons = []
-        for retained in kept:
-            value = _float_or_none(corr.loc[name, retained])
-            if value is not None:
-                comparisons.append((abs(value), value, retained))
-        strongest = max(comparisons, default=None)
-
+        strongest = _strongest_correlation(name, kept, corr)
         if strongest and strongest[0] >= threshold_value:
             abs_corr, signed_corr, other = strongest
             reason = (
@@ -514,37 +528,63 @@ def deduplicate_factors(
                 "按 |IC 均值|、|IC IR| 优先保留更强/更稳定者"
             )
             removed.append(name)
-            action = "removed"
-            correlated_with = other
+            action, correlated_with = "removed", other
         else:
             kept.append(name)
-            action = "kept"
             correlated_with = None
             if not kept[:-1]:
                 reason = "保留：IC 优先级最高或同优先级中最先出现"
             elif strongest:
-                abs_corr, signed_corr, other = strongest
+                abs_corr, _, other = strongest
                 reason = (
                     f"保留：与已保留因子 {other} 的最高 |corr|={abs_corr:.6f} "
                     f"< {threshold_value:.2f}"
                 )
             else:
                 reason = "保留：与已保留因子的相关性不可计算（常数或共同样本不足）"
-
+            action = "kept"
         reasons[name] = reason
-        decisions.append(
-            {
-                "factor": name,
-                "action": action,
-                "reason": reason,
-                "correlated_with": correlated_with,
-                "correlation": _rounded(strongest[1]) if strongest else None,
-                "abs_correlation": _rounded(strongest[0]) if strongest else None,
-                "threshold": threshold_value,
-                "priority": dict(priorities[name]),
-            }
-        )
+        decisions.append(_decision_payload(
+            name, action, reason, correlated_with, strongest, threshold_value, priorities))
+    return kept, removed, decisions, reasons
 
+
+def deduplicate_factors(
+    factors: pd.DataFrame | Mapping[str, Any] | None,
+    ic_stats: dict | None = None,
+    threshold: float = 0.85,
+    *,
+    correlation_matrix: pd.DataFrame | Mapping | None = None,
+    method: str = "spearman",
+) -> dict:
+    """按 IC 强度、IC 稳定性优先的贪心相关性去重。
+
+    排序主键为 ``|ic_mean|``，次键为 ``|ic_ir|``（缺失时参考 ``|t_stat|``）。
+    候选因子与任一已保留因子的 ``|corr| >= threshold`` 时剔除；负相关同样处理。
+    常数或共同样本不足导致的不可计算相关性不参与剔除。
+    """
+    threshold_value = _validate_dedupe_args(threshold, method)
+    factors, ic_stats, ic_series, correlation_matrix = _extract_ic_inputs(
+        factors, ic_stats, correlation_matrix
+    )
+    observations = _observations_frame(factors)
+    if observations.columns.has_duplicates:
+        raise ValueError("factors 不能包含重复列名")
+
+    names = list(dict.fromkeys(
+        [str(name) for name in observations.columns]
+        + _matrix_names(correlation_matrix)
+        + [str(name) for name in ic_stats]
+    ))
+    if not names:
+        return _empty_dedupe_result(threshold_value, method)
+
+    series_frame = _fill_ic_stats_from_series(names, ic_stats, ic_series)
+    priorities, ranked = _rank_factors(names, ic_stats)
+    corr, correlation_basis = _build_correlation(
+        names, observations, series_frame, correlation_matrix, method)
+    kept, removed, decisions, reasons = _greedy_dedupe(
+        ranked, corr, threshold_value, priorities)
     matrix = {row: {col: _rounded(corr.loc[row, col]) for col in names} for row in names}
 
     return {
