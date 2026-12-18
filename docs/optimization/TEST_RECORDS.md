@@ -584,3 +584,21 @@
   决策顺序、相关矩阵与优先级金样；ruff 全绿。
 - 问题与修复：金样中决策顺序按 |IC 均值| 应为 momentum(0.07) 在 quality(0.06) 之前，
   修正期望顺序后通过；实现无行为变化。
+
+## S1-T11 热点：`engine/debate.py run` → 状态机拆 handler（方案 §10.1，§2.2-G2）
+
+- 变更：新增 `DebateState` 数据类承载 session/symbols/datapack/transcript/bull/bear/risk/report
+  等阶段状态；`run` 拆为 `_stage_evidence`（checkpoint 跳过取数 + 工具事件 + 上下文快照）、
+  `_stage_debate`（`_stage_merged_round` + `_parse_merged`，多空逐轮 lambda 捕获默认参数）、
+  `_stage_risk`、`_stage_synthesis`、`_apply_verification_flags`、`_quality_payload`、
+  `_build_result`、`_publish_result`。Prompt 拼接、失败留痕、复核标记、quality 字段、
+  SSE 事件（debate_metrics/chart）与返回结构逐字段保持。
+- 度量：`run` 193 行 → **2 / 0 / 30**；新函数最大 `_stage_debate` 6/2/23，均在预算内。
+- 用例：新增 `tests/test_debate_stages.py` 6 例（合并输出解析与降级切分、checkpoint 跳过分析师与
+  工具事件发布、风控失败抬升复核、综合失败兜底报告、单轮复苏全流程、两轮辩论反驳者注入与
+  unsupported 抬升）；既有 `test_committee.py`、`test_engine.py`、`test_next_api.py` 共 41 例通过；
+  ruff 全绿。
+- 问题与修复：
+  1. 单测里 `CommitteeTranscript(context={...})` 需 `CommitteeContext` 对象（带 `context_id`）→
+     改用 `build_context(...)` 构造。
+  2. 合并输出降级切分断言长度写错（`text[600:1200]` 对 1100 字符夹具为 500 个 b）→ 修正期望。

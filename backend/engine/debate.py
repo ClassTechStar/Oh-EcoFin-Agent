@@ -23,6 +23,7 @@ import logging
 import math
 import re
 import time
+from dataclasses import dataclass, field
 
 from backend.engine.committee import (
     CommitteeTranscript,
@@ -49,6 +50,33 @@ DP_TAIL_RE = re.compile(r"DATA:\s*$", re.MULTILINE)
 
 #: 同标的归因记忆小节标题（无历史时不注入，prompt 与无记忆版本逐字一致）
 HISTORY_SECTION_TITLE = "同标的历史归因记忆"
+
+
+@dataclass
+class DebateState:
+    """辩论状态机：显式承载分析师 → 多空 → 风控 → 综合各阶段的中间产物。"""
+
+    session_id: str
+    symbols: list[str]
+    user_question: str
+    stream: SessionStream | None = None
+    resume_datapack: str | None = None
+    history_block: str = ""
+    started_at: float = field(default_factory=time.perf_counter)
+    resumed: bool = False
+    dp_text: str = ""
+    raw_results: list[dict] = field(default_factory=list)
+    budget_used: dict = field(default_factory=lambda: {
+        "rounds": 0, "tool_tokens": 0, "tool_budget_hit": False})
+    context: dict = field(default_factory=dict)
+    transcript: CommitteeTranscript | None = None
+    bull: str = ""
+    bear: str = ""
+    rounds_used: int = 0
+    evidence_guide: str = ""
+    risk: dict = field(default_factory=lambda: {
+        "supported": [], "unsupported": [], "concerns": []})
+    report: dict = field(default_factory=dict)
 
 
 class DebateOrchestrator:
@@ -365,122 +393,132 @@ class DebateOrchestrator:
 
         return now_cst().strftime("%Y-%m-%d %H:%M:%S")
 
-    async def run(self, session_id: str, symbols: list[str],
-                  user_question: str, stream: SessionStream | None = None,
-                  *, resume_datapack: str | None = None,
-                  history_block: str = "") -> dict:
-        """辩论主入口。
+    @staticmethod
+    def _parse_merged(text: str) -> tuple[str, str]:
+        """解析降级单轮的多空合并输出；非 JSON 时按前后半段切分留痕。"""
+        match = re.search(r"\{[\s\S]*\}", text)
+        if match:
+            try:
+                data = json.loads(match.group(0))
+                return (json.dumps(data.get("bull", []), ensure_ascii=False),
+                        json.dumps(data.get("bear", []), ensure_ascii=False))
+            except json.JSONDecodeError:
+                pass
+        return text[:600], text[600:1200]
 
-        resume_datapack：checkpoint 续跑——Step 2/3 失败时从已固化的 DataPack 重试，
-        不再全链重跑（辩论是最贵链路；断网/模型抖动的现场救命机制）。
-        history_block：同标的已结算归因教训，注入分析师/多空/风控/CIO 角色 prompt；
-        为空时各角色 prompt 与无记忆版本完全一致。
-        """
-        t0 = time.perf_counter()
-        resumed = bool((resume_datapack or "").strip())
-        budget_used: dict = {"rounds": 0, "tool_tokens": 0, "tool_budget_hit": False}
-
-        # Step 1（checkpoint 命中则跳过分析师取数）
-        if resumed:
-            dp_text = resume_datapack
-            raw_results: list[dict] = []  # 原始返回不可再得：诚实留痕，溯源以 checkpoint 为准
+    async def _stage_evidence(self, state: DebateState) -> None:
+        """Step 1：分析师取数（checkpoint 命中则跳过）→ 上下文快照与 transcript。"""
+        if state.resumed:
+            state.dp_text = state.resume_datapack or ""
+            state.raw_results = []  # 原始返回不可再得：诚实留痕，溯源以 checkpoint 为准
         else:
-            dp_text, raw_results, budget_used = await self._analyst(
-                session_id, symbols, stream, history_block)
+            state.dp_text, state.raw_results, state.budget_used = await self._analyst(
+                state.session_id, state.symbols, state.stream, state.history_block)
         # 溯源落库（原始返回为准）
-        if stream is not None:
-            for r in raw_results:
-                stream.publish("tool_call", {
+        if state.stream is not None:
+            for r in state.raw_results:
+                state.stream.publish("tool_call", {
                     "id": f"dp_{r['tool']}_{int(time.time() * 1000)}",
                     "name": r["tool"], "status": "success",
                     "args": r["args"][:120], "result_digest": str(r["result"])[:160],
                     "ms": 0, "cached": False})
 
         # 不可变上下文快照：所有角色只读同一事实集（Stage 1）
-        ctx = build_context(symbols, raw_results,
-                            self._analysis_as_of(raw_results), user_question)
-        transcript = CommitteeTranscript(context=ctx)
-        transcript.ok_turn("analyst", 0, dp_text,
-                           note="checkpoint 恢复（跳过分析师取数）" if resumed else "")
+        state.context = build_context(state.symbols, state.raw_results,
+                                      self._analysis_as_of(state.raw_results),
+                                      state.user_question)
+        state.transcript = CommitteeTranscript(context=state.context)
+        state.transcript.ok_turn(
+            "analyst", 0, state.dp_text,
+            note="checkpoint 恢复（跳过分析师取数）" if state.resumed else "")
 
-        # Step 2 辩论（隔离角色 + 失败可见 + 原文留痕）
-        bull, bear = "", ""
-        rounds_used = 0
-        evidence_guide = self._source_grade_guide(raw_results)
+    async def _stage_merged_round(self, state: DebateState,
+                                  transcript: CommitteeTranscript) -> None:
+        """debate_rounds=1 的降级路径：多空合并一次调用，role prompting 区分视角。"""
+        merged = (f"你先以多方研究员身份论证看多，再以空方研究员身份论证看空。\n"
+                  f"输出 JSON: {{\"bull\": [...], \"bear\": [...]}}，"
+                  f"每个论据引用 DataPack 编号 [n]。\n\nDataPack:\n{state.dp_text}"
+                  f"{self._history_section(state.history_block)}")
+        text = await self._run_role(
+            transcript, "merged", 1,
+            lambda: self.gw.simple(
+                [{"role": "user", "content": merged}], "economy",
+                session_id=state.session_id, role="debate:merged"))
+        if text:
+            state.bull, state.bear = self._parse_merged(text)
+            transcript.ok_turn("bull", 1, state.bull, merged=True)
+            transcript.ok_turn("bear", 1, state.bear, merged=True)
+        else:
+            transcript.failed_turn("bull", 1, "多空合并调用失败", merged=True)
+            transcript.failed_turn("bear", 1, "多空合并调用失败", merged=True)
+
+    async def _stage_debate(self, state: DebateState) -> None:
+        """Step 2 辩论：逐轮多空角色（隔离执行 + 失败可见 + 原文留痕）。"""
+        transcript = state.transcript
+        assert transcript is not None
+        state.evidence_guide = self._source_grade_guide(state.raw_results)
         for i in range(max(self.debate_rounds, 1)):
-            rounds_used += 1
+            state.rounds_used += 1
             if self.debate_rounds == 1:
-                # 降级：多空合并一次调用，role prompting 区分视角（ TradingAgents 1 轮结论仍成立）
-                merged = (f"你先以多方研究员身份论证看多，再以空方研究员身份论证看空。\n"
-                          f"输出 JSON: {{\"bull\": [...], \"bear\": [...]}}，"
-                          f"每个论据引用 DataPack 编号 [n]。\n\nDataPack:\n{dp_text}"
-                          f"{self._history_section(history_block)}")
-                text = await self._run_role(
-                    transcript, "merged", 1,
-                    lambda: self.gw.simple(
-                        [{"role": "user", "content": merged}], "economy",
-                        session_id=session_id, role="debate:merged"))
-                if text:
-                    m = re.search(r"\{[\s\S]*\}", text)
-                    if m:
-                        try:
-                            data = json.loads(m.group(0))
-                            bull = json.dumps(data.get("bull", []), ensure_ascii=False)
-                            bear = json.dumps(data.get("bear", []), ensure_ascii=False)
-                        except json.JSONDecodeError:
-                            bull, bear = text[:600], text[600:1200]
-                    else:
-                        bull, bear = text[:600], text[600:1200]
-                    transcript.ok_turn("bull", 1, bull, merged=True)
-                    transcript.ok_turn("bear", 1, bear, merged=True)
-                else:
-                    transcript.failed_turn("bull", 1, "多空合并调用失败", merged=True)
-                    transcript.failed_turn("bear", 1, "多空合并调用失败", merged=True)
+                await self._stage_merged_round(state, transcript)
                 break
-            prev_bull, prev_bear = bull, bear
-            bull = await self._run_role(
+            prev_bull, prev_bear = state.bull, state.bear
+            state.bull = await self._run_role(
                 transcript, "bull", i + 1,
-                lambda: self._debate_text(session_id, dp_text,
-                                          prev_bear if i else "", "bull",
-                                          evidence_guide, history_block))
-            bear = await self._run_role(
+                lambda prev_bear=prev_bear, i=i: self._debate_text(
+                    state.session_id, state.dp_text,
+                    prev_bear if i else "", "bull",
+                    state.evidence_guide, state.history_block))
+            state.bear = await self._run_role(
                 transcript, "bear", i + 1,
-                lambda: self._debate_text(session_id, dp_text,
-                                          prev_bull if i else "", "bear",
-                                          evidence_guide, history_block))
+                lambda prev_bull=prev_bull, i=i: self._debate_text(
+                    state.session_id, state.dp_text,
+                    prev_bull if i else "", "bear",
+                    state.evidence_guide, state.history_block))
 
-        # 风控复核（独立闸门；失败/解析失败都要抬升 verification_required）
+    async def _stage_risk(self, state: DebateState) -> None:
+        """风控复核（独立闸门；失败/解析失败都要抬升 verification_required）。"""
+        transcript = state.transcript
+        assert transcript is not None
         t_risk = time.perf_counter()
         try:
-            risk, risk_raw = await self._risk_review(session_id, dp_text, bull, bear,
-                                                     history_block)
+            risk, risk_raw = await self._risk_review(
+                state.session_id, state.dp_text, state.bull, state.bear,
+                state.history_block)
+            state.risk = risk
             transcript.ok_turn("risk", 1, risk_raw,
                                latency_ms=int((time.perf_counter() - t_risk) * 1000))
         except Exception as e:
             logger.exception("辩论角色 risk 失败")
-            risk = {"supported": [], "unsupported": [],
-                    "concerns": [f"风控角色失败: {e}"]}
+            state.risk = {"supported": [], "unsupported": [],
+                          "concerns": [f"风控角色失败: {e}"]}
             transcript.failed_turn(
                 "risk", 1, f"{type(e).__name__}: {e}",
                 latency_ms=int((time.perf_counter() - t_risk) * 1000))
 
-        # Step 3 CIO 汇总（失败也保底出报告，但标记需人工复核）
+    async def _stage_synthesis(self, state: DebateState) -> None:
+        """Step 3 CIO 汇总（失败也保底出报告，但标记需人工复核）。"""
+        transcript = state.transcript
+        assert transcript is not None
         t_cio = time.perf_counter()
         try:
-            report, _synth_log = await self._synthesize(session_id, symbols, dp_text,
-                                                        bull, bear, risk,
-                                                        history_block)
+            report, _synth_log = await self._synthesize(
+                state.session_id, state.symbols, state.dp_text,
+                state.bull, state.bear, state.risk, state.history_block)
+            state.report = report
             transcript.ok_turn(
                 "cio", 0, json.dumps(report, ensure_ascii=False, default=str),
                 latency_ms=int((time.perf_counter() - t_cio) * 1000))
         except Exception as e:
             logger.exception("辩论角色 cio 失败")
-            report = self._fallback_report(symbols, "")
+            state.report = self._fallback_report(state.symbols, "")
             transcript.failed_turn(
                 "cio", 0, f"{type(e).__name__}: {e}",
                 latency_ms=int((time.perf_counter() - t_cio) * 1000))
 
-        # 失败可见：任何角色失败 / 风控无支撑 / 风控解析失败 → 必须复核
+    @staticmethod
+    def _apply_verification_flags(transcript: CommitteeTranscript, risk: dict) -> None:
+        """失败可见：任何角色失败 / 风控无支撑 / 风控解析失败 → 必须复核。"""
         if transcript.failed_turns():
             transcript.verification_required = True
             transcript.verification_notes.extend(
@@ -493,14 +531,14 @@ class DebateOrchestrator:
             transcript.verification_required = True
             transcript.verification_notes.append("风控 JSON 解析失败，需人工复核")
 
-        # 只基于已落痕的原文/元数据计算指标；不改写 turns、signal 或 change_reason。
+    def _quality_payload(self, transcript: CommitteeTranscript) -> dict:
+        """只基于已落痕的原文/元数据计算指标；不改写 turns、signal 或 change_reason。"""
         metrics = compute_debate_metrics(transcript)
         low_score = metrics["debate_score"] < self.score_threshold
         needs_extra_round = bool(metrics["needs_extra_round"] or low_score)
         confidence_penalty = metrics["confidence_penalty"]
         verification_note = "未充分交锋，置信度下调" if low_score else ""
-        verification_required = bool(transcript.verification_required or low_score)
-        quality = {
+        return {
             **metrics,
             "score_threshold": self.score_threshold,
             "low_score": low_score,
@@ -514,47 +552,89 @@ class DebateOrchestrator:
             "verification_note": verification_note,
         }
 
-        latency_ms = int((time.perf_counter() - t0) * 1000)
-        result = {
+    def _build_result(self, state: DebateState, quality: dict,
+                      verification_required: bool) -> dict:
+        ctx = state.context
+        transcript = state.transcript
+        assert transcript is not None
+        return {
             "ok": True,
-            "report": report,
-            "datapack": dp_text,
-            "resumed": resumed,
-            "analyst_budget": budget_used,
+            "report": state.report,
+            "datapack": state.dp_text,
+            "resumed": state.resumed,
+            "analyst_budget": state.budget_used,
             "context": ctx.to_audit_dict(),
             "transcript": transcript.to_audit_dict(),
             "debate_metrics": quality,
-            "needs_extra_round": needs_extra_round,
-            "confidence_penalty": confidence_penalty,
-            "verification_note": verification_note,
+            "needs_extra_round": quality["needs_extra_round"],
+            "confidence_penalty": quality["confidence_penalty"],
+            "verification_note": quality["verification_note"],
             "verification_required": verification_required,
             "validation_issues": transcript.validate(),
-            "debate": {"bull": bull, "bear": bear, "risk_review": risk,
-                       "rounds": rounds_used, "context_id": ctx.context_id,
+            "debate": {"bull": state.bull, "bear": state.bear,
+                       "risk_review": state.risk,
+                       "rounds": state.rounds_used,
+                       "context_id": ctx.context_id,
                        "metrics": quality,
-                       "needs_extra_round": needs_extra_round,
-                       "confidence_penalty": confidence_penalty,
-                       "verification_note": verification_note,
+                       "needs_extra_round": quality["needs_extra_round"],
+                       "confidence_penalty": quality["confidence_penalty"],
+                       "verification_note": quality["verification_note"],
                        "failures": [t.to_dict() for t in transcript.failed_turns()]},
-            "raw_tool_results": raw_results,
-            "latency_ms": latency_ms,
+            "raw_tool_results": state.raw_results,
+            "latency_ms": int((time.perf_counter() - state.started_at) * 1000),
             "disclaimer": DISCLAIMER,
         }
-        if stream is not None:
-            stream.publish("debate_metrics", {
-                "metrics": quality,
-                "debate_metrics": quality,
-                "needs_extra_round": needs_extra_round,
-                "confidence_penalty": confidence_penalty,
-                "verification_note": verification_note,
-            })
-            stream.publish("chart", {
-                "id": f"debate_{int(time.time())}", "kind": "radar",
-                "title": "多空辩论支撑度",
-                "data": {"bull": bull[:200], "bear": bear[:200],
-                         "supported": risk.get("supported", []),
-                         "unsupported": risk.get("unsupported", []),
-                         "verification_required": verification_required},
-                "debate_metrics": quality,
-                "cite": []})
+
+    @staticmethod
+    def _publish_result(state: DebateState, quality: dict,
+                        verification_required: bool) -> None:
+        stream = state.stream
+        if stream is None:
+            return
+        stream.publish("debate_metrics", {
+            "metrics": quality,
+            "debate_metrics": quality,
+            "needs_extra_round": quality["needs_extra_round"],
+            "confidence_penalty": quality["confidence_penalty"],
+            "verification_note": quality["verification_note"],
+        })
+        stream.publish("chart", {
+            "id": f"debate_{int(time.time())}", "kind": "radar",
+            "title": "多空辩论支撑度",
+            "data": {"bull": state.bull[:200], "bear": state.bear[:200],
+                     "supported": state.risk.get("supported", []),
+                     "unsupported": state.risk.get("unsupported", []),
+                     "verification_required": verification_required},
+            "debate_metrics": quality,
+            "cite": []})
+
+    async def run(self, session_id: str, symbols: list[str],
+                  user_question: str, stream: SessionStream | None = None,
+                  *, resume_datapack: str | None = None,
+                  history_block: str = "") -> dict:
+        """辩论主入口：按 分析师 → 多空 → 风控 → 综合 四阶段顺序驱动状态机。
+
+        resume_datapack：checkpoint 续跑——Step 2/3 失败时从已固化的 DataPack 重试，
+        不再全链重跑（辩论是最贵链路；断网/模型抖动的现场救命机制）。
+        history_block：同标的已结算归因教训，注入分析师/多空/风控/CIO 角色 prompt；
+        为空时各角色 prompt 与无记忆版本完全一致。
+        """
+        state = DebateState(
+            session_id=session_id, symbols=symbols, user_question=user_question,
+            stream=stream, resume_datapack=resume_datapack,
+            history_block=history_block,
+            resumed=bool((resume_datapack or "").strip()),
+        )
+        await self._stage_evidence(state)
+        await self._stage_debate(state)
+        await self._stage_risk(state)
+        await self._stage_synthesis(state)
+        transcript = state.transcript
+        assert transcript is not None
+        self._apply_verification_flags(transcript, state.risk)
+        quality = self._quality_payload(transcript)
+        verification_required = bool(
+            transcript.verification_required or quality["low_score"])
+        result = self._build_result(state, quality, verification_required)
+        self._publish_result(state, quality, verification_required)
         return result
