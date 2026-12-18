@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from backend.analysis.models import AnalysisError, AnalysisRunRequest
 from backend.analysis.service import AnalysisService
 from backend.audit.service import AuditService
+from backend.capabilities import capability_payload, current_runtime
 from backend.catalog.importer import import_financedatabase
 from backend.catalog.models import CatalogError, CatalogQuery
 from backend.catalog.store import CatalogStore
@@ -818,6 +819,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "token": ctx.lan_token,
                     "connect_url": f"http://{host}:{settings.server.port}/?t={ctx.lan_token}",
                 }
+        payload["disclaimer"] = DISCLAIMER
+        return payload
+
+    # ---------- 三端能力矩阵（深度优化 §9）：声明矩阵 + 各端在本运行时下的实际能力 ----------
+
+    @app.get("/api/capabilities")
+    async def capabilities():
+        payload = capability_payload(current_runtime(
+            update_supported=ctx.updater.install_supported))
         payload["disclaimer"] = DISCLAIMER
         return payload
 

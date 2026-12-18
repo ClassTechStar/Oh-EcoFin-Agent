@@ -2,6 +2,11 @@
 
 记录对用户可见的行为变更。发版时把「未发布」内容归档到对应版本号。
 
+## 未发布
+
+- **三端能力矩阵**（新增只读接口）：`GET /api/capabilities` 返回「浏览器 / Windows 桌面 / Android」六项能力的声明矩阵，以及各端在当前运行时下的实际能力（源码运行的桌面端会如实显示更新方式为「跳转 Release」）。
+  默认：接口始终可用；迁移：无数据迁移；回滚：移除接口即可，暂无其他模块依赖；平台：三端。
+
 ## 1.1.6（2026-12-07）
 
 - **同花顺金融数据接入（Financial-API）**：新增 `backend/integrations/hithink/`，保留上游 113 个远端函数，新增 `HithinkProvider` 与 6 个只读工具（`hithink_market` / `hithink_financials` / `hithink_fund` / `hithink_derivatives` / `hithink_special` / `hithink_news`）；`FINAGENT_HITHINK__ENABLED` 默认关闭，Key 复用 `HITHINK_FINANCE_API_KEY` / keyring / 用户级凭据文件；不替换 AKShare 全市场快照主链路。
