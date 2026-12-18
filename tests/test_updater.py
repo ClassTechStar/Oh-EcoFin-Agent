@@ -553,6 +553,16 @@ def test_update_apply_requires_guard_header(api):
     assert _wait_state(ctx.updater, {"restarting", "failed"}) == "restarting", ctx.updater.status()
 
 
+def test_update_apply_conflict_is_reported_as_409(api):
+    """安装器已在运行时再次触发 → 业务冲突（409），而不是 500。"""
+    client, ctx = api
+    ctx.updater.install_supported = True
+    assert client.post("/api/update/apply", headers=HDRS).status_code == 200
+    assert _wait_state(ctx.updater, {"restarting", "failed"}) == "restarting", ctx.updater.status()
+    again = client.post("/api/update/apply", headers=HDRS)
+    assert again.status_code == 409 and "进行中" in again.json()["detail"]
+
+
 def test_update_endpoints_reject_non_loopback_host(api):
     """DNS 重绑定：客户端地址看似回环，但 Host 指向外部域名 → 拒绝。"""
     client, ctx = api

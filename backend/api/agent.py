@@ -312,14 +312,6 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
                     # M6：只有 done 是终态；error 是过程告警
                     if ev.event == "done":
                         done_seen = True
-                if not done_seen:
-                    stream.publish("error", {
-                        "code": "NO_TERMINAL", "message": "引擎未发送终态事件",
-                        "recoverable": False})
-                    stream.publish("done", {
-                        "terminal": True, "stop_reason": "no_terminal",
-                        "rounds": 0, "tool_stats": {"calls": 0},
-                        "error": "引擎未发送终态事件", "disclaimer": DISCLAIMER})
                 if runner is not None:
                     try:
                         result = await runner

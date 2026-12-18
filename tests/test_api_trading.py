@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import AppContext, create_app
 from backend.config import Settings
+from backend.execution.gateway import GatewayError
 from backend.quant.fixtures import synthetic_ohlcv
 
 
@@ -156,3 +157,65 @@ def test_paper_limit_up_rejected_by_broker(tmp_path):
         assert "涨停" in r["order"]["reason"]
         events = client.get("/api/paper/risk-events").json()["events"]
         assert any(e["rule"] == "match" and e["level"] == "block" for e in events)
+
+
+def test_paper_order_reports_missing_quote_and_invalid_order(api):
+    client, _ = api
+    missing = client.post("/api/paper/orders", json={
+        "symbol": "000001", "side": "buy", "qty": 100})
+    assert missing.status_code == 404  # 快照里没有该标的的行情 → 不成交，也不猜价
+
+    limit = client.post("/api/paper/orders", json={
+        "symbol": "600519", "side": "buy", "qty": 100, "order_type": "limit"})
+    assert limit.status_code == 400 and "limit_price" in limit.json()["detail"]
+
+
+def test_paper_orders_can_be_filtered_by_strategy(api):
+    client, _ = api
+    client.post("/api/paper/orders", json={
+        "symbol": "600519", "side": "buy", "qty": 100, "strategy_id": "momentum_120d"})
+    client.post("/api/paper/orders", json={
+        "symbol": "600519", "side": "buy", "qty": 100})
+    rows = client.get("/api/paper/orders",
+                      params={"strategy_id": "momentum_120d"}).json()["orders"]
+    assert [o["strategy_id"] for o in rows] == ["momentum_120d"]
+
+
+class _FakeGateway:
+    """实盘网关替身：连接即成功，健康检查结果可控。"""
+
+    def __init__(self, healthy: bool):
+        self.healthy = healthy
+        self.connects = 0
+
+    async def connect(self):
+        self.connects += 1
+
+    async def health(self) -> bool:
+        return self.healthy
+
+
+def test_live_probe_reports_health_and_gateway_errors(api):
+    client, ctx = api
+    ctx.live_gateway = _FakeGateway(healthy=True)
+    assert ctx.live_connected is False
+    ok = client.post("/api/live/probe").json()
+    assert ok["ok"] is True and ok["connected"] is True and "通过" in ok["detail"]
+    assert ctx.live_connected is True
+
+    ctx.live_gateway = _FakeGateway(healthy=False)
+    degraded = client.post("/api/live/probe").json()
+    assert degraded["ok"] is False and degraded["connected"] is False
+    assert "未通过" in degraded["detail"]
+
+    class _Broken:
+        async def connect(self):
+            raise GatewayError("握手失败", hint="检查券商网关地址")
+
+    ctx.live_gateway = _Broken()
+    failed = client.post("/api/live/probe").json()
+    assert failed == {"ok": False, "connected": False,
+                      "adapter": ctx.settings.execution.broker_kind,
+                      "error": "握手失败", "hint": "检查券商网关地址",
+                      "disclaimer": failed["disclaimer"]}
+    assert ctx.live_connected is False

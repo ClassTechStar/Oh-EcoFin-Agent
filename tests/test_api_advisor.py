@@ -110,3 +110,34 @@ def test_portfolio_r1_and_invalid_level(api):
     bad = client.post("/api/advisor/portfolio", json={
         "symbols": ["600519", "000001", "601318"], "level": "R9"})
     assert bad.status_code == 400
+
+
+def test_assess_reports_missing_questions(api):
+    client, _ = api
+    swapped = ANSWERS[:4] + [{"qid": "q6", "choice": "6-12 个月"}]  # 五题齐全，但 q5 换成了不存在的题号
+    r = client.post("/api/advisor/assess", json={"answers": swapped})
+    assert r.status_code == 400
+    assert "缺少题目答案" in r.json()["detail"] and "q5" in r.json()["detail"]
+
+
+def test_portfolio_maps_optimizer_failures(api, monkeypatch):
+    client, ctx = api
+    body = {"symbols": ["600519", "000001", "601318"], "level": "R3"}
+
+    async def refuse(*args, **kwargs):
+        raise ValueError("有效样本不足")
+
+    monkeypatch.setattr(ctx.advisor, "portfolio_optimize", refuse)
+    r = client.post("/api/advisor/portfolio", json=body)
+    assert r.status_code == 400 and r.json()["detail"] == "有效样本不足"
+
+    ctx.advisor = None  # 优化服务未装配（如降级启动）→ 明确的 503，而不是 500
+    assert client.post("/api/advisor/portfolio", json=body).status_code == 503
+
+
+def test_goal_rejects_body_that_is_not_json(api):
+    client, _ = api
+    r = client.post("/api/advisor/goal", content=b"{not json",
+                    headers={"Content-Type": "application/json"})
+    assert r.status_code == 400
+    assert r.json()["detail"]["code"] == "INVALID_GOAL_JSON"

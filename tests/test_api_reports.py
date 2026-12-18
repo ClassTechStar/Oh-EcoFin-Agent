@@ -98,6 +98,8 @@ def test_report_errors(api):
     assert client.get("/api/reports/rpt_missing").status_code == 404
     assert client.get("/api/reports/rpt_missing/export/html").status_code == 404
     assert client.get("/api/reports/rpt_missing/export/pdf").status_code == 422
+    rerun = client.post("/api/reports/rpt_missing/rerun")
+    assert rerun.status_code == 400 and rerun.json()["detail"]["code"] == "report_not_found"
 
 
 def test_report_tool_and_health(api):

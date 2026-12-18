@@ -546,3 +546,28 @@
   1. T08/T09 拆分后 `test_code_metrics.py` 的热点规模断言（要求 repo 存在 ≥20 复杂度函数）失效 →
      改为断言已拆分函数均落在复杂度 ≤20、跨度 ≤120 预算内。
   2. 规则函数需要访问配置与指标，统一以 `strategy._config` / `strategy` 实例属性传递，不引入额外依赖。
+
+## S1-T16 拆分后各模块错误分支用例补齐（方案 §10.1；§1「覆盖率口径」的落实）
+
+- 补齐用例（在既有修改基础上新增）：
+  - `tests/test_api_advisor.py` / `test_api_audit.py` / `test_api_core.py` / `test_api_data.py` /
+    `test_api_reports.py` / `test_api_trading.py` / `test_updater.py`：投顾缺题与未装配、审计与报告 404、
+    `/api/llm/bindings`、密钥保存失败 400、启动行情刷新超时与结算循环异常降级、数据集/沙箱/局域网导入错误、
+    交易行情缺失与非法风控等级、更新冲突等分支。
+  - 新增 `tests/test_api_agent_errors.py`（12 例）：`_load_debate_run` 缺失与损坏 JSON、决策历史空结果、
+    auto 模式投顾/闲聊分流与 self_critique 失败降级、事件落库失败容错、引擎 done 后异常、SSE 心跳、
+    坏 Last-Event-ID、chat_stream 尾部 21 次心跳后主动断开与客户端断开、生成器取消时取消引擎任务、
+    分层摘要成功/短历史/失败降级、辩论异常终态、辩论审计与决策落库失败容错、辩论详情损坏指标、
+    checkpoint 续跑缺失 409 与成功续跑。
+  - 新增 `tests/test_app_fallbacks.py`（5 例）：迷你目录导入失败、实盘通道装配失败、搜索工具委托、
+    ask_risk 桩拦截、沙箱工具成功/失败映射。
+  - 删除 `backend/api/agent.py` 中 while 循环外恒不可达的「NO_TERMINAL」死分支（8 行）。
+- 覆盖率（全量 pytest + coverage，`--include="backend/api/*,backend/app.py"`）：
+  - 补齐前：agent.py 72%（缺 73 行）、app.py 94%（缺 16 行）、其余 backend/api 模块 100%、合计 93%。
+  - 补齐后：**agent.py 98%**（仅缺 232-233 真实事件 yield 行、446 `pass` 分支、488 防御性 502）、
+    **app.py 98%**（仅缺 585-589/594 的 `main()` 入口，按验收口径排除）、其余模块 100%，合计 99%。
+- 结果：全量 pytest 通过（测试通过率 100%）；ruff 全绿。
+- 问题与修复：
+  1. 智能体域首次写成在 TestClient 上下文外读取 `ctx.react`/`ctx.debate` → 引擎在 lifespan 启动时才装配，
+     全部改为进入 `with TestClient(app)` 后再打桩。
+  2. 摘要降级断言原按 4 条历史计数，实际上一轮对话已落库为 6 条 → 改为断言不含 system 摘要块且长度为 6。
