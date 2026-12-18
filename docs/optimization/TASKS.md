@@ -111,7 +111,7 @@ S2 阶段（演示数据）可独立启动。
 - 内容：`/api/catalog/*`、`/api/datasets*`、`/api/query/*`、`/api/sandbox/*`、`/api/analysis/*`
   迁入 `backend/api/data.py`。
 - 验收：`test_api_data` / `test_api_analysis` / SQL 守卫与沙箱用例不变即通过；金样不变。
-- 状态 ☐ 未开始
+- 状态 ☑ 已完成
 
 #### S1-T04 `wire_agent`：会话 / 反馈 / 成本 / 记忆归因 / 决策 / 聊天 / 辩论 / 研究（方案 §10.1）
 - 优先级 P0 ｜ 工时 8h ｜ 依赖 S1-T01

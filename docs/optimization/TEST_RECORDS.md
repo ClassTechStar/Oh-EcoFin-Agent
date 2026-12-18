@@ -310,3 +310,29 @@
      上下文时由系统层抛出；进程未中断、退出码 0）。回查历史日志：S0-T01 / S0-T02 / S0-T05 的全量回归里
      各出现过一次，基线与 S1-T01 没有——与本次改动无关的环境噪声（COM 错误码
      `RPC_E_CANTCALLOUT_ININPUTSYNCCALL`），未处理，记录备查。
+
+## S1-T03 `wire_data`：目录 / 数据集 / SQL / 沙箱 / 分析（方案 §10.1）
+
+- 变更：新增 `backend/api/data.py`——`wire_data(ctx, settings)` 返回数据域路由表（19 条路由）；
+  三个请求模型（`CatalogImportRequest` / `SqlQueryRequest` / `SandboxRunRequest`）随路由迁入；
+  `create_app` 的路由表列表加入 `wire_data`。`create_app` 跨度 957 → 761 行，`app.py` 1619 → 1388 行。
+- 新增 `tests/test_api_wiring.py`：各域路由表的通用装配校验（纯函数可重复、端点归属与顺序逐条等于金样、
+  可独立挂载、`create_app` 按登记顺序挂载且总数不变），每抽出一个域登记一项；
+  `tests/test_api_core.py` 里与之重复的 3 例并入该文件（核心域特定的接缝 / 生命周期 / 中间件顺序 5 例保留）。
+- 验证：路由金样 65 条逐条不变；`tests/test_api_data.py`、`tests/test_api_analysis.py`、
+  `tests/test_code_sandbox.py`、`tests/test_sql_guard.py`、`tests/test_sandbox.py`、`tests/test_catalog.py`、
+  `tests/test_datasets.py` 未改动且全部通过。
+- 用例（本任务新增 7 例，参数化覆盖 core 与 data 两域）：
+
+| 用例 | 覆盖点 |
+|---|---|
+| `test_domain_table_is_repeatable_and_holds_no_global_state` ×2 | 两次装配互不共享路由对象 |
+| `test_domain_owns_exactly_its_routes_in_order` ×2 | 端点名与顺序；逐条等于金样 |
+| `test_domain_table_mounts_on_its_own` ×2 | 只挂一张表也能响应；其他域路由不在表内 |
+| `test_create_app_mounts_domain_tables_in_order` | 各域按登记顺序排在前面，其余路由总数不变、无重名 |
+
+- 结果：ruff 全绿；全量回归 **1194 passed / 1 skipped**（123.52 s；上一任务 1190 − 并入的 3 + 新增 7）。
+  行覆盖率（标准库 `trace`，跑数据域相关的 6 个用例文件）：`backend/api/data.py` **184/184 = 100%**。
+- 问题与修复：
+  1. 拼接脚本的模型区行号差一行（锚点断言拦下，未写入文件）→ 按实际行号修正后重跑。
+  2. 拼接后 16 个 import 不再使用 → `ruff --fix --select F401` 清理，补上 `wire_data` 的 import。

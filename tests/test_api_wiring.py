@@ -1,0 +1,106 @@
+"""各域路由表 wire_*（深度优化 §10.1）的通用装配校验：纯函数、端点归属、可独立挂载、挂载顺序。
+
+每抽出一个域，就在 DOMAINS 里登记一项（装配函数 + 端点名顺序 + 一个无需引擎即可访问的探针路径）。
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+
+from backend.api.core import CoreDeps, wire_core
+from backend.api.data import wire_data
+from backend.api.routing import assemble
+from backend.app import create_app
+from backend.config import Settings
+from scripts.verify_capability_matrix import hermetic_settings
+
+ROOT = Path(__file__).resolve().parent.parent
+GOLDEN = json.loads((ROOT / "tests" / "golden" / "routes.json").read_text(encoding="utf-8"))
+
+DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
+    "core": (
+        lambda ctx, settings: wire_core(ctx, settings, CoreDeps(
+            load_key=lambda *a, **k: "", missing_required_keys=lambda *a, **k: [],
+            loopback_clients=lambda: frozenset({"testclient"}))),
+        [
+            "health", "capabilities",
+            "update_check", "update_apply", "update_status", "update_open",
+            "create_session", "list_sessions", "get_messages",
+            "llm_bindings", "secret_keys_status", "secret_keys_save",
+        ],
+        "/api/health",
+    ),
+    "data": (
+        wire_data,
+        [
+            "catalog_search", "catalog_stats", "catalog_instrument", "catalog_import",
+            "dataset_list", "dataset_upload", "dataset_detail", "dataset_versions",
+            "dataset_profile",
+            "query_tables", "run_query", "query_audit",
+            "sandbox_status", "sandbox_run", "sandbox_runs", "sandbox_run_detail",
+            "sandbox_run_file",
+            "analysis_modules", "analysis_run",
+        ],
+        "/api/analysis/modules",
+    ),
+}
+
+
+@pytest.fixture()
+def built(tmp_path) -> tuple[Settings, FastAPI]:
+    settings = hermetic_settings(str(tmp_path))
+    return settings, create_app(settings)
+
+
+def names(routes) -> list[str]:
+    return [route.name for route in routes if isinstance(route, APIRoute)]
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_domain_table_is_repeatable_and_holds_no_global_state(built, domain):
+    settings, app = built
+    make, _, _ = DOMAINS[domain]
+    first, second = make(app.state.ctx, settings), make(app.state.ctx, settings)
+    assert first.name == second.name == domain
+    assert first.router is not second.router and first.routes[0] is not second.routes[0]
+    assert names(first.routes) == names(second.routes)
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_domain_owns_exactly_its_routes_in_order(built, domain):
+    settings, app = built
+    make, expected, _ = DOMAINS[domain]
+    rows = [{"path": r.path, "methods": sorted(r.methods), "name": r.name}
+            for r in make(app.state.ctx, settings).routes]
+    assert [row["name"] for row in rows] == expected
+    assert all(row in GOLDEN["routes"] for row in rows), "域内路由须与拆分前的金样逐条相同"
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_domain_table_mounts_on_its_own(built, domain):
+    """只挂这一张表也能启动并响应（其他域的路由不在表内）。"""
+    settings, app = built
+    make, _, probe = DOMAINS[domain]
+    table = make(app.state.ctx, settings)
+    mounted = assemble(FastAPI(), [table])
+    with TestClient(mounted) as client:
+        assert client.get(probe).status_code == 200
+        assert client.get("/api/chat").status_code == 404
+
+
+def test_create_app_mounts_domain_tables_in_order(built):
+    settings, app = built
+    mounted = names(app.routes)
+    expected: list[str] = []
+    for make, endpoints, _ in DOMAINS.values():
+        assert names(make(app.state.ctx, settings).routes) == endpoints
+        expected += endpoints
+    assert mounted[:len(expected)] == expected, "各域路由表按登记顺序排在应用路由之前"
+    assert len(set(mounted)) == len(mounted) == GOLDEN["count"], "其余路由随拆分进度逐域迁出，总数不变"
