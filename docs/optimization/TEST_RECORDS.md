@@ -125,3 +125,57 @@
   1. 测试文件初稿误留一行无意义断言 → 提交前删除。
   2. 发现既有配置问题（非本任务引入）：`pyproject.toml` 的 ruff `ignore` 含已被移除的 `UP038`，
      每次运行 ruff 都输出一条告警，`SIM108` 重复列出 → 记入 S5-T01（ruff 改硬门禁）一并清理。
+
+## S0-T04 发布页生成器（方案 §11.2）
+
+- 变更：新增 `scripts/gen_release_notes.py`（固定五节发布页；默认打印，`--write` 写入 `release/RELEASE_NOTES.md`）
+  与 `tests/test_gen_release_notes.py`；`scripts/verify_changelog.py` 增加结构化解析（`Entry` / `parse_entry` /
+  `version_entries`，供生成器复用）；README 新增「已知边界」小节（注释标记之间为清单，发布页原样取用），
+  发布清单第 5 步改为调用脚本。
+- 用例（38 例：生成器 32 + 解析 6）：
+
+| 组 | 用例 | 覆盖点 |
+|---|---|---|
+| 整页结构 | `test_page_has_five_sections_in_order` | 五节标题与顺序固定，标题行在前 |
+| | `test_download_table_lists_artifacts_for_version` | 下载表列出本版本双端产物 |
+| | `test_assets_of_other_versions_are_ignored` | 其他版本的产物不算数 |
+| | `test_asset_templates_match_update_conventions` | 文件名与更新器（Python / Android 原生）及构建脚本一致 |
+| 本版要点 | `test_highlights_are_truncated_to_three_with_hint` | 超过 3 条截断并提示条数 |
+| | `test_highlight_uses_title_and_first_sentence` | 「标题：摘要」取自 CHANGELOG |
+| | `test_no_truncation_hint_within_limit` | 不超过 3 条时无提示 |
+| | `test_no_entries_gives_placeholder` | 无条目给占位说明 |
+| | `test_entries_fall_back_to_archived_version_section` | 「未发布」已归档时读该版本段 |
+| 兼容与迁移 | `test_compatibility_lists_four_elements_of_every_entry` | 每条的四要素全量列出（不受要点截断影响） |
+| | `test_android_old_signature_hint_comes_from_signing_json` | 「旧签名须卸载」提示取自签名文件 |
+| | `test_signing_without_previous_certificate_skips_uninstall_hint` | 无旧证书不写卸载提示；未知状态原样显示 |
+| | `test_missing_signing_json_gives_placeholders` | 缺签名文件给占位说明 |
+| | `test_unusable_signing_file_is_treated_as_missing` ×3 | 文件缺失 / 非法 JSON / 非对象 |
+| 校验 | `test_checksums_match_file_contents` | SHA-256 等于文件内容的哈希 |
+| | `test_certificate_fingerprint_comes_from_signing_json` | 证书指纹取自签名文件 |
+| | `test_missing_artifacts_give_placeholder_instead_of_crash` | 无产物不崩溃：下载表标注、不出哈希表、给占位说明 |
+| | `test_only_missing_artifacts_are_reported` | 只报告缺失的那一个 |
+| 已知边界 | `test_known_limits_copied_verbatim_from_readme_block` | 原样取 README 标记块 |
+| | `test_missing_known_limits_markers_give_placeholder` | 缺标记给占位说明 |
+| | `test_known_limits_requires_both_markers` ×4 | 两个标记缺一即视为缺失 |
+| 命令行与真实仓库 | `test_version_defaults_to_single_source` | 版本默认取 `backend/version.py` |
+| | `test_main_prints_then_writes_the_same_page` | 打印与 `--write` 内容一致 |
+| | `test_main_warns_on_stderr_when_artifacts_are_missing` | 缺产物时标准错误告警、页面给占位 |
+| | `test_real_repo_files_generate_a_complete_page` | 真实 CHANGELOG / README / 签名文件可生成完整五节 |
+| | `test_readme_release_checklist_calls_the_generator` / `test_readme_known_limits_block_is_a_bullet_list` | README 发布清单调用脚本；已知边界块是清单 |
+| 解析（verify_changelog） | `test_parse_entry_*` ×4 | 标题 / 摘要 / 要素拆分；括注默认值；跨行与首句；无加粗标题 |
+| | `test_version_section_matches_heading_exactly` / `test_version_entries_prefers_unreleased_then_archived` | 版本段精确匹配；先「未发布」后归档段 |
+
+- 结果：ruff 全绿；全量回归 **1104 passed / 1 skipped**（118.80 s，上一任务 1066 + 38）。
+  行覆盖率（标准库 `trace`，跑本任务两个用例文件）：`scripts/gen_release_notes.py` **148/148 = 100%**、
+  `scripts/verify_changelog.py` **101/101 = 100%**。
+  对本机真实 `release/` 目录（留有 1.1.6 双端产物）生成：两个产物的 SHA-256 与 `sha256sum` 独立计算结果一致，
+  证书指纹与 `mobile/release-signing.json` 一致。
+- 问题与修复：
+  1. **APK 文件名写错**：初版照方案 §11.2 模板写成 `Oh-EcoFin-Agent-<版本>.apk`（两个连字符），对真实
+     `release/` 生成时 APK 被报「未找到」。仓库的实际约定是 `OhEcoFin-Agent-<版本>.apk`
+     （`mobile/build_android.ps1`、Android 原生更新规则 `AppUpdateRules.APK_NAME`、README 下载链接三处一致），
+     以仓库为准修正，并新增用例把生成器的文件名与更新器、构建脚本锁在一起。方案模板里的文件名与仓库不符，
+     属文档笔误，未改方案文档。
+  2. 校验节的表格与列表之间缺空行（部分 Markdown 渲染器会把列表并入表格）→ 补空行。
+  3. `parse_entry` 对无加粗标题的条目，摘要残留行首「- 」→ 去掉。
+  4. 测试初稿有几处写坏的断言（同一临时目录重复生成、无意义的条件表达式）→ 提交前重写整理。

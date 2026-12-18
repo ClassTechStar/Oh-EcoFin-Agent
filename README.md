@@ -285,7 +285,9 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
      `output-metadata.json` 的 `versionName/versionCode` 与预期一致；可选 `adb forward tcp:18765 tcp:8765`
      → `curl http://127.0.0.1:18765/api/health` 断言 `platform=android`；
 5. 产物复制到 `release/`（gitignore，不入库，命名 `OhEcoFinAgent-Setup-<版本>.exe` /
-   `OhEcoFin-Agent-<版本>.apk`）+ 更新 `release/RELEASE_NOTES.md`（安装包表格、本版内容、升级提示）；
+   `OhEcoFin-Agent-<版本>.apk`；核对下文「已知边界」后运行 `python scripts/gen_release_notes.py --write`
+   生成 `release/RELEASE_NOTES.md`（固定五节：下载哪个安装包 / 本版要点 / 兼容与迁移 / 校验 / 已知边界；
+   内容取自 CHANGELOG、`release/` 产物与 `mobile/release-signing.json`——不要手改生成结果，改来源后重新生成）；
 6. `git tag -a <版本> -m "<摘要>"` 推送 →
    `gh release create <版本> --title "v<版本> — <摘要>" --notes-file release/RELEASE_NOTES.md <exe> <apk>`；
 7. 发布后核对：Release 资产名与大小、`/api/health` 的 version 与 tag 一致、README 下载链接可点。
@@ -387,6 +389,18 @@ CHANGELOG.md  版本变更记录（含行为变更的升级提示；「未发布
 | 报告组合（三格式渲染） | P95 <800ms | `scripts/bench_core.py --rounds 30` |
 | 沙箱违例参数 | 100% 拒绝 | 50 用例单测 |
 | 未来函数扫描 | 零报警 | CI 强制 |
+
+## 已知边界
+
+以下是**尚未验证或尚未执行**的事项。对外说明与发布页的「已知边界」一节都以这里为准
+（`scripts/gen_release_notes.py` 原样取用标记之间的内容；某项验证通过后，从清单移除并在 CHANGELOG 写明）。
+
+<!-- known-limits:start -->
+- **Android 仅在模拟器验证**（Pixel_10_Pro / API 37 / x86_64），未在真机运行。
+- **真实消融实验未执行**：`eval/` 的消融产物为 `--mock` 管线验证，真实模型 + 真实数据的 A–E 组结果尚未产生；50 例人工归因标注、Tushare 真实联网与真实 Webhook 推送同样未执行。
+- **同花顺真实接口**未在无 Key 环境调用（相关联网冒烟测试自动跳过），客户端、Provider 与兜底路径由本地 mock / 契约测试覆盖。
+- **Windows**：实测环境为 Windows 11 build 26300，未在 Windows 10 实机复测；正式管理员安装包的覆盖安装未在非交互会话实测（安装 / 运行 / 卸载全流程以相同脚本逻辑的 per-user 构建验证）。
+<!-- known-limits:end -->
 
 ## 免责声明（三层）
 
