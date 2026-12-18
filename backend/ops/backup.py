@@ -52,14 +52,15 @@ def _sqlite_snapshot(source: Path, dest: Path) -> None:
 
 
 def _counts(db_path: Path) -> dict:
-    counts = {"catalog_instruments": 0, "datasets": 0, "reports": 0}
+    counts = {"catalog_instruments": 0, "datasets": 0, "reports": 0, "mcp_calls": 0}
     if not db_path.is_file():
         return counts
     conn = sqlite3.connect(str(db_path))
     try:
         for label, table in (("catalog_instruments", "instruments"),
                              ("datasets", "datasets"),
-                             ("reports", "reports")):
+                             ("reports", "reports"),
+                             ("mcp_calls", "mcp_calls")):
             try:
                 counts[label] = int(conn.execute(
                     f"SELECT COUNT(*) FROM {table}").fetchone()[0])
