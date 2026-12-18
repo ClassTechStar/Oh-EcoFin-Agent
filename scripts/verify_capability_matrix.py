@@ -7,8 +7,9 @@
 校验三件事，任一不一致即失败：
 1. 声明矩阵（backend/capabilities.py）与运行时解析：产品形态下三端逐格一致；
 2. README「三端能力矩阵」表与声明矩阵逐格一致（表格夹在注释标记之间，`--write` 生成）；
-3. 装配对拍：每项「可用」的能力在当前代码里确有实现，且所需路由已挂载到应用。
-   （`create_app` 拆分出装配注册表后，这里改为读取注册表的阶段标注。）
+3. 实现与装配：每项「可用」的能力在当前代码里确有实现；应用路由全部来自装配注册表
+   （`backend/api/registry.py` 建出的各域路由表，域名唯一、core 在最前），
+   且能力所需的路由已挂载。
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from backend import capabilities as caps  # noqa: E402
+from backend.api.registry import mounted_domains  # noqa: E402
 
 OK, FAIL = "PASS", "FAIL"
 README = Path(__file__).resolve().parent.parent / "README.md"
@@ -129,7 +131,7 @@ def write_readme_block(text: str) -> str:
     return text.rstrip("\n") + f"\n\n{block}\n"
 
 
-# ---------- 3. 装配对拍 ----------
+# ---------- 3. 实现与装配 ----------
 
 def hermetic_settings(tmp_dir: str):
     """临时 DB + 临时数据目录：门禁不读写真实数据（与桌面安装态的数据目录重定向同口径）。"""
@@ -146,17 +148,28 @@ def hermetic_settings(tmp_dir: str):
     return s
 
 
-def app_routes(settings) -> set[tuple[str, str]]:
-    from fastapi.routing import APIRoute
-
+def build_app(settings):
+    """建一个密闭的应用：装配注册表的产物在 app.state.tables，应用路由在 app.routes。"""
     from backend.app import create_app
 
-    app = create_app(settings)
+    return create_app(settings)
+
+
+def app_routes(app) -> set[tuple[str, str]]:
+    from fastapi.routing import APIRoute
+
     return {(method, route.path) for route in app.routes if isinstance(route, APIRoute)
             for method in route.methods}
 
 
-def compare_assembly(routes: set[tuple[str, str]]) -> list[str]:
+def table_routes(tables) -> list[tuple[str, str, str]]:
+    """按挂载顺序展开装配注册表里的路由：(域名, 方法, 路径)。"""
+    return [(table.name, method, route.path) for table in tables
+            for route in table.routes for method in sorted(route.methods)]
+
+
+def compare_assembly(tables, routes: set[tuple[str, str]]) -> list[str]:
+    """对拍三件事：实现证据、装配注册表自洽（域名唯一、core 在最前）、应用路由全部来自注册表。"""
     failures = []
     for label, probe in IMPLEMENTATION_EVIDENCE.values():
         try:
@@ -166,6 +179,16 @@ def compare_assembly(routes: set[tuple[str, str]]) -> list[str]:
             ok, detail = False, f"{type(e).__name__}: {e}"
         if not ok:
             failures.append(f"{label}：实现证据缺失（{detail}）")
+    try:
+        mounted_domains(tables)
+    except ValueError as e:
+        return [*failures, f"装配注册表损坏：{e}"]
+    if not tables or tables[0].name != "core":
+        failures.append("装配注册表的第一个域必须是 core（健康检查、中间件与 lifespan 都在它里面）")
+    registered = {(method, path) for _, method, path in table_routes(tables)}
+    if registered != routes:
+        failures.append(f"应用路由与装配注册表不一致：只在应用里 {sorted(routes - registered)}，"
+                        f"只在注册表里 {sorted(registered - routes)}")
     for cap_id, required in REQUIRED_ROUTES.items():
         missing = sorted(required - routes)
         if missing:
@@ -173,8 +196,18 @@ def compare_assembly(routes: set[tuple[str, str]]) -> list[str]:
     return failures
 
 
-def run(*, readme_text: str | None = None, routes: set[tuple[str, str]] | None = None
-        ) -> tuple[list[tuple[str, str, str]], bool]:
+def assembly_summary(tables, routes: set[tuple[str, str]]) -> str:
+    stages: dict[str, int] = {}
+    for stage in mounted_domains(tables).values():
+        stages[stage] = stages.get(stage, 0) + 1
+    by_stage = " / ".join(f"{stage} {count}" for stage, count in stages.items())
+    return (f"{len(IMPLEMENTATION_EVIDENCE)} 项能力有实现证据；装配注册表 {len(tables)} 个域"
+            f"（{by_stage}），{len(routes)} 条应用路由全部来自注册表，"
+            f"其中 {sum(len(v) for v in REQUIRED_ROUTES.values())} 条为能力所需")
+
+
+def run(*, readme_text: str | None = None, tables=None,
+        routes: set[tuple[str, str]] | None = None) -> tuple[list[tuple[str, str, str]], bool]:
     """执行全部检查，返回 (结果行, 是否全部通过)。参数留空时从真实 README / 应用读取。"""
     results: list[tuple[str, str, str]] = []
 
@@ -192,18 +225,18 @@ def run(*, readme_text: str | None = None, routes: set[tuple[str, str]] | None =
     results.append(("README 能力表", OK if not readme_failures else FAIL,
                     "与代码矩阵逐格一致" if not readme_failures else "；".join(readme_failures)))
 
-    if routes is None:
+    if tables is None or routes is None:
         tmp = tempfile.mkdtemp(prefix="finagent-capgate-")
         try:
-            routes = app_routes(hermetic_settings(tmp))
+            app = build_app(hermetic_settings(tmp))
+            tables, routes = app.state.tables, app_routes(app)
             gc.collect()  # 释放应用对象持有的 SQLite 连接（Windows 下文件被占用时临时目录删不掉）
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-    assembly_failures = compare_assembly(routes)
+    assembly_failures = compare_assembly(tables, routes)
     results.append(("实现与装配", OK if not assembly_failures else FAIL,
-                    f"{len(IMPLEMENTATION_EVIDENCE)} 项能力有实现证据，"
-                    f"{sum(len(v) for v in REQUIRED_ROUTES.values())} 条路由已挂载"
-                    if not assembly_failures else "；".join(assembly_failures)))
+                    assembly_summary(tables, routes) if not assembly_failures
+                    else "；".join(assembly_failures)))
     return results, all(status == OK for _, status, _ in results)
 
 

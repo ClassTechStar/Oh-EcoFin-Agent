@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Query
 
-from backend.api.routing import RouteTable
+from backend.api.routing import ANALYSIS, RouteTable
 from backend.engine.prompts import DISCLAIMER
 from backend.reports.models import ReportError
 
@@ -56,5 +56,5 @@ def wire_audit(ctx: AppContext) -> RouteTable:
             raise HTTPException(status_code=404, detail=f"运行记录不存在: {run_id}")
         return {"run": row, "disclaimer": DISCLAIMER}
 
-    return RouteTable("audit", router)
+    return RouteTable("audit", router, stage=ANALYSIS)
 

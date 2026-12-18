@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from backend.api.routing import RouteTable
+from backend.api.routing import ANALYSIS, RouteTable
 from backend.config import Settings
 from backend.engine.prompts import DISCLAIMER
 from backend.quant.compliance import EQUITY_CAPS, review_advice
@@ -162,4 +162,4 @@ def wire_advisor(ctx: AppContext, settings: Settings) -> RouteTable:
         review = review_advice({}, "R3", statement=req.text)
         return {"ok": True, **review}
 
-    return RouteTable("advisor", router)
+    return RouteTable("advisor", router, stage=ANALYSIS)

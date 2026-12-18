@@ -24,7 +24,7 @@ from starlette.routing import Match
 from starlette.types import ASGIApp
 
 #: 启动阶段（方案 §5.3 冷启动分段）：demo 先可用，其次 analysis，最后 agent
-STAGES = ("demo", "analysis", "agent")
+DEMO, ANALYSIS, AGENT = STAGES = ("demo", "analysis", "agent")
 
 #: 一张表的 lifespan：接收应用，产出一个异步上下文；进入即启动，退出即收尾
 Lifespan = Callable[[FastAPI], AsyncIterator[None]]
@@ -85,6 +85,18 @@ def compose_lifespan(tables: Sequence[RouteTable]) -> Callable[[FastAPI], AsyncI
             yield
 
     return lifespan
+
+
+def stage_reached(stage: str, upto: str) -> bool:
+    """stage 是否在 upto 之前（含）就绪。"""
+    if stage not in STAGES or upto not in STAGES:
+        raise ValueError(f"未知的启动阶段 {stage!r} / {upto!r}，可选：{' / '.join(STAGES)}")
+    return STAGES.index(stage) <= STAGES.index(upto)
+
+
+def tables_up_to(tables: Sequence[RouteTable], upto: str) -> list[RouteTable]:
+    """冷启动分段挂载的钩子（方案 §5.3）：取出启动阶段不晚于 upto 的路由表，保持原顺序。"""
+    return [table for table in tables if stage_reached(table.stage, upto)]
 
 
 def route_inventory(app: FastAPI) -> list[dict[str, Any]]:

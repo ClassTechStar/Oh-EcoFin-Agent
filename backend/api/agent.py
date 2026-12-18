@@ -17,7 +17,7 @@ from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from backend.api.routing import RouteTable
+from backend.api.routing import AGENT, RouteTable
 from backend.config import Settings
 from backend.data.calendar import now_cst
 from backend.engine.prompts import DISCLAIMER, PROMPT_VERSION
@@ -504,4 +504,4 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
                 "verification_note": result.get("verification_note", ""),
                 "verification_required": result.get("verification_required")}
 
-    return RouteTable("agent", router)
+    return RouteTable("agent", router, stage=AGENT)

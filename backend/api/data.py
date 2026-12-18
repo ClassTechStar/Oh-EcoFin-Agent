@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from backend.analysis.models import AnalysisError, AnalysisRunRequest
-from backend.api.routing import RouteTable
+from backend.api.routing import ANALYSIS, RouteTable
 from backend.catalog.importer import import_financedatabase
 from backend.catalog.models import CatalogError, CatalogQuery
 from backend.config import Settings
@@ -257,4 +257,4 @@ def wire_data(ctx: AppContext, settings: Settings) -> RouteTable:
                 "code": e.code, "message": str(e), "hint": e.hint}) from e
         return {**result, "disclaimer": DISCLAIMER}
 
-    return RouteTable("data", router)
+    return RouteTable("data", router, stage=ANALYSIS)

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, ValidationError
 
-from backend.api.routing import RouteTable
+from backend.api.routing import ANALYSIS, RouteTable
 from backend.config import Settings
 from backend.engine.prompts import DISCLAIMER
 from backend.execution.brokers import mask_account
@@ -186,4 +186,4 @@ def wire_trading(ctx: AppContext, settings: Settings) -> RouteTable:
                     "error": str(e), "hint": getattr(e, "hint", ""),
                     "disclaimer": DISCLAIMER}
 
-    return RouteTable("trading", router)
+    return RouteTable("trading", router, stage=ANALYSIS)

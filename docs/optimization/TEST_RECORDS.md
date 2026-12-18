@@ -19,6 +19,11 @@
 
 ## 任务记录
 
+> **更正（2026-12-19）**：S0-T02 起各任务记录里的「行覆盖率 100%」有误——当时调用标准库 `trace` 漏了标注
+> 未执行行的 `--missing`，汇总脚本也没有统计这类行，未执行行不被计入，算出来恒为 100%。已按各任务原定的用例集
+> 重算并逐条更正（S0-T01 的 100% 经复核无误）。测试通过与全量回归的结论不受影响；未执行行多为拆分前就
+> 没有用例的错误分支，补齐见 S1-T16。
+
 ## S0-T01 三端能力矩阵单一来源（方案 §9）
 
 - 变更：新增 `backend/capabilities.py`（声明矩阵 + `resolve` 运行时解析 + `capability_payload`）、
@@ -44,7 +49,7 @@
 
 - 结果：ruff 全绿；`tests/test_capabilities.py` + `tests/test_api.py` 30 passed；
   全量回归 **1029 passed / 1 skipped**（110.39 s，基线 1013 + 16）。
-  行覆盖率（标准库 `trace`，仅跑本任务用例）：`backend/capabilities.py` **123/123 = 100%**。
+  行覆盖率（标准库 `trace`，仅跑本任务用例）：`backend/capabilities.py` **123/123 = 100%**（2026-12-19 复核无误）。
 - 问题与修复：
   1. ruff `C420`（`{end: cell for end in ENDS}` 应为 `dict.fromkeys`）→ 改用 `dict.fromkeys(ENDS, cell)`。
 
@@ -77,8 +82,8 @@
 
 - 结果：ruff 全绿；门禁 CLI 在当前代码输出三项 `[PASS]`；
   全量回归 **1045 passed / 1 skipped**（109.14 s，基线 1013 + S0-T01 16 + 本任务 16）。
-  行覆盖率（标准库 `trace`，仅跑本任务用例）：`scripts/verify_capability_matrix.py` **156/156 = 100%**
-  （`__main__` 入口行不在 `trace` 的统计内，其调用的 `main()` 已由用例覆盖）。
+  行覆盖率（标准库 `trace`，仅跑本任务用例；2026-12-19 更正重算）：`scripts/verify_capability_matrix.py`
+  **179/181 = 98.9%**（未执行：`--write` 写回 LF 换行文件的分支、入口行 `raise SystemExit(main())`；脚本已随 S1-T07 扩展）。
 - 问题与修复：
   1. Windows 下临时目录删不掉：`TemporaryDirectory.__exit__` 抛 `PermissionError [WinError 32]`
      （应用对象仍持有 SQLite 连接）→ 改用 `tempfile.mkdtemp` + `gc.collect()` + `shutil.rmtree(ignore_errors=True)`。
@@ -118,7 +123,8 @@
 | | `test_main_reports_failures_with_nonzero_exit` | 逐条 `[FAIL]` 输出、退出码 1 |
 
 - 结果：ruff 全绿；全量回归 **1066 passed / 1 skipped**（115.71 s，基线 1013 + S0-T01 16 + S0-T02 16 + 本任务 21）。
-  行覆盖率（标准库 `trace`，仅跑本任务用例）：`scripts/verify_changelog.py` **65/65 = 100%**。
+  行覆盖率（标准库 `trace`，仅跑本任务用例；2026-12-19 更正重算）：`scripts/verify_changelog.py` **101/102 = 99.0%**
+  （未执行：入口行 `raise SystemExit(main())`；解析函数已随 S1-T04 扩展）。
   另对真实 CHANGELOG 的副本做变异检查：删「回滚」、删「平台」、「平台」写「无」三种改法，
   命令行均以非零码退出并点名条目。
 - 问题与修复：
@@ -166,8 +172,8 @@
 | | `test_version_section_matches_heading_exactly` / `test_version_entries_prefers_unreleased_then_archived` | 版本段精确匹配；先「未发布」后归档段 |
 
 - 结果：ruff 全绿；全量回归 **1104 passed / 1 skipped**（118.80 s，上一任务 1066 + 38）。
-  行覆盖率（标准库 `trace`，跑本任务两个用例文件）：`scripts/gen_release_notes.py` **148/148 = 100%**、
-  `scripts/verify_changelog.py` **101/101 = 100%**。
+  行覆盖率（标准库 `trace`，跑本任务两个用例文件；2026-12-19 更正重算）：`scripts/gen_release_notes.py`
+  **148/149 = 99.3%**、`scripts/verify_changelog.py` **101/102 = 99.0%**（各只差入口行 `raise SystemExit(main())`）。
   对本机真实 `release/` 目录（留有 1.1.6 双端产物）生成：两个产物的 SHA-256 与 `sha256sum` 独立计算结果一致，
   证书指纹与 `mobile/release-signing.json` 一致。
 - 问题与修复：
@@ -229,7 +235,8 @@
 | | `test_task_commits_on_this_branch_pass_self_check` | 本分支带任务标注的提交全部合规（无本地 main 时跳过） |
 
 - 结果：ruff 全绿；全量回归 **1157 passed / 1 skipped**（118.77 s，上一任务 1104 + 53）。
-  行覆盖率（标准库 `trace`，仅跑本任务用例）：`scripts/verify_commit_message.py` **107/107 = 100%**。
+  行覆盖率（标准库 `trace`，仅跑本任务用例；2026-12-19 更正重算）：`scripts/verify_commit_message.py`
+  **107/111 = 96.4%**（未执行：任务清单不可读时的兜底、摘要只含空白的分支、入口行）。
   钩子实测：在仓库外的临时仓库按 TASKS.md 的钩子内容安装，不合规提交被拒绝（`git commit` 退出码 1），
   合规的任务提交通过（退出码 0）。分支自检 `--range main..HEAD` 结论「通过」。
 - 问题与修复：
@@ -271,7 +278,8 @@
 | | `test_resolving_route_follows_first_full_match` | 按应用顺序取第一个完整匹配 |
 
 - 结果：ruff 全绿；全量回归 **1182 passed / 1 skipped**（115.75 s，上一阶段 1157 + 25）。
-  行覆盖率（标准库 `trace`，仅跑本任务用例）：`backend/api/routing.py` **90/90 = 100%**。
+  行覆盖率（标准库 `trace`，仅跑本任务用例；2026-12-19 更正重算）：`backend/api/routing.py` **92/96 = 95.8%**
+  （未执行的 4 行是 S1-T07 新增的 `stage_reached` / `tables_up_to`，由 test_api_registry 覆盖）。
 - 问题与修复：
   1. `Middleware` 是数据类，不能直接接收 `dispatch=` 之类的关键字参数 → 增加工厂函数
      `middleware(cls, *args, **kwargs)`，写法与 `app.add_middleware` 一致。
@@ -302,7 +310,7 @@
 | `test_access_control_sits_outside_cors` | 中间件栈顺序：访问控制在 CORS 之外 |
 
 - 结果：ruff 全绿；全量回归 **1190 passed / 1 skipped**（123.93 s，上一任务 1182 + 8）。
-  行覆盖率（标准库 `trace`，跑核心域相关的 6 个用例文件）：`backend/api/core.py` **217/217 = 100%**。
+  行覆盖率（标准库 `trace`，跑核心域相关的 6 个用例文件；2026-12-19 更正重算）：`backend/api/core.py` **217/234 = 92.7%**。
 - 问题与修复：
   1. 拼接 `app.py` 后留下 11 个不再使用的 import → 用 `ruff --fix --select F401` 清理，再补上
      `wire_core` / `CoreDeps` / `assemble` / `compose_lifespan` / `RouteTable` 的 import。
@@ -332,7 +340,7 @@
 | `test_create_app_mounts_domain_tables_in_order` | 各域按登记顺序排在前面，其余路由总数不变、无重名 |
 
 - 结果：ruff 全绿；全量回归 **1194 passed / 1 skipped**（123.52 s；上一任务 1190 − 并入的 3 + 新增 7）。
-  行覆盖率（标准库 `trace`，跑数据域相关的 6 个用例文件）：`backend/api/data.py` **184/184 = 100%**。
+  行覆盖率（标准库 `trace`，跑数据域相关的 6 个用例文件；2026-12-19 更正重算）：`backend/api/data.py` **184/202 = 91.1%**。
 - 问题与修复：
   1. 拼接脚本的模型区行号差一行（锚点断言拦下，未写入文件）→ 按实际行号修正后重跑。
   2. 拼接后 16 个 import 不再使用 → `ruff --fix --select F401` 清理，补上 `wire_data` 的 import。
@@ -359,7 +367,7 @@
 | `test_chat_mode_keywords_unchanged_by_the_move` | 模式判定关键词搬移后不变 |
 
 - 结果：ruff 全绿；全量回归 **1199 passed / 1 skipped**（123.39 s，上一任务 1194 + 5）。
-  行覆盖率（标准库 `trace`，跑聊天 / 编排 / 新接口相关的 5 个用例文件）：`backend/api/agent.py` **304/304 = 100%**。
+  行覆盖率（标准库 `trace`，跑聊天 / 编排 / 新接口相关的 5 个用例文件；2026-12-19 更正重算）：`backend/api/agent.py` **304/402 = 75.6%**。
 - 问题与修复：
   1. 第一版拼接脚本把装饰器连同缩进一起替换（`@router.` 落在第 1 列，20 处语法错误）→ 从 git 恢复
      `app.py` 后改为保留缩进重做。
@@ -385,8 +393,8 @@
 | `test_domain_table_mounts_on_its_own` ×2 | 只挂一张表也能响应；其他域的探针路径均为 404 |
 
 - 结果：ruff 全绿；全量回归 **1205 passed / 1 skipped**（127.27 s，上一任务 1199 + 6）。
-  行覆盖率（标准库 `trace`，跑交易 / 投顾 / 券商 / 装配 4 个用例文件）：
-  `backend/api/trading.py` **121/121 = 100%**、`backend/api/advisor.py` **89/89 = 100%**。
+  行覆盖率（标准库 `trace`，跑交易 / 投顾 / 券商 / 装配 4 个用例文件；2026-12-19 更正重算）：
+  `backend/api/trading.py` **121/141 = 85.8%**、`backend/api/advisor.py` **89/123 = 72.4%**。
 - 问题与修复：
   1. 拼接脚本生成的 `trading.py` 有三处空行不规整（类定义前少一行、两处多一行）且缺 `import re`
      → 逐处修正后 lint 全绿。
@@ -410,9 +418,83 @@
 | `test_domain_table_mounts_on_its_own` ×2 | 只挂一张表也能响应；其他域的探针路径均为 404 |
 
 - 结果：ruff 全绿；全量回归 **1211 passed / 1 skipped**（125.49 s，上一任务 1205 + 6）。
-  行覆盖率（标准库 `trace`，跑报告 / 审计 / 工具 / 装配 4 个用例文件）：
-  `backend/api/reports.py` **55/55 = 100%**、`backend/api/audit.py` **32/32 = 100%**。
+  行覆盖率（标准库 `trace`，跑报告 / 审计 / 工具 / 装配 4 个用例文件；2026-12-19 更正重算）：
+  `backend/api/reports.py` **55/59 = 93.2%**、`backend/api/audit.py` **32/40 = 80.0%**。
 - 问题与修复：
   1. 拼接脚本生成的两个模块各有多余空行（函数定义前多一行、`router = APIRouter()` 后多一行）
      → 逐处修正。
   2. 拼接后 9 个 import 不再使用 → `ruff --fix` 清理，补上两个 `wire_*` 的 import 并整理顺序。
+
+## S1-T07 `assemble` 收口 + `AppContext` 装配拆分 + 阶段挂载钩子（方案 §10.1，§5.3 前置）
+
+- 变更：
+  - 新增 `backend/api/registry.py`：`build_tables(ctx, settings, deps)` 按固定顺序建出 7 张域路由表
+    （core → data → agent → trading → advisor → reports → audit）；`mounted_domains(tables)` 给出
+    「域名 → 启动阶段」，域名重复即报错。`create_app` 只剩「建上下文 → 建表 → 建应用 → `assemble` →
+    静态托管」，跨度 31 → 26 行（基线 1196 行，方案验收 ≤ 80 行）。
+  - `backend/api/routing.py`：启动阶段常量 `DEMO / ANALYSIS / AGENT`、`stage_reached`（未知阶段报错）、
+    `tables_up_to`（方案 §5.3 分段挂载的钩子：取启动阶段不晚于目标阶段的表，保持顺序）；七张表全部标注阶段
+    （core = demo；data / trading / advisor / reports / audit = analysis；agent = agent）。
+  - `backend/app.py`：`AppContext.__init__`（122 行）与 `wire`（232 行）拆成 13 个按域的构建 / 注册函数
+    （`_build_core` / `_build_data` / `_build_hithink` / `_build_catalog` / `_build_execution` /
+    `_build_engines` 与各 `_register_*_tools`），单个最长 46 行；逐段搬移、不改行为。密钥读取、缺失密钥
+    检查、回环客户端集合收进 `CoreDeps` 经参数注入——测试替换 `backend.app.load_key` /
+    `missing_required_keys` / `LOOPBACK_CLIENTS` 的做法与拆分前一致。
+  - `scripts/verify_capability_matrix.py` 第三项检查接入装配注册表：域名唯一、core 在最前、
+    65 条应用路由逐条等于注册表展开、能力所需路由已挂载；摘要输出
+    「装配注册表 7 个域（demo 1 / analysis 5 / agent 1），65 条应用路由全部来自注册表」。
+  - 新增工具注册金样 `tests/golden/tools.json`（default / sandbox / hithink / full / android 五个设置变体），
+    作为 `AppContext.wire` 拆分的安全网；README 目录结构补 `api/` 一行。
+- 验证：路由金样 65 条逐条不变；工具金样 5 个变体逐条不变（集合、顺序与属性）；「挂载顺序」用例此时覆盖
+  全部 65 条路由；能力矩阵门禁 3 项 PASS；既有用例（`test_api.py` / `test_next_api.py` /
+  `test_hithink_app_wiring.py` 等）未改动且全部通过。
+- 用例（本任务新增 25 例）：
+
+| 文件 | 用例 | 覆盖点 |
+|---|---|---|
+| `tests/test_tool_registry_contract.py`（9） | `test_tool_registry_matches_golden` ×5 | 五个设置变体下注册的工具集合与顺序等于金样 |
+| | `test_golden_covers_every_variant_and_default_starts_with_market_tools` | 金样含全部变体；默认变体首尾工具 |
+| | `test_inventory_diff_points_out_added_and_removed_tools` | 清单对比能指出多出 / 缺失的工具 |
+| | `test_variants_differ_only_in_the_optional_tools` | 沙箱 / 同花顺 / Android 的裁剪互不串扰 |
+| | `test_write_golden_reproduces_the_committed_file` | 重新生成的金样与已提交文件逐字节一致 |
+| `tests/test_api_registry.py`（13） | `test_registry_order_and_stages` | 7 张表的顺序与阶段标注 |
+| | `test_registry_builds_the_same_tables_create_app_mounts` | 注册表重建出的表 = 应用实际挂载的路由 |
+| | `test_mounted_domains_rejects_duplicate_names` | 域名重复报错 |
+| | `test_tables_up_to_filters_by_stage_and_keeps_order` ×3 | 按阶段取表、保持顺序 |
+| | `test_stage_reached_validates_stage_names` | 阶段先后；未知阶段报错 |
+| | `test_assembling_up_to_a_stage_mounts_exactly_its_tables` ×3 | 只挂到某一阶段时，路由正好是这些表的展开 |
+| | `test_context_builds_every_domain_and_leaves_agent_slots_for_wire` | 分步构建后各域槽位齐全；智能体域在 `wire()` 前为空 |
+| | `test_android_build_forces_the_sandbox_off` | Android 构建强制关闭沙箱 |
+| | `test_tushare_token_resolution_order` | Tushare token 取值优先级（配置 > 密钥库 > 环境变量） |
+| `tests/test_verify_capability_matrix.py`（+3，16 → 19） | `test_compare_assembly_reports_routes_mounted_outside_the_registry` | 路由不是来自注册表时的失败说明 |
+| | `test_compare_assembly_reports_capability_routes_missing_from_the_app` | 能力所需路由缺失时的失败说明 |
+| | `test_compare_assembly_rejects_a_broken_registry`、`test_run_reports_broken_registry` | 域名重复 → 门禁失败 |
+
+- 结果：ruff 全绿；全量回归 **1236 passed / 1 skipped**（122.57 s，上一任务 1211 + 25；为含更新接口
+  用例修复 `2e1443a` 后的复跑，日志里不再出现「Windows fatal exception」）。
+  行覆盖率（更正后的口径，见文首更正说明；全量 = 全部 1236 例，分母与标准库 `trace` 相同）：
+
+| 模块 | 仅跑本任务用例（6 个文件） | 全量 | 未执行行 |
+|---|---|---|---|
+| `backend/api/registry.py` | 29/31 = 93.5% | 29/31 = 93.5% | `TYPE_CHECKING` 下 2 行只供类型检查的 import |
+| `backend/api/routing.py` | 68/96 = 70.8% | **96/96 = 100%** | — |
+| `backend/app.py` | 388/420 = 92.4% | 388/420 = 92.4% | 沙箱工具、迷你目录 / 实盘通道装配失败降级、`search_news` 与 `ask_risk_question` 包装、`main()` 入口 |
+
+  全量口径下拆分出的其余模块：`core` 92.7%、`data` 91.1%、`agent` 75.6%、`trading` 85.8%、
+  `advisor` 90.2%、`reports` 93.2%、`audit` 90.0%、`capabilities` 100%。未执行行均为拆分前就没有用例的
+  分支，补齐记入 S1-T16。
+- 问题与修复：
+  1. **覆盖率误报**：复核时发现此前各任务记录的「行覆盖率 100%」是统计口径错误（`trace` 漏了 `--missing`，
+     未执行行没有被标出，也没有被计入）。已按各任务原定用例集逐条重算并更正（见文首更正说明）；
+     全量口径另用标准库 `sys.settrace` 采集器复核，与 `trace` 在两边都量到的文件上数字一致。
+  2. **带跟踪器跑全量以 access violation 崩掉**：崩溃栈落在 `backend/ops/updater.py` 的 `launch_installer`。
+     根因是 `tests/test_updater.py::test_update_apply_requires_guard_header`——它经 `/api/update/apply`
+     触发 apply 后，后台线程会真的调用 `ShellExecuteExW("runas")` 启动下载到临时目录的假安装包（用例只拦截了
+     退出钩子）；该线程卡在 shell32 里直到进程结束，这也是以往日志里「Windows fatal exception」噪音的来源。
+     已在该用例的 `api` fixture 里把启动器换成空操作并等后台线程结束（独立提交
+     `test(backend): 更新接口用例不再真的提权启动安装器`，57 例单独通过且不再出现该噪音）。
+  3. 标准库 `trace` 用 `--ignore-dir` 忽略 `.venv` 会让同名的业务模块（core / data / reports / routing）的
+     cover 文件消失 → 全量口径改用仓库外的 `covline.py` / `covchunks.py`（`sys.settrace` 只记目标文件的行，
+     8 路并行取并集，约 1 分钟），不新增仓库依赖。
+  4. 测试在 `create_app` 之后才替换 `LOOPBACK_CLIENTS` → 该依赖改为传入取值函数（调用时取值），
+     而不是建应用时固化成集合。

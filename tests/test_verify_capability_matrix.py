@@ -78,12 +78,19 @@ def test_write_readme_block_appends_when_markers_missing():
     assert gate.compare_readme(appended) == []
 
 
-# ---------- 3. 装配对拍 ----------
+# ---------- 3. 实现与装配 ----------
 
-def test_compare_assembly_passes_with_real_routes(tmp_path):
-    routes = gate.app_routes(gate.hermetic_settings(str(tmp_path)))
+def real_app(tmp_path):
+    """真实的密闭应用：装配注册表（app.state.tables）与应用路由。"""
+    app = gate.build_app(gate.hermetic_settings(str(tmp_path)))
+    return app.state.tables, gate.app_routes(app)
+
+
+def test_compare_assembly_passes_with_real_app(tmp_path):
+    tables, routes = real_app(tmp_path)
     assert {("GET", "/api/capabilities"), ("GET", "/api/health")} <= routes
-    assert gate.compare_assembly(routes) == []
+    assert gate.compare_assembly(tables, routes) == []
+    assert "装配注册表 7 个域（demo 1 / analysis 5 / agent 1）" in gate.assembly_summary(tables, routes)
 
 
 def test_hermetic_settings_keep_data_out_of_repo(tmp_path):
@@ -94,18 +101,35 @@ def test_hermetic_settings_keep_data_out_of_repo(tmp_path):
     assert s.app.demo_mode is True
 
 
-def test_compare_assembly_reports_missing_routes():
-    failures = gate.compare_assembly(set())
-    assert len(failures) == 1 and "应用内更新" in failures[0]
-    assert "('POST', '/api/update/apply')" in failures[0]
+def test_compare_assembly_reports_routes_mounted_outside_the_registry(tmp_path):
+    tables, routes = real_app(tmp_path)
+    failures = gate.compare_assembly(tables, routes | {("GET", "/api/stray")})
+    assert len(failures) == 1
+    assert "只在应用里" in failures[0] and "/api/stray" in failures[0]
 
 
-def test_compare_assembly_reports_missing_implementation(monkeypatch):
+def test_compare_assembly_reports_capability_routes_missing_from_the_app(tmp_path):
+    tables, _ = real_app(tmp_path)
+    routes = {(method, path) for _, method, path in gate.table_routes(tables)}
+    routes.discard(("POST", "/api/update/apply"))
+    failures = gate.compare_assembly(tables, routes)
+    assert any("只在注册表里" in f for f in failures)
+    assert any("应用内更新" in f and "('POST', '/api/update/apply')" in f for f in failures)
+
+
+def test_compare_assembly_rejects_a_broken_registry(tmp_path):
+    tables, routes = real_app(tmp_path)
+    assert any("域名重复" in f for f in gate.compare_assembly([*tables, tables[0]], routes))
+    reordered = [tables[1], tables[0], *tables[2:]]
+    assert any("第一个域必须是 core" in f for f in gate.compare_assembly(reordered, routes))
+
+
+def test_compare_assembly_reports_missing_implementation(tmp_path, monkeypatch):
     def boom():
         raise ImportError("模块不存在")
 
     monkeypatch.setitem(gate.IMPLEMENTATION_EVIDENCE, "ghost", ("幽灵能力", boom))
-    failures = gate.compare_assembly(set())
+    failures = gate.compare_assembly(*real_app(tmp_path))
     assert any("幽灵能力" in f and "ImportError" in f for f in failures)
 
 
@@ -115,6 +139,13 @@ def test_run_passes_on_current_tree():
     results, passed = gate.run()
     assert passed is True
     assert [name for name, _, _ in results] == NAMES
+
+
+def test_run_reports_broken_registry(tmp_path):
+    tables, routes = real_app(tmp_path)
+    results, passed = gate.run(tables=[*tables, tables[0]], routes=routes)
+    assert passed is False
+    assert "装配注册表损坏" in results[2][2]
 
 
 def test_run_reports_unreadable_readme_as_failure(tmp_path, monkeypatch):

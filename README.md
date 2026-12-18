@@ -360,6 +360,8 @@ backend/    FastAPI + 引擎(gateway/react/debate/askuser/compactor) + 工具 + 
             platform.py + backend_duck.py + android_compat.py + android_duck.py
             + android_backend_entry.py（Android 平台判定 / DuckDB-SQLite 桥 / pydantic v2→v1 兼容层 / Chaquopy 入口）
             ops/(备份/恢复) + mcp/(只读 MCP 适配)
+            api/(路由表基础设施 + 装配注册表 + 各域 wire_* 路由表：core / data / agent / trading / advisor /
+            reports / audit；app.py 的 create_app 只做建上下文、建表、挂载)
             integrations/hithink/(同花顺 Financial-API 客户端 + Provider + 6 个只读工具)
 frontend/   Vite + Vue3 + lightweight-charts + ECharts（按需注册，首屏 <300KB gzip）
 desktop/    pywebview 壳 + PyInstaller onedir spec + build.ps1

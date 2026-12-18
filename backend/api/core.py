@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from backend.api.routing import RouteTable, middleware
+from backend.api.routing import DEMO, RouteTable, middleware
 from backend.capabilities import capability_payload, current_runtime
 from backend.config import Settings
 from backend.engine.prompts import DISCLAIMER
@@ -328,4 +328,4 @@ def wire_core(ctx: AppContext, settings: Settings, deps: CoreDeps) -> RouteTable
         ),
         middleware(BaseHTTPMiddleware, dispatch=access_control),
     )
-    return RouteTable("core", router, middlewares=middlewares, lifespan=lifespan)
+    return RouteTable("core", router, stage=DEMO, middlewares=middlewares, lifespan=lifespan)

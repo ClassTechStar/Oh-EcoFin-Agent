@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
-from backend.api.routing import RouteTable
+from backend.api.routing import ANALYSIS, RouteTable
 from backend.engine.prompts import DISCLAIMER
 from backend.reports.models import ReportAuditError, ReportComposeRequest, ReportError
 from backend.reports.service import MEDIA_TYPES
@@ -74,5 +74,5 @@ def wire_reports(ctx: AppContext) -> RouteTable:
                 "code": e.code, "message": str(e), "hint": e.hint}) from e
         return {**result, "disclaimer": DISCLAIMER}
 
-    return RouteTable("reports", router)
+    return RouteTable("reports", router, stage=ANALYSIS)
 
