@@ -271,39 +271,39 @@ S2 阶段（演示数据）可独立启动。
 - 内容：lessons 表；`record(lesson, evidence=[decision_id…], rule_text)` → `pending`，无结算单/引用 ID 不入库；
   `read(symbol, scenario)` 只返回 `validated`。
 - 验收：无证据的 record 被拒；pending / rejected / retired 均不进 `read` 结果。
-- 状态 ☐ 未开始
+- 状态 ☑ 已完成
 
 #### S3-T02 `validate` 与 `retire`（方案 §12.2，§16「Lessons 的边界」）
 - 优先级 P1 ｜ 工时 8h ｜ 依赖 S3-T01
 - 内容：`validate` 需 ≥ N 个独立结算样本（不同标的 / 不同月份）且方向一致率 ≥ 阈值（阈值进 eval 标定）
   → `validated` / `rejected`；`retire`：被后续结算反驳 → `retired`（永久）。
 - 验收：样本不足一律 pending；样本满足且一致率达标才 validated；退役后不可复活。
-- 状态 ☐ 未开始
+- 状态 ☑ 已完成
 
 #### S3-T03 接入决策记忆：单样本反思不再直注 prompt（方案 §2.2-G4，§6「反思」，§12.1）
 - 优先级 P1 ｜ 工时 6h ｜ 依赖 S3-T01
 - 内容：`decisions.py` 的反思改为「登记为 pending lesson」，后续研判只注入 `LessonsStore.read` 的 validated 条目。
 - 验收：一次结算不会立即影响后续 prompt；有 validated 教训时按原格式注入。
-- 状态 ☐ 未开始
+- 状态 ☑ 已完成
 
 #### S3-T04 策略不可变版本：`strategies.policy_version`（方案 §12.2「只影响叙事」）
 - 优先级 P1 ｜ 工时 6h ｜ 依赖 —
 - 内容：策略表加 `policy_version`，回测与实盘都引用版本号；策略变更走「发布新不可变版本」。
 - 验收：旧版本回测结果可按版本号复现；实盘引用版本号留痕。
-- 状态 ☐ 未开始
+- 状态 ☑ 已完成
 
 #### S3-T05 归因 null 率与 Lessons 诚实指标（方案 §6「归因/真实校验」，§12.2「诚实」）
 - 优先级 P1 ｜ 工时 6h ｜ 依赖 S3-T02
 - 内容：归因 null 率按场景入指标（null 率 vs 准确率曲线）；Lessons 命中率与回撤同看；阈值标定入口。
 - 验收：指标函数有单测；`/api/memory/attribution_stats` 增加 null 率字段。
-- 状态 ☐ 未开始
+- 状态 ☑ 已完成
 
 #### S3-T06 诊断包导出 + Issue 模板（方案 §12.3）
 - 优先级 P1 ｜ 工时 8h ｜ 依赖 S0-T01
 - 内容：「设置 → 反馈」导出脱敏诊断包（版本、能力矩阵、最近失败作业、成本统计），不含密钥与对话内容；
   新增 Issue 模板接住。
 - 验收：导出内容经脱敏断言（无密钥、无对话正文）；前端入口在三端可用。
-- 状态 ☐ 未开始
+- 状态 ☑ 已完成
 
 ### 阶段 S4：SessionStore + 冷启动分段（方案 §5，§6–§7 性能项，§15-S4）
 

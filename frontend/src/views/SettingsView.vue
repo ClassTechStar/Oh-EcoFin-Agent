@@ -131,6 +131,23 @@ function openDesktopDownload() {
   openReleaseLink(mcpInfo.value?.download_url)
 }
 
+// ---- 反馈：导出脱敏诊断包（S3-T06：不含密钥与对话正文） ----
+async function exportDiagnostics() {
+  try {
+    const payload = await api.diagnostics()
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `oh-ecofin-diagnostics-${payload.version || 'unknown'}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+    show('脱敏诊断包已导出（不含密钥与对话正文）', 'success')
+  } catch (e: any) {
+    show(`诊断包导出失败: ${e?.message || e}`, 'error')
+  }
+}
+
 /** 复制 LAN 连接地址（WebView2 / 浏览器对 127.0.0.1 视为安全上下文，clipboard 可用）。 */
 async function copyLanUrl() {
   const url = health.value?.lan?.connect_url
@@ -347,7 +364,11 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
           <MdButton variant="outlined" icon="refresh" small @click="show('免责声明三层在位（教学演示）', 'info')">
             自检
           </MdButton>
+          <MdButton variant="outlined" icon="download" small @click="exportDiagnostics">
+            导出脱敏诊断包
+          </MdButton>
         </div>
+        <p class="hint-line">反馈问题时请附上诊断包：仅含版本、能力矩阵、最近失败作业与成本统计，不含密钥与对话正文。</p>
       </MdCard>
     </div>
   </div>

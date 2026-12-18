@@ -698,3 +698,35 @@
   shutdown，断言握手、9 工具注解与协议文本、查数据来源字段、读报告免责声明与引用、哈希校验命中、
   `mcp_calls` 审计三行落库，全程零密钥。
 - 结果：e2e 通过；S2 全部任务完成。
+
+## S3-T01～T05 Lessons 生命周期与策略不可变版本（方案 §12，§6）
+
+- 变更：
+  - S3-T01/T02：新增 `backend/memory/lessons.py`（`LessonsStore`）：`record` 要求证据非空且
+    整数证据必须是已结算 decision（空/未结算/空字符串均拒绝），录入即 `pending`；
+    `read(symbol, scenario)` 仅返回 `validated`；`validate` 需 ≥3 独立样本、≥2 标的、≥2 月份且
+    方向一致率 ≥0.6（阈值可传参/eval 标定），不足保持 pending，达标 validated，否则 rejected；
+    `retire` 置 `retired` 且不可复活；`stats` 给出命中率供诚实指标同看；`db.py` 同步建表。
+  - S3-T03：`DecisionStore.mark_settled` 与 `settle_pending` 把反思登记为 pending lesson；
+    `attribution.history_block` 只注入 `LessonsStore.read` 的 validated 条目（默认不注 legacy/单样本），
+    `reflections.history_block` 列表渲染不再带单样本 reflection；更新两处既有用例为 validated 教训契约。
+  - S3-T04：新增 `backend/quant/policy.py`（`strategy_policies` 表、`publish_policy` 不可变、
+    `PolicyImmutableError`、`policy_version_for`）；回测结果附 `policy_version`；委托 `OrderRequest`
+    与 orders 表持久化 `policy_version`，`submit_paper_order` 结果回传版本号。
+  - S3-T05：`/api/memory/attribution_stats` 增加 `null_count`、`null_rate`、`null_rate_curve`、
+    `lessons` 命中率与 `thresholds` 标定入口。
+- 用例：新增 `tests/test_lessons.py` 5 例、`tests/test_policy_version.py` 3 例；既有归因/记忆/API/策略/
+  委托用例回归通过；ruff 全绿。
+- 问题与修复：历史用例断言单样本归因/反思直注 prompt 与新契约冲突 → 改为构造 validated lesson 后断言；
+  `orders` 旧库补列迁移加入 `_COLUMN_MIGRATIONS`。
+
+## S3-T06 诊断包导出 + Issue 模板（方案 §12.3）
+
+- 变更：新增 `backend/ops/diagnostics.py`（仅版本、平台元数据、能力矩阵、最近失败作业元数据
+  （不含 summary/error 正文）、LLM 成本统计、MCP 调用计数；明确红acted 说明）；
+  `backend/api/core.py` 新增 `GET /api/diagnostics`（路由金样 66→67）；SettingsView 增加
+  「导出脱敏诊断包」按钮（Blob 下载），`sse.ts` 增 `api.diagnostics()`；新增
+  `.github/ISSUE_TEMPLATE/bug_report.yml` 引导附诊断包并确认脱敏。
+- 用例：新增 `tests/test_diagnostics.py`：断言版本/能力/失败作业/成本字段齐全，对话正文与
+  `sk-` 密钥样式文本不出现，前端入口与 Issue 模板静态断言；ruff 全绿。
+- 问题与修复：`agent_runs` 表无 `error` 列，初版查询报错 → 仅取元数据列并避免 summary 泄漏。

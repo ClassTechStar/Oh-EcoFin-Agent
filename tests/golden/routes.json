@@ -1,6 +1,6 @@
 {
   "note": "拆分 create_app 前的路由清单金样（深度优化 §10.1）；由 tests/test_route_contract.py 守护。",
-  "count": 66,
+  "count": 67,
   "routes": [
     {"path": "/api/advisor/assess", "methods": ["POST"], "name": "advisor_assess"},
     {"path": "/api/advisor/goal", "methods": ["POST"], "name": "advisor_goal"},
@@ -27,6 +27,7 @@
     {"path": "/api/debate/{run_id}", "methods": ["GET"], "name": "debate_detail"},
     {"path": "/api/debate/{run_id}/resume", "methods": ["POST"], "name": "debate_resume"},
     {"path": "/api/decisions/{symbol}", "methods": ["GET"], "name": "decision_history"},
+    {"path": "/api/diagnostics", "methods": ["GET"], "name": "diagnostics"},
     {"path": "/api/feedback", "methods": ["POST"], "name": "submit_feedback"},
     {"path": "/api/feedback/summary", "methods": ["GET"], "name": "feedback_summary"},
     {"path": "/api/health", "methods": ["GET"], "name": "health"},

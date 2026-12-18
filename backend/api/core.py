@@ -189,6 +189,14 @@ def wire_core(ctx: AppContext, settings: Settings, deps: CoreDeps) -> RouteTable
         """「连接 AI 客户端」配置：桌面端可复制 stdio 配置（不含密钥），Web/安卓只给下载链接。"""
         return connection_payload()
 
+    @router.get("/api/diagnostics")
+    async def diagnostics():
+        """脱敏诊断包（S3-T06）：版本 / 能力矩阵 / 最近失败作业 / 成本统计，不含密钥与对话。"""
+        from backend.ops.diagnostics import build_diagnostics
+
+        return build_diagnostics(
+            settings, ctx.db, update_supported=ctx.updater.install_supported)
+
     # ---------- 应用内更新（v1.1.5）：检查 / 安装 / 进度 ----------
 
     def _loopback_client(request: Request) -> bool:

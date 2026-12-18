@@ -169,6 +169,7 @@ const UPDATE_HEADERS = { 'X-Requested-With': 'oh-ecofin-update' }
 export const api = {
   health: () => rest<any>('/health'),
   mcpConnection: () => rest<any>('/mcp/connection'),
+  diagnostics: () => rest<any>('/diagnostics'),
   // 应用内更新（v1.1.5）：更新源为 GitHub Release，详见 src/update.ts
   updateCheck: (force = false) => rest<any>(`/update/check${force ? '?force=true' : ''}`),
   updateApply: () => rest<any>('/update/apply', { method: 'POST', headers: UPDATE_HEADERS }),
