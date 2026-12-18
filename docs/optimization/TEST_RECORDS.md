@@ -639,3 +639,21 @@
   ruff 全绿。
 - 问题与修复：替换主流程时新增的 `_ReviewRunState` 首次漏写 `@dataclass` 装饰器导致 ruff
   F401 → 补上装饰器。
+
+## S1-T15 复杂度预算棘轮（方案 §10.2）
+
+- 变更：新增 `scripts/verify_complexity_budget.py`（预算 复杂度 ≤20 / 嵌套 ≤4 / 跨度 ≤120；
+  `build_baseline` / `check_metrics` / `update_baseline` / `main`），首次以 `--init` 生成
+  `docs/optimization/complexity_baseline.json`，登记当前 29 个存量超预算函数（wire_agent、
+  wire_core、wire_data、validate_code、audit_report、build_evidence 等）且只允许缩小；
+  `--update` 仅在检查通过后把回到预算内的函数移除或写入更小值，存在新增/上升时拒绝。
+  CI 后端作业新增「复杂度预算棘轮」步骤；README 补充两提交对比与 PR 描述写法。
+- 用例：新增 `tests/test_verify_complexity_budget.py` 9 例（预算常量、预算内通过、
+  三维度超预算均需基线、基线上升/跨度上升失败、缩小通过、update 仅收缩并拒绝违规、
+  CLI init/check/update 往返、仓库当前度量满足已提交基线）。
+- 结果：`python scripts/verify_complexity_budget.py` 通过（29 个存量函数，只缩不涨）；
+  ruff 全绿。
+- 问题与修复：
+  1. 直接 `python scripts/verify_complexity_budget.py` 运行时 `scripts` 包不可导入 →
+     脚本启动时把仓库根目录加入 `sys.path`。
+  2. ruff B007 循环变量未使用 → 改为遍历基线 key 并用字典索引取值。

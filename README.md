@@ -144,6 +144,7 @@ HITHINK_FINANCE_API_KEY=<your-api-key>
 - **备份/恢复**：`python scripts/backup.py` 生成含 SQLite 一致性快照、catalog/datasets/reports 与 sha256 manifest 的 zip；`python scripts/restore.py <zip> <目标目录>` 默认写入新目录，校验路径穿越/哈希，`--force` 才覆盖；`--verify-only` 只验包；
 - **许可证扫描**：`python scripts/check_licenses.py` 输出 allowed/review/exception/conflict；GPL 依赖（backtrader/ecos）进入显式例外清单，CI 以 conflict 为失败门禁；
 - **性能基准**：`python scripts/bench_core.py --rounds 30 --limit-ms 2000` 用 5 万行数据集与 2 万目录记录测核心接口 P50/P95，结果落 JSON 便于答辩留档；报告组合（三格式并行渲染）目标 P95 <800ms；
+- **代码结构与复杂度预算**：`python scripts/code_metrics.py --compare main..HEAD` 列出两提交间新增/删除/恶化/改善的函数，PR 描述请附上该摘要并说明是否触碰基线；`python scripts/verify_complexity_budget.py` 守护复杂度 ≤20 / 嵌套 ≤4 / 跨度 ≤120，存量超预算函数登记在 `docs/optimization/complexity_baseline.json` 且只允许缩小（拆分后运行 `--update` 收缩），CI 以同一脚本为失败门禁；
 - **MCP 适配**：`python scripts/mcp_server.py` 以 stdio JSON-RPC 暴露只读工具（目录检索/数据集列表与画像/分析模块/SQL），不启动 LLM、不暴露密钥。
 
 ## 自由代码隔离沙箱（P3）
