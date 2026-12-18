@@ -622,3 +622,20 @@
   1. 单测直接调 handler 时 `_finish` 访问未初始化的 `_last_report` → 在 `__init__` 初始化。
   2. 工具观察消息经 `compact_result` 压缩后不含 symbol 字段 → 断言改为检查压缩后的 price
      与 tool_call_id。
+
+## S1-T13 热点：`memory/daily_review.py run` → 同手法拆分（方案 §2.2-G2，§10.1）
+
+- 变更：新增 `_ReviewRunState`（day/current/now_text/owner/rerun/scheduled/requested +
+  跳过集合/首次尝试计数/持久化错误）；`DailyReviewService.run` 拆为 `_skipped_report`、
+  `_resolve_analyzer`、`_analyze_symbol`（心跳 task 创建/取消与异常归一）、
+  `_persist_symbol_result`（续期/落库/释放认领）、`_process_symbol`、`_collect_results`、
+  `_report_status`、`_build_report`、`_finalize_report`（投递/状态回写/本地输出）。
+  同文件超预算的 `ResearchDailyAnalyzer.__call__`（22/4/91）拆为 `_market_dimension`、
+  `_fundamental_dimension`、`_news_dimension`、`_summary_parts`。
+- 度量：`DailyReviewService.run` 26/3/181 → **6/1/36**；分析器 `__call__` 22/4/91 拆解后
+  文件内最大函数 `_deliver` 16/2/102，全部进入预算。
+- 用例：既有 `tests/test_daily_review.py` 22 例未改动全部通过；新增
+  `tests/test_daily_review_split.py` 3 例（报告状态边界、跳过报告结构、摘要拼接含降级维度）；
+  ruff 全绿。
+- 问题与修复：替换主流程时新增的 `_ReviewRunState` 首次漏写 `@dataclass` 装饰器导致 ruff
+  F401 → 补上装饰器。
