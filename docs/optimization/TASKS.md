@@ -13,6 +13,15 @@
 - **提交规范**（方案 §10.4）：`type(scope): 摘要`，scope 取 `backend` / `frontend` / `mobile` / `eval` / `mcp`，
   文档与流水线类沿用仓库既有 scope（`docs` / `ci` / `release` / `test`）；行为变化的提交正文写三段
   「背景 / 解决手段 / 收益」，并标注 `任务：<ID>（方案 §x.y）`。**提交粒度 = 任务粒度**。
+- **提交规范守护**（`scripts/verify_commit_message.py`）：`python scripts/verify_commit_message.py <信息文件>`
+  校验一份提交信息（缺省读标准输入），`--last N` / `--range main..HEAD` 校验提交历史；规则同上，
+  另外任务编号须已在本清单登记，合并与回滚提交不校验。可选启用为 commit-msg 钩子（只影响本克隆），
+  在仓库根目录执行：
+
+  ```sh
+  printf '#!/bin/sh\n.venv/Scripts/python.exe scripts/verify_commit_message.py "$1"\n' > .git/hooks/commit-msg
+  chmod +x .git/hooks/commit-msg
+  ```
 - **门禁**（每个任务合入前必须全绿，测试通过率 100%）：
   1. `ruff check backend tests desktop scripts eval` 零告警零错误（项目现有唯一 linter；
      前端未配置 ESLint/Prettier，依「不得随意新增依赖」不擅自引入，以 `npm run build` +
@@ -74,7 +83,7 @@
 - 内容：`scripts/verify_commit_message.py` 校验 `type(scope): 摘要` 格式与三段式正文
   （可作 commit-msg 钩子使用）；在本清单补充使用说明。
 - 验收：合规提交信息通过、缺三段或 scope 非法时给出明确错误；单测覆盖；对本次分支既有提交自检通过。
-- 状态 ☐ 未开始
+- 状态 ☑ 已完成
 
 ### 阶段 S1：拆 `create_app` + 热点函数 + 复杂度棘轮（方案 §10，§15-S1）
 

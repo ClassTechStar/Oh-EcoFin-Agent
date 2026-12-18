@@ -179,3 +179,61 @@
   2. 校验节的表格与列表之间缺空行（部分 Markdown 渲染器会把列表并入表格）→ 补空行。
   3. `parse_entry` 对无加粗标题的条目，摘要残留行首「- 」→ 去掉。
   4. 测试初稿有几处写坏的断言（同一临时目录重复生成、无意义的条件表达式）→ 提交前重写整理。
+
+## S0-T05 提交规范守护脚本（方案 §10.4）
+
+- 变更：新增 `scripts/verify_commit_message.py`（校验 `type(scope): 摘要`、行为变化类提交的三段式正文与
+  任务标注；可校验单份信息或提交历史；可直接作 commit-msg 钩子）与 `tests/test_verify_commit_message.py`；
+  TASKS.md §1 补充使用说明与可选的钩子启用方式。
+- 分支提交自检：`python scripts/verify_commit_message.py --range main..HEAD` 首次运行报 2 份不通过——
+  `docs(optimization)`（任务清单提交）与 `ci(capabilities)`（S0-T02）的 scope 不在约定范围。两条都是本分支
+  未推送的提交，改写提交信息后复检通过；改写用 cherry-pick 逐个重建，文件树与改写前完全一致
+  （`git diff --stat` 为空），改写期间的备份 ref 在核对后删除。新旧对照：
+
+  | 原提交 | 新提交 | 改动 |
+  |---|---|---|
+  | `46eeddb` `docs(optimization)` | `5a8ae2c` `docs(docs)` | 仅 scope |
+  | `c44b188` S0-T01 | `9700a7f` | 哈希顺延，信息不变 |
+  | `3931a9f` `ci(capabilities)` | `c39ee75` `ci(backend)` | 仅 scope |
+  | `f5bd408` S0-T03 | `46b9d12` | 哈希顺延，信息不变 |
+  | `5f7503d` S0-T04 | `ecf0ee4` | 哈希顺延，信息不变 |
+
+- 用例（53 例）：
+
+| 组 | 用例 | 覆盖点 |
+|---|---|---|
+| 合规信息 | `test_valid_behavior_commit_passes` | 三段 + 任务标注的 feat 提交通过 |
+| | `test_every_behavior_type_needs_three_parts_and_task_line` ×4 | feat / fix / perf / refactor 缺正文与任务标注即失败 |
+| | `test_every_agreed_scope_is_accepted` ×9 | 九个约定 scope 均可用 |
+| | `test_breaking_change_marker_is_allowed` | `feat(scope)!:` 破坏性变更标记 |
+| | `test_merge_and_revert_commits_are_not_checked` ×2 | Merge / Revert 不校验 |
+| | `test_non_behavior_commit_may_omit_body_and_task_line` | 非行为变化类可不写正文 |
+| | `test_crlf_message_is_tolerated` | CRLF 信息 |
+| 标题 | `test_missing_or_unknown_scope_fails` ×4 | 缺 scope、未约定 scope、大小写不符、空 scope |
+| | `test_scope_hint_lists_every_agreed_scope` | 报错信息列出全部可选 scope |
+| | `test_malformed_header_fails` ×5 | 大写 type、未约定 type、缺冒号、摘要句号结尾、空摘要 |
+| | `test_blank_line_is_required_between_header_and_body` | 标题与正文之间空一行 |
+| 三段式正文 | `test_missing_body_part_fails` ×3 | 缺任一段 |
+| | `test_empty_body_part_fails` ×3 | 段内容为空 |
+| | `test_body_parts_in_wrong_order_fail` | 三段顺序 |
+| 任务标注 | `test_behavior_commit_requires_task_line` | 行为变化类缺任务标注 |
+| | `test_malformed_or_unregistered_task_line_fails` ×4 | 编号位数、缺方案节号、小写、未登记编号 |
+| | `test_two_task_lines_fail` | 任务标注重复 |
+| | `test_other_types_validate_task_line_when_present` | 非行为变化类写了也校验 |
+| | `test_known_task_ids_reads_ledger_headings` / `test_real_ledger_is_used_by_default` | 从 TASKS.md 标题取编号；默认读真实清单 |
+| 命令行与钩子 | `test_main_reads_a_message_file` / `test_main_reads_stdin` | 文件参数、标准输入 |
+| | `test_last_and_range_are_exclusive` | `--last` 与 `--range` 互斥 |
+| | `test_commit_messages_returns_newest_first` | 读取提交历史（临时仓库） |
+| | `test_main_exit_code_reflects_the_checked_range` | 通过 / 不通过区间的退出码与输出 |
+| | `test_hook_rejects_bad_commits_and_admits_good_ones` | 作为 commit-msg 钩子：拒绝不合规、放行合规 |
+| | `test_task_commits_on_this_branch_pass_self_check` | 本分支带任务标注的提交全部合规（无本地 main 时跳过） |
+
+- 结果：ruff 全绿；全量回归 **1157 passed / 1 skipped**（118.77 s，上一任务 1104 + 53）。
+  行覆盖率（标准库 `trace`，仅跑本任务用例）：`scripts/verify_commit_message.py` **107/107 = 100%**。
+  钩子实测：在仓库外的临时仓库按 TASKS.md 的钩子内容安装，不合规提交被拒绝（`git commit` 退出码 1），
+  合规的任务提交通过（退出码 0）。分支自检 `--range main..HEAD` 结论「通过」。
+- 问题与修复：
+  1. 测试初稿写成 `needle in check_message(...)`（对失败说明的列表做成员判断）→ 改为拼接后做子串判断。
+  2. 改写提交时 `git cherry-pick -q` 不是合法参数（打印用法并以 129 退出，当时未改动任何提交）→
+     去掉该参数重做；改写前先建临时备份 ref，确认文件树一致后删除。
+  3. 钩子脚本初稿缺 shebang → 文档里的命令补上 `#!/bin/sh`，并增加临时仓库里的钩子实测用例。
