@@ -514,11 +514,14 @@ def _settings(tmp_path, api_base: str) -> Settings:
 
 @pytest.fixture()
 def api(tmp_path, server, monkeypatch, no_exit):
-    assert no_exit == []  # 任何 apply 路径都不得真的退出测试进程
+    assert no_exit == []  # 任何 apply 路径都不得真的退出测试进程，也不得真的提权启动安装器
     import backend.app as app_module
 
     monkeypatch.setattr(app_module, "load_key", lambda *a, **k: "")
     monkeypatch.setattr(app_module, "missing_required_keys", lambda *a, **k: [])
+    # 启动器换成空操作：真的 ShellExecute("runas") 会弹系统对话框，后台线程会卡在 shell32 里
+    # 直到进程结束（退出时偶发 access violation）
+    monkeypatch.setattr(updater_module, "launch_installer", lambda path, args=(): None)
     server.release = server.release_for(NEXT_VERSION)
     app = create_app(_settings(tmp_path, server.base))
     with TestClient(app) as client:
@@ -546,6 +549,18 @@ def test_update_apply_requires_guard_header(api):
     # 带对请求头后进入业务校验（当前尚未检查 → 触发检查后进入下载）
     resp = client.post("/api/update/apply", headers=HDRS)
     assert resp.status_code == 200 and resp.json()["state"] in ("downloading", "verifying")
+    # 等后台线程走完下载与校验、停在启动安装器这一步（fixture 里是空操作），不与 fixture 清理抢跑
+    assert _wait_state(ctx.updater, {"restarting", "failed"}) == "restarting", ctx.updater.status()
+
+
+def test_update_apply_conflict_is_reported_as_409(api):
+    """安装器已在运行时再次触发 → 业务冲突（409），而不是 500。"""
+    client, ctx = api
+    ctx.updater.install_supported = True
+    assert client.post("/api/update/apply", headers=HDRS).status_code == 200
+    assert _wait_state(ctx.updater, {"restarting", "failed"}) == "restarting", ctx.updater.status()
+    again = client.post("/api/update/apply", headers=HDRS)
+    assert again.status_code == 409 and "进行中" in again.json()["detail"]
 
 
 def test_update_endpoints_reject_non_loopback_host(api):

@@ -151,6 +151,14 @@ onMounted(refresh)
         </div>
 
         <div v-if="details[item.report_id]" class="audit-detail">
+          <!-- S5-T09：G1–G5 任一失败时常驻「已阻断」条与失败项 -->
+          <div v-if="item.audit_status === 'blocked' || details[item.report_id].audit?.status === 'blocked'"
+               class="blocked-banner" role="alert">
+            <MdIcon name="warning" :size="16" />
+            <strong>已阻断</strong>
+            <span v-for="gate in (details[item.report_id].audit?.gates || []).filter((g: any) => g.status !== 'pass')"
+                  :key="gate.gate" class="blocked-banner__item">{{ gate.gate }}：{{ gate.detail || '失败' }}</span>
+          </div>
           <DebateMetrics :metrics="details[item.report_id].debate_metrics
             || details[item.report_id].audit?.debate_metrics
             || details[item.report_id].report?.debate_metrics" />
@@ -254,6 +262,13 @@ onMounted(refresh)
 .status--blocked { color: var(--md-error); background: color-mix(in srgb, var(--md-error) 10%, transparent); }
 .report-item__actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .audit-detail { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--border-subtle); }
+.blocked-banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 8px 12px; border-radius: var(--md-radius-m);
+  border: 1px solid var(--md-error); color: var(--md-error);
+  background: color-mix(in srgb, var(--md-error) 10%, transparent); font-size: 12px;
+}
+.blocked-banner__item { margin-right: 8px; }
 .gates { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; }
 .gate {
   display: grid; grid-template-columns: 1fr auto; gap: 2px 8px;

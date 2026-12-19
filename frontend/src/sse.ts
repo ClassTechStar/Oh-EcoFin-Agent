@@ -154,6 +154,11 @@ async function rest<T>(path: string, init?: RequestInit): Promise<T> {
   return resp.json()
 }
 
+/** 研究作业事件流 URL（带局域网令牌）；供 EventSource 订阅。 */
+export function researchJobEventsUrl(jobId: string): string {
+  return withToken(`${BASE}/api/researchjobs/${encodeURIComponent(jobId)}/events`)
+}
+
 export async function uploadDataset(file: File): Promise<any> {
   const form = new FormData()
   form.append('file', file)
@@ -168,6 +173,30 @@ const UPDATE_HEADERS = { 'X-Requested-With': 'oh-ecofin-update' }
 
 export const api = {
   health: () => rest<any>('/health'),
+  mcpConnection: () => rest<any>('/mcp/connection'),
+  diagnostics: () => rest<any>('/diagnostics'),
+  reportDraft: (draftId = 'data') =>
+    rest<any>(`/report-drafts/${encodeURIComponent(draftId)}`),
+  saveReportDraft: (draftId: string, body: any) =>
+    rest<any>(`/report-drafts/${encodeURIComponent(draftId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+  createResearchJob: (question: string, mode = 'chat') =>
+    rest<any>('/researchjobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, mode })
+    }),
+  cancelResearchJob: (jobId: string) =>
+    rest<any>(`/researchjobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' }),
+  liveEnable: (body: { confirm_phrase: string; confirm_again: boolean }) =>
+    rest<any>('/live/enable', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
   // 应用内更新（v1.1.5）：更新源为 GitHub Release，详见 src/update.ts
   updateCheck: (force = false) => rest<any>(`/update/check${force ? '?force=true' : ''}`),
   updateApply: () => rest<any>('/update/apply', { method: 'POST', headers: UPDATE_HEADERS }),

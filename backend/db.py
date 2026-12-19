@@ -18,6 +18,7 @@ from typing import Any, Iterator
 _COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
     "agent_runs": {"self_critique": "TEXT"},
     "debate_runs": {"datapack": "TEXT"},
+    "orders": {"policy_version": "TEXT NOT NULL DEFAULT ''"},
 }
 
 DDL = """
@@ -164,6 +165,7 @@ CREATE TABLE IF NOT EXISTS portfolio_targets(
 CREATE TABLE IF NOT EXISTS orders(
   id TEXT PRIMARY KEY,
   strategy_id TEXT,
+  policy_version TEXT NOT NULL DEFAULT '',
   symbol TEXT,
   side TEXT,
   qty INTEGER,
@@ -282,6 +284,41 @@ CREATE TABLE IF NOT EXISTS report_files(
   sha256 TEXT,
   bytes INTEGER,
   created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS lessons(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  symbol TEXT NOT NULL DEFAULT '',
+  scenario TEXT NOT NULL DEFAULT '',
+  lesson TEXT NOT NULL,
+  rule_text TEXT NOT NULL DEFAULT '',
+  evidence_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'pending',
+  sample_count INTEGER NOT NULL DEFAULT 0,
+  distinct_symbols INTEGER NOT NULL DEFAULT 0,
+  distinct_months INTEGER NOT NULL DEFAULT 0,
+  consistency REAL,
+  retired_reason TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  validated_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS strategy_policies(
+  strategy_id TEXT NOT NULL,
+  policy_version TEXT NOT NULL,
+  definition_hash TEXT NOT NULL,
+  definition_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(strategy_id, policy_version)
+);
+CREATE TABLE IF NOT EXISTS mcp_calls(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tool TEXT NOT NULL,
+  elapsed_ms INTEGER NOT NULL DEFAULT 0,
+  is_network INTEGER NOT NULL DEFAULT 0,
+  ok INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'ok',
+  error TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS agent_runs(
   id TEXT PRIMARY KEY,

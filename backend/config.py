@@ -215,6 +215,8 @@ class ExecutionConfig(BaseSettings):
     """实盘券商通道配置（默认关闭；开启也必须显式注入适配器与账户）。"""
 
     live_enabled: bool = False
+    live_confirm_phrase: str = ""     # S5-T08：设置页二次确认口令（ENABLE_LIVE_TRADING）
+    live_signature: str = ""          # S5-T08：配置文件 HMAC 签名（缺任一条件保持关闭）
     broker_kind: str = "qmt"          # qmt | http
     account_id: str = ""
     qmt_path: str = ""                # miniQMT userdata_mini 路径

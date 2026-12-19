@@ -93,113 +93,133 @@ class ReportService:
         blocks: list[dict] = []
         sources: list[dict] = []
         datasets: dict[str, dict] = {}
-
         for index, block in enumerate(request.blocks, start=1):
-            block_id = f"b{index}"
-            if block.type == "text":
-                title = block.title or "说明"
-                source = {
-                    "type": "narrative", "result_hash": "", "chart_spec_hash": "",
-                    "sql_hash": "", "dataset_name": "", "dataset_version": None,
-                    "dataset_sha256": "", "dataset_id": "",
-                }
-                blocks.append({
-                    "id": block_id, "type": "text", "title": title,
-                    "text": block.text, "source": {**source, "block_id": block_id,
-                                                   "block_title": title},
-                    "warnings": [], "chart": None, "chart_image": "",
-                })
-                if block.citations:
-                    blocks[-1]["citations"] = [
-                        c.model_dump(mode="json") for c in block.citations]
-                sources.append(blocks[-1]["source"])
-                continue
-
-            if block.type == "analysis":
-                try:
-                    result = self.analysis.run(
-                        block.module, block.dataset_id, block.params, block.version)
-                except AnalysisError as e:
-                    raise ReportError(
-                        f"分析块 {block_id} 失败: {e}", code=e.code,
-                        hint=e.hint) from e
-                title = block.title or result["label"]
-                chart = result.get("chart")
-                if chart:
-                    # 图表规格的 created_at 不参与报告复现哈希
-                    chart = {key: value for key, value in chart.items()
-                             if key != "created_at"}
-                source = {
-                    "type": "analysis",
-                    "dataset_id": result["dataset"]["dataset_id"],
-                    "dataset_name": result["dataset"]["name"],
-                    "dataset_version": result["dataset"]["version"],
-                    "dataset_sha256": result["dataset"]["sha256"],
-                    "module": result["module"],
-                    "params": result["params"],
-                    "result_hash": result["result_hash"],
-                    "chart_spec_hash": (chart or {}).get("spec_hash", ""),
-                    "sql_hash": "",
-                    "block_id": block_id, "block_title": title,
-                }
-                datasets[result["dataset"]["dataset_id"]] = {
-                    key: result["dataset"].get(key)
-                    for key in ("dataset_id", "name", "version", "sha256",
-                                "table_name", "rows", "columns")
-                }
-                blocks.append({
-                    "id": block_id, "type": "analysis", "title": title,
-                    "module": result["module"], "label": result["label"],
-                    "params": result["params"], "data": result["data"],
-                    "chart": chart,
-                    "chart_image": f"charts/{block_id}.png" if chart else "",
-                    "warnings": result.get("warnings") or [],
-                    "source": source,
-                })
-                if block.citations:
-                    blocks[-1]["citations"] = [
-                        c.model_dump(mode="json") for c in block.citations]
-                sources.append(source)
-                continue
-
-            # SQL 块
-            try:
-                result = self.query.execute(
-                    block.sql, max_rows=block.limit,
-                    dataset_ids=[block.dataset_id] if block.dataset_id else None)
-            except (SqlGuardError, QueryExecutionError) as e:
-                raise ReportError(
-                    f"SQL 块 {block_id} 失败: {e}",
-                    code=getattr(e, "code", "execution_error"),
-                    hint=getattr(e, "hint", "")) from e
-            title = block.title or "SQL 查询"
-            first = self._dataset_meta(result["datasets"][0]) if result["datasets"] else {}
-            if first:
-                datasets[first["dataset_id"]] = first
-            source = {
-                "type": "sql", "sql": block.sql,
-                "sql_hash": result["sql_hash"],
-                "result_hash": result["result_hash"],
-                "dataset_id": first.get("dataset_id", ""),
-                "dataset_name": first.get("name", ""),
-                "dataset_version": first.get("version"),
-                "dataset_sha256": first.get("sha256", ""),
-                "chart_spec_hash": "",
-                "datasets": result["datasets"],
-                "block_id": block_id, "block_title": title,
-            }
-            blocks.append({
-                "id": block_id, "type": "sql", "title": title,
-                "sql": block.sql, "columns": result["columns"],
-                "rows": result["rows"], "row_count": result["row_count"],
-                "truncated": result["truncated"], "warnings": [],
-                "chart": None, "chart_image": "", "source": source,
-            })
-            if block.citations:
-                blocks[-1]["citations"] = [
-                    c.model_dump(mode="json") for c in block.citations]
+            rendered, source = self._render_block(block, f"b{index}", datasets)
+            blocks.append(rendered)
             sources.append(source)
+        spec = self._build_spec(request, report_id, created_at, blocks, sources, datasets)
+        audit = self._audit_spec(spec)
+        spec["audit"] = audit
+        status = "ready" if audit["status"] == "passed" else "blocked"
+        spec["status"] = status
+        return self._export_spec(spec, report_id, blocks, status)
 
+    # ---------- 块渲染（text / analysis / sql） ----------
+
+    def _render_block(self, block, block_id: str,
+                      datasets: dict[str, dict]) -> tuple[dict, dict]:
+        """渲染单个块并收集其引用；datasets 为跨块的产物登记表（原地更新）。"""
+        if block.type == "text":
+            rendered, source = self._render_text_block(block, block_id)
+        elif block.type == "analysis":
+            rendered, source = self._render_analysis_block(block, block_id, datasets)
+        else:
+            rendered, source = self._render_sql_block(block, block_id, datasets)
+        if block.citations:
+            rendered["citations"] = [c.model_dump(mode="json") for c in block.citations]
+        return rendered, source
+
+    @staticmethod
+    def _render_text_block(block, block_id: str) -> tuple[dict, dict]:
+        title = block.title or "说明"
+        source = {
+            "type": "narrative", "result_hash": "", "chart_spec_hash": "",
+            "sql_hash": "", "dataset_name": "", "dataset_version": None,
+            "dataset_sha256": "", "dataset_id": "",
+            "block_id": block_id, "block_title": title,
+        }
+        rendered = {
+            "id": block_id, "type": "text", "title": title,
+            "text": block.text, "source": source,
+            "warnings": [], "chart": None, "chart_image": "",
+        }
+        return rendered, source
+
+    def _render_analysis_block(self, block, block_id: str,
+                               datasets: dict[str, dict]) -> tuple[dict, dict]:
+        try:
+            result = self.analysis.run(
+                block.module, block.dataset_id, block.params, block.version)
+        except AnalysisError as e:
+            raise ReportError(
+                f"分析块 {block_id} 失败: {e}", code=e.code,
+                hint=e.hint) from e
+        title = block.title or result["label"]
+        chart = result.get("chart")
+        if chart:
+            # 图表规格的 created_at 不参与报告复现哈希
+            chart = {key: value for key, value in chart.items()
+                     if key != "created_at"}
+        source = {
+            "type": "analysis",
+            "dataset_id": result["dataset"]["dataset_id"],
+            "dataset_name": result["dataset"]["name"],
+            "dataset_version": result["dataset"]["version"],
+            "dataset_sha256": result["dataset"]["sha256"],
+            "module": result["module"],
+            "params": result["params"],
+            "result_hash": result["result_hash"],
+            "chart_spec_hash": (chart or {}).get("spec_hash", ""),
+            "sql_hash": "",
+            "block_id": block_id, "block_title": title,
+        }
+        datasets[result["dataset"]["dataset_id"]] = {
+            key: result["dataset"].get(key)
+            for key in ("dataset_id", "name", "version", "sha256",
+                        "table_name", "rows", "columns")
+        }
+        rendered = {
+            "id": block_id, "type": "analysis", "title": title,
+            "module": result["module"], "label": result["label"],
+            "params": result["params"], "data": result["data"],
+            "chart": chart,
+            "chart_image": f"charts/{block_id}.png" if chart else "",
+            "warnings": result.get("warnings") or [],
+            "source": source,
+        }
+        return rendered, source
+
+    def _render_sql_block(self, block, block_id: str,
+                          datasets: dict[str, dict]) -> tuple[dict, dict]:
+        try:
+            result = self.query.execute(
+                block.sql, max_rows=block.limit,
+                dataset_ids=[block.dataset_id] if block.dataset_id else None)
+        except (SqlGuardError, QueryExecutionError) as e:
+            raise ReportError(
+                f"SQL 块 {block_id} 失败: {e}",
+                code=getattr(e, "code", "execution_error"),
+                hint=getattr(e, "hint", "")) from e
+        title = block.title or "SQL 查询"
+        first = self._dataset_meta(result["datasets"][0]) if result["datasets"] else {}
+        if first:
+            datasets[first["dataset_id"]] = first
+        source = {
+            "type": "sql", "sql": block.sql,
+            "sql_hash": result["sql_hash"],
+            "result_hash": result["result_hash"],
+            "dataset_id": first.get("dataset_id", ""),
+            "dataset_name": first.get("name", ""),
+            "dataset_version": first.get("version"),
+            "dataset_sha256": first.get("sha256", ""),
+            "chart_spec_hash": "",
+            "datasets": result["datasets"],
+            "block_id": block_id, "block_title": title,
+        }
+        rendered = {
+            "id": block_id, "type": "sql", "title": title,
+            "sql": block.sql, "columns": result["columns"],
+            "rows": result["rows"], "row_count": result["row_count"],
+            "truncated": result["truncated"], "warnings": [],
+            "chart": None, "chart_image": "", "source": source,
+        }
+        return rendered, source
+
+    # ---------- 规格与审计 ----------
+
+    def _build_spec(self, request: ReportComposeRequest, report_id: str,
+                    created_at: str, blocks: list[dict], sources: list[dict],
+                    datasets: dict[str, dict]) -> dict:
         spec = {
             "report_id": report_id,
             "title": request.title,
@@ -228,17 +248,47 @@ class ReportService:
             hash_payload["citations"] = spec["citations"]
         spec["spec_hash"] = payload_hash(hash_payload)
         spec["manifest"] = self._build_manifest(spec)
+        return spec
 
+    def _audit_spec(self, spec: dict) -> dict:
         try:
-            audit = self.audit.audit_report(spec)
+            return self.audit.audit_report(spec)
         except Exception as e:
             raise ReportError(
                 f"报告审计失败: {type(e).__name__}: {e}", code="audit_error",
                 hint="检查证据构建与数字解析") from e
-        spec["audit"] = audit
-        status = "ready" if audit["status"] == "passed" else "blocked"
-        spec["status"] = status
 
+    # ---------- 导出 ----------
+
+    def _render_formats(self, report_dir: Path, blocks: list[dict],
+                        spec: dict):
+        """渲染图表与三格式成品（html/docx/xlsx 并行）；单块失败由调用方统一回滚。"""
+        # 渲染依赖（matplotlib/python-docx）按需加载，避免拖慢服务冷启动
+        from concurrent.futures import ThreadPoolExecutor
+
+        from backend.reports.charts import render_chart_png
+        from backend.reports.docx_report import render_docx
+        from backend.reports.html_report import render_html
+        from backend.reports.xlsx_report import render_xlsx
+
+        # 性能：三种格式（html/docx/xlsx）只读 spec、无共享可变状态，线程池并行；
+        # 图表 PNG 依赖 matplotlib（官方声明非线程安全），保持串行渲染。
+        # 前提约束：三个 render_* 渲染器今后不得引入模块级可变状态（如全局样式缓存），
+        # 否则线程安全前提被破坏——code review 需把关。
+        for block in blocks:
+            if block.get("chart") and block.get("chart_image"):
+                render_chart_png(
+                    block["chart"], report_dir / block["chart_image"],
+                    dpi=int(self.settings.reports.chart_dpi))
+        with ThreadPoolExecutor(max_workers=3,
+                                thread_name_prefix="report-render") as pool:
+            html_fut = pool.submit(render_html, spec, report_dir)
+            docx_fut = pool.submit(render_docx, spec, report_dir)
+            xlsx_fut = pool.submit(render_xlsx, spec, report_dir)
+            return html_fut.result(), docx_fut.result(), xlsx_fut.result()
+
+    def _export_spec(self, spec: dict, report_id: str, blocks: list[dict],
+                     status: str) -> dict:
         report_dir = self.report_dir / report_id
         report_dir.mkdir(parents=True, exist_ok=True)
         if status == "blocked":
@@ -248,41 +298,16 @@ class ReportService:
             self.store.save(report_id, spec["title"], spec["subtitle"],
                             "blocked", spec)
             raise ReportAuditError(
-                f"报告数字未通过证据审计：{audit['claims_failed']} 个数字缺证据",
-                report_id, audit)
-
-        # 渲染依赖（matplotlib/python-docx）按需加载，避免拖慢服务冷启动
-        from backend.reports.charts import render_chart_png
-        from backend.reports.docx_report import render_docx
-        from backend.reports.html_report import render_html
-        from backend.reports.xlsx_report import render_xlsx
-
+                f"报告数字未通过证据审计：{spec['audit']['claims_failed']} 个数字缺证据",
+                report_id, spec["audit"])
         try:
-            # 性能：三种格式（html/docx/xlsx）只读 spec、无共享可变状态，线程池并行；
-            # 图表 PNG 依赖 matplotlib（官方声明非线程安全），保持串行渲染。
-            # 前提约束：三个 render_* 渲染器今后不得引入模块级可变状态（如全局样式缓存），
-            # 否则线程安全前提被破坏——code review 需把关。
-            from concurrent.futures import ThreadPoolExecutor
-
-            for block in blocks:
-                if block.get("chart") and block.get("chart_image"):
-                    render_chart_png(
-                        block["chart"], report_dir / block["chart_image"],
-                        dpi=int(self.settings.reports.chart_dpi))
-            with ThreadPoolExecutor(max_workers=3,
-                                    thread_name_prefix="report-render") as pool:
-                html_fut = pool.submit(render_html, spec, report_dir)
-                docx_fut = pool.submit(render_docx, spec, report_dir)
-                xlsx_fut = pool.submit(render_xlsx, spec, report_dir)
-                html_path = html_fut.result()
-                docx_path = docx_fut.result()
-                xlsx_path = xlsx_fut.result()
+            html_path, docx_path, xlsx_path = self._render_formats(
+                report_dir, blocks, spec)
         except Exception as e:
             shutil.rmtree(report_dir, ignore_errors=True)
             raise ReportError(
                 f"报告渲染失败: {type(e).__name__}: {e}", code="render_error",
                 hint="检查图表 spec 与数据表后重试") from e
-
         files = []
         for fmt, path in (("html", html_path), ("docx", docx_path),
                           ("xlsx", xlsx_path)):

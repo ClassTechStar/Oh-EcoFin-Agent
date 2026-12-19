@@ -117,10 +117,14 @@ async def submit_paper_order(router, broker, snapshot, *, day_open_equity: float
                              risk_level: str = "R3", strategy_id: str = "manual",
                              order_type: str = "market",
                              limit_price: float | None = None) -> dict:
+    from backend.quant.policy import policy_version_for
+
+    policy_version = policy_version_for(strategy_id)
     risk = validate_risk_level(risk_level)
     quote = symbol_quote(snapshot, symbol)
     order = OrderRequest(
         symbol=symbol, side=side, qty=int(qty), strategy_id=strategy_id,
+        policy_version=policy_version,
         price=quote["price"], order_type=order_type, limit_price=limit_price)
     acct = account_context(broker, snapshot, risk, day_open_equity)
     loop = asyncio.get_running_loop()
@@ -132,6 +136,7 @@ async def submit_paper_order(router, broker, snapshot, *, day_open_equity: float
     return {
         "ok": result.get("ok", False),
         "order": result,
+        "policy_version": policy_version,
         "quote": quote,
         "account": account_payload(broker, snapshot, risk, day_open_equity),
     }

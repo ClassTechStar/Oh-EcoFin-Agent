@@ -7,6 +7,9 @@ from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from backend.config import Settings
+from backend.datasets.models import DatasetError
+from backend.query.engine import QueryTimeoutError
+from backend.sandbox.models import SandboxError
 
 CSV_TEXT = "date,region,amount\n2026-01-01,North,100.5\n2026-01-02,South,200\n2026-01-03,North,50\n"
 
@@ -170,3 +173,47 @@ def test_catalog_import_endpoint(api, tmp_path):
 
     missing = client.post("/api/catalog/import", json={"path": str(tmp_path / "nope")})
     assert missing.status_code == 400
+
+
+def test_unknown_dataset_and_sandbox_run_are_404(api):
+    client, _, _ = api
+    assert client.get("/api/datasets/ds_missing").status_code == 404
+    assert client.get("/api/datasets/ds_missing/versions").status_code == 404
+    assert client.get("/api/datasets/ds_missing/profile").status_code == 404
+    assert client.get("/api/sandbox/runs/run_missing").status_code == 404
+    assert client.get("/api/sandbox/runs/run_missing/files/out.csv").status_code == 404
+
+
+def test_catalog_import_is_forbidden_in_lan_mode(api):
+    client, _, settings = api
+    settings.app.lan_mode = True  # 局域网 / Android 模式：远程请求不得读服务端的本地路径
+    response = client.post("/api/catalog/import", json={"path": "C:/Windows/win.ini"})
+    assert response.status_code == 403 and "禁用本地路径导入" in response.json()["detail"]
+
+
+def test_dataset_profile_query_and_sandbox_report_upstream_errors(api, monkeypatch):
+    client, ctx, _ = api
+
+    def broken_profile(dataset_id):
+        raise DatasetError("画像暂不可用", hint="稍后重试")
+
+    monkeypatch.setattr(ctx.datasets, "profile", broken_profile)
+    response = client.get("/api/datasets/ds1/profile")
+    assert response.status_code == 400 and response.json()["detail"] == "画像暂不可用"
+
+    def slow_query(*args, **kwargs):
+        raise QueryTimeoutError(hint="加 LIMIT 或缩小时间范围")
+
+    monkeypatch.setattr(ctx.query, "execute", slow_query)
+    response = client.post("/api/query", json={"sql": "SELECT 1"})
+    assert response.status_code == 504
+    assert response.json()["detail"] == {"code": "timeout", "message": "查询超时",
+                                         "hint": "加 LIMIT 或缩小时间范围"}
+
+    def broken_sandbox(*args, **kwargs):
+        raise SandboxError("工作进程启动失败", code="sandbox_spawn_failed", hint="查看沙箱日志")
+
+    monkeypatch.setattr(ctx.sandbox, "run", broken_sandbox)
+    response = client.post("/api/sandbox/run", json={"code": "print(1)"})
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "sandbox_spawn_failed"

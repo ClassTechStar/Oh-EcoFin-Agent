@@ -306,11 +306,20 @@ def test_stats_filters_and_history_same_symbol_limits(tmp_db, tmp_path):
     assert filtered["FORMULA_MISFIT"] == 0
     assert filtered["by_symbol"] == {"600519": 2}
 
+    # S3-T03：history_block 只注入 LessonsStore.read 的 validated 教训
+    from backend.memory.lessons import LessonsStore
+
+    tmp_db.execute("UPDATE decisions SET settled=0.01 WHERE id IN (?,?,?)",
+                   (first, second, other))
+    lessons = LessonsStore(tmp_db)
+    for did, symbol in ((first, "600519"), (second, "600519"), (other, "000001")):
+        row = lessons.record(f"教训{did}", [did], f"教训{did}", symbol=symbol)
+        lessons.validate(row["id"], min_samples=1, min_symbols=1, min_months=1,
+                         threshold=0.5)
     block = history_block(tmp_db, "600519", limit=1, max_chars=500)
     assert "600519" not in block  # 标题不含代码；只应出现最新一条
     assert f"教训{second}" in block and f"教训{first}" not in block
     assert f"教训{other}" not in block
-    assert "DEBATE_BIAS" in block
 
     capped = history_block(tmp_db, "600519", limit=2, max_chars=80)
     assert len(capped) <= 80

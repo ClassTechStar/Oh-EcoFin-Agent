@@ -148,7 +148,9 @@ function handleEvent(stream: ChatMessage, event: string, payload: any) {
       stream.runId = payload.run_id
       const stop = payload.stop_reason && payload.stop_reason !== 'answer'
         ? ` · 停止 ${payload.stop_reason}` : ''
-      stream.meta = `轮次 ${payload.rounds} · 工具 ${payload.tool_stats?.calls ?? 0} 次 · 成本 ¥${payload.cost_breakdown?.total_cny ?? 0}${stop}`
+      const citations = payload.final_report?.citations?.length
+        ?? payload.citations?.length ?? 0
+      stream.meta = `本轮 ${payload.rounds} 轮 · 工具 ${payload.tool_stats?.calls ?? 0} 次 · 花费 ¥${payload.cost_breakdown?.total_cny ?? 0} · 引用 ${citations} 条${stop}`
       if (payload.stop_reason === 'context_budget') {
         stream.text += '\n\n（上下文预算已用尽，已按已有信息收尾。）'
       }

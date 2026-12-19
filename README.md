@@ -144,6 +144,12 @@ HITHINK_FINANCE_API_KEY=<your-api-key>
 - **备份/恢复**：`python scripts/backup.py` 生成含 SQLite 一致性快照、catalog/datasets/reports 与 sha256 manifest 的 zip；`python scripts/restore.py <zip> <目标目录>` 默认写入新目录，校验路径穿越/哈希，`--force` 才覆盖；`--verify-only` 只验包；
 - **许可证扫描**：`python scripts/check_licenses.py` 输出 allowed/review/exception/conflict；GPL 依赖（backtrader/ecos）进入显式例外清单，CI 以 conflict 为失败门禁；
 - **性能基准**：`python scripts/bench_core.py --rounds 30 --limit-ms 2000` 用 5 万行数据集与 2 万目录记录测核心接口 P50/P95，结果落 JSON 便于答辩留档；报告组合（三格式并行渲染）目标 P95 <800ms；
+- **代码结构与复杂度预算**：`python scripts/code_metrics.py --compare main..HEAD` 列出两提交间新增/删除/恶化/改善的函数，PR 描述请附上该摘要并说明是否触碰基线；`python scripts/verify_complexity_budget.py` 守护复杂度 ≤20 / 嵌套 ≤4 / 跨度 ≤120，存量超预算函数登记在 `docs/optimization/complexity_baseline.json` 且只允许缩小（拆分后运行 `--update` 收缩），CI 以同一脚本为失败门禁；
+- **CI 路径过滤与标签门控**：`ci.yml` 先按路径分流（backend/frontend/mobile/desktop/docs-only），`ruff` 为硬门禁；Android 构建、Windows 安装包与 `bench.yml` 需 PR 带 `run-ci` 标签才批准，**新提交需重打标签**（详见 `CONTRIBUTING.md`）；
+- **场景化配置**：`backend/scenarios.py` 提供课堂演示 / 个人研究 / 离线无网 / 低端 Android / 合规审查五种 `ScenarioProfile`，`python scripts/verify_scenarios.py` 跑五场景金样与合规词汇门禁；
+- **评测协议**：确定性指标（准确率/引用覆盖率/成本/轮数/null 率）在 `eval/metrics.py` 仓内计算，`eval/results/meta.json` 带 `protocol_version`；LLM 可读性 rubric 只在宿主 `scripts/host_llm_rubric.py` 运行，不进 CI；
+- **提示注入与实盘双保险**：外部/入库文本标 `untrusted_ingest`（引用不等于指令）；实盘启用需设置页二次确认 + 配置文件 HMAC 签名，缺任一条件保持关闭，MCP 永不暴露实盘；
+- **UI 与体积门禁**：`python scripts/verify_ui_iron_law.py` 检查图标操作有名称/用途与高对比 WCAG AA；`scripts/verify_apk.py` 带 APK 体积预算（`mobile/apk-size-budget.json`）；`python scripts/north_star_report.py` 汇总北极星七项指标（未采集项显式标注，不填 0）；
 - **MCP 适配**：`python scripts/mcp_server.py` 以 stdio JSON-RPC 暴露只读工具（目录检索/数据集列表与画像/分析模块/SQL），不启动 LLM、不暴露密钥。
 
 ## 自由代码隔离沙箱（P3）
@@ -276,6 +282,8 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
    `tests/test_release_version.py` 会逐项守护；
 2. **文档同步**：README 顶部版本徽标与双端下载链接；`CHANGELOG.md` 将「未发布」归档为本次版本
    （含行为变更的升级提示）；如为修补批次，另更新 `docs/repair/`（变更说明 + 测试报告）；
+   「未发布」条目在开发时就写全「默认 / 迁移 / 回滚 / 平台」四要素
+   （`tests/test_changelog_format.py` 守护，格式见 CHANGELOG 头部），归档时原样保留；
 3. 全量回归：`ruff check backend tests desktop scripts eval` + `pytest --tb=no` + 前端 `npm run build`；
 4. 双端构建（上节）→ 冒烟：
    - Windows：启动 exe 后 `curl http://127.0.0.1:8765/api/health` 断言 `version=<新版本>`、`platform=desktop`，并在设置页真实保存一次密钥；
@@ -283,7 +291,9 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
      `output-metadata.json` 的 `versionName/versionCode` 与预期一致；可选 `adb forward tcp:18765 tcp:8765`
      → `curl http://127.0.0.1:18765/api/health` 断言 `platform=android`；
 5. 产物复制到 `release/`（gitignore，不入库，命名 `OhEcoFinAgent-Setup-<版本>.exe` /
-   `OhEcoFin-Agent-<版本>.apk`）+ 更新 `release/RELEASE_NOTES.md`（安装包表格、本版内容、升级提示）；
+   `OhEcoFin-Agent-<版本>.apk`；核对下文「已知边界」后运行 `python scripts/gen_release_notes.py --write`
+   生成 `release/RELEASE_NOTES.md`（固定五节：下载哪个安装包 / 本版要点 / 兼容与迁移 / 校验 / 已知边界；
+   内容取自 CHANGELOG、`release/` 产物与 `mobile/release-signing.json`——不要手改生成结果，改来源后重新生成）；
 6. `git tag -a <版本> -m "<摘要>"` 推送 →
    `gh release create <版本> --title "v<版本> — <摘要>" --notes-file release/RELEASE_NOTES.md <exe> <apk>`；
 7. 发布后核对：Release 资产名与大小、`/api/health` 的 version 与 tag 一致、README 下载链接可点。
@@ -307,6 +317,25 @@ Android 构建前置：JDK 21（`~/.jdks/jdk-21`）+ Android SDK + `.venv` 的 P
    `http://127.0.0.1:8765/api/health` 读取 `lan.connect_url`——**令牌不再写入启动日志**（日志仅保留前 4 位指纹），
    该字段仅本机可见；
 3. APK「连接后端」对话框粘贴上述地址；顶栏「未连接」徽章可随时重新配对；清除应用数据恢复内嵌后端。
+
+## 三端能力矩阵
+
+同一份后端服务三端，但并非每项能力在三端都可用。下表由 `python scripts/verify_capability_matrix.py --write`
+生成，CI 逐格对拍；界面与诊断包读取的运行时结果见 `GET /api/capabilities`。
+
+<!-- capability-matrix:start -->
+| 能力 | 浏览器 | Windows 桌面 | Android |
+|---|---|---|---|
+| DEMO 卡带 | ✓ | ✓ | ✓ |
+| LLM 智能体 | 需 Key | 需 Key | 需 Key（冷启动后） |
+| 同花顺兜底 | 可选 Key | 可选 Key | 可选 Key |
+| MCP stdio | ✗ | ✓ | ✗ |
+| 应用内更新 | 跳转 Release | 下载+校验+覆盖安装 | 下载+校验+系统安装器 |
+| Windows 凭据管理器 | ✗ | ✓ | ✗ |
+<!-- capability-matrix:end -->
+
+源码方式运行的桌面端无法一键更新，界面会如实显示「跳转 Release」；MCP stdio 是后端所在机器上的本地进程，
+所以浏览器与 Android 不提供。
 
 ## 故障排查与诊断日志
 
@@ -337,6 +366,8 @@ backend/    FastAPI + 引擎(gateway/react/debate/askuser/compactor) + 工具 + 
             platform.py + backend_duck.py + android_compat.py + android_duck.py
             + android_backend_entry.py（Android 平台判定 / DuckDB-SQLite 桥 / pydantic v2→v1 兼容层 / Chaquopy 入口）
             ops/(备份/恢复) + mcp/(只读 MCP 适配)
+            api/(路由表基础设施 + 装配注册表 + 各域 wire_* 路由表：core / data / agent / trading / advisor /
+            reports / audit；app.py 的 create_app 只做建上下文、建表、挂载)
             integrations/hithink/(同花顺 Financial-API 客户端 + Provider + 6 个只读工具)
 frontend/   Vite + Vue3 + lightweight-charts + ECharts（按需注册，首屏 <300KB gzip）
 desktop/    pywebview 壳 + PyInstaller onedir spec + build.ps1
@@ -351,7 +382,7 @@ installer/  windows/(Inno Setup iss + WebView2 离线补装)
 release/    双端安装包分发目录（gitignore，不入库）
 docs/       bench/(性能基准留档)；cost_report/ 由 export_cost.py 运行后生成（当前未入库）
             repair/(修补批次变更说明与测试报告)
-CHANGELOG.md  版本变更记录（含行为变更的升级提示；发版前将「未发布」归档）
+CHANGELOG.md  版本变更记录（含行为变更的升级提示；「未发布」条目带默认/迁移/回滚/平台四要素，发版前归档）
 ```
 
 ## 关键红线（验收口径）
@@ -366,6 +397,18 @@ CHANGELOG.md  版本变更记录（含行为变更的升级提示；发版前将
 | 报告组合（三格式渲染） | P95 <800ms | `scripts/bench_core.py --rounds 30` |
 | 沙箱违例参数 | 100% 拒绝 | 50 用例单测 |
 | 未来函数扫描 | 零报警 | CI 强制 |
+
+## 已知边界
+
+以下是**尚未验证或尚未执行**的事项。对外说明与发布页的「已知边界」一节都以这里为准
+（`scripts/gen_release_notes.py` 原样取用标记之间的内容；某项验证通过后，从清单移除并在 CHANGELOG 写明）。
+
+<!-- known-limits:start -->
+- **Android 仅在模拟器验证**（Pixel_10_Pro / API 37 / x86_64），未在真机运行。
+- **真实消融实验未执行**：`eval/` 的消融产物为 `--mock` 管线验证，真实模型 + 真实数据的 A–E 组结果尚未产生；50 例人工归因标注、Tushare 真实联网与真实 Webhook 推送同样未执行。
+- **同花顺真实接口**未在无 Key 环境调用（相关联网冒烟测试自动跳过），客户端、Provider 与兜底路径由本地 mock / 契约测试覆盖。
+- **Windows**：实测环境为 Windows 11 build 26300，未在 Windows 10 实机复测；正式管理员安装包的覆盖安装未在非交互会话实测（安装 / 运行 / 卸载全流程以相同脚本逻辑的 per-user 构建验证）。
+<!-- known-limits:end -->
 
 ## 免责声明（三层）
 

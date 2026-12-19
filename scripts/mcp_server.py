@@ -25,6 +25,31 @@ from backend.mcp.adapter import McpAdapter  # noqa: E402
 SERVER_INFO = {"name": "oh-ecofin-agent", "version": "4.0.0"}
 PROTOCOL_VERSION = "2024-11-05"
 
+#: MCP 进程必须保持「零 LLM 客户端、零密钥读取」：启动时断言这些模块未被加载。
+FORBIDDEN_MCP_MODULES = (
+    "backend.engine.gateway",
+    "backend.engine.react",
+    "backend.engine.debate",
+    "backend.tools.search",
+    "backend.integrations.hithink",
+    "backend.security.secret_store",
+    "backend.security.keyring_loader",
+    "openai",
+    "anthropic",
+)
+
+
+def assert_no_llm_or_secrets(loaded_modules=None) -> None:
+    """启动断言：MCP 进程未加载 LLM 客户端 / 搜索联网 / 密钥读取模块。"""
+    loaded = set(sys.modules if loaded_modules is None else loaded_modules)
+    offenders = sorted(
+        name for name in loaded
+        if any(name == prefix or name.startswith(prefix + ".")
+               for prefix in FORBIDDEN_MCP_MODULES))
+    if offenders:
+        raise RuntimeError(
+            "MCP 进程不得加载 LLM 客户端或密钥模块: " + ", ".join(offenders))
+
 
 def _write(payload: dict) -> None:
     sys.stdout.write(json.dumps(payload, ensure_ascii=False, default=str) + "\n")
@@ -92,10 +117,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Oh-EcoFin-Agent MCP stdio server")
     parser.add_argument("--db", default="", help="覆盖 SQLite 元数据库路径")
     args = parser.parse_args()
+    assert_no_llm_or_secrets()
     settings = load_settings()
     if args.db:
         settings.db_path = args.db
     adapter = McpAdapter(settings)
+    assert_no_llm_or_secrets()
     asyncio.run(serve(adapter))
     return 0
 

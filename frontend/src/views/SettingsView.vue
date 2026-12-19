@@ -15,9 +15,28 @@ import MdChip from '../components/MdChip.vue'
 import MdIcon from '../components/MdIcon.vue'
 import MdButton from '../components/MdButton.vue'
 import UpdatePanel from '../components/UpdatePanel.vue'
+import ResearchJobPanel from '../components/ResearchJobPanel.vue'
+import { isAndroidNative, openReleaseLink } from '../update'
 import { useToast } from '../toast'
 
-const { mode, accent } = useTheme()
+const { mode, accent, highContrast, simplifyNav, theme } = useTheme()
+const livePhrase = ref('')
+const liveConfirming = ref(false)
+
+// S5-T08：实盘启用双保险（设置页二次确认 + 配置文件签名由后端校验）
+async function requestLiveEnable() {
+  if (!window.confirm('确认启用实盘通道？实盘涉及真实资金，需要二次确认。')) return
+  if (!window.confirm('再次确认：已了解实盘风险并持有有效签名配置？')) return
+  try {
+    const res: any = await api.liveEnable({
+      confirm_phrase: livePhrase.value.trim(),
+      confirm_again: true
+    })
+    show(res.live_ready ? '二次确认与配置签名均通过' : '实盘双保险未满足，保持关闭', res.live_ready ? 'success' : 'error')
+  } catch (e: any) {
+    show(`实盘保持关闭：${e?.message || e}`, 'error')
+  }
+}
 const health = ref<any>(null)
 const { show } = useToast()
 const autoRefresh = ref(true)
@@ -99,6 +118,54 @@ function clearKey(name: string) {
     .catch((e: any) => show(`清除失败: ${e?.message || e}`, 'error'))
 }
 
+// ---- 连接 AI 客户端（MCP stdio；桌面端可复制配置，Web / 安卓显示本端无 MCP） ----
+const mcpInfo = ref<any>(null)
+
+/** 是否运行在 Windows 桌面壳（pywebview）而非浏览器 / 安卓壳。 */
+function isDesktopShell(): boolean {
+  if (isAndroidNative()) return false
+  return !!(window as any).pywebview
+    || new URLSearchParams(location.search).get('desktop') === '1'
+}
+
+const mcpAvailable = computed(() => !!mcpInfo.value?.available && isDesktopShell())
+
+async function loadMcpConnection() {
+  try { mcpInfo.value = await api.mcpConnection() } catch { /* 后端未启动 */ }
+}
+
+async function copyMcpConfig() {
+  const text = mcpInfo.value?.config_json || ''
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    show('MCP 配置已复制（不含密钥）', 'success')
+  } catch {
+    show('复制失败，请手动选择配置复制', 'error')
+  }
+}
+
+function openDesktopDownload() {
+  openReleaseLink(mcpInfo.value?.download_url)
+}
+
+// ---- 反馈：导出脱敏诊断包（S3-T06：不含密钥与对话正文） ----
+async function exportDiagnostics() {
+  try {
+    const payload = await api.diagnostics()
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `oh-ecofin-diagnostics-${payload.version || 'unknown'}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+    show('脱敏诊断包已导出（不含密钥与对话正文）', 'success')
+  } catch (e: any) {
+    show(`诊断包导出失败: ${e?.message || e}`, 'error')
+  }
+}
+
 /** 复制 LAN 连接地址（WebView2 / 浏览器对 127.0.0.1 视为安全上下文，clipboard 可用）。 */
 async function copyLanUrl() {
   const url = health.value?.lan?.connect_url
@@ -138,6 +205,7 @@ const MODE_OPTIONS: { value: ThemeMode; label: string; icon: string }[] = [
 onMounted(async () => {
   try { health.value = await api.health() } catch { /* ignore */ }
   await loadKeyStatuses()
+  await loadMcpConnection()
 })
 
 watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开关）', 'info') })
@@ -214,6 +282,16 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
           <MdSwitch :model-value="elderMode" label="长辈模式"
                     @update:model-value="(v: boolean) => setElder(v)" />
         </div>
+        <div class="field">
+          <span>高对比模式（WCAG AA）</span>
+          <MdSwitch :model-value="highContrast" label="高对比模式"
+                    @update:model-value="(v: boolean) => theme.setHighContrast(v)" />
+        </div>
+        <div class="field">
+          <span>简化导航（只保留核心入口）</span>
+          <MdSwitch :model-value="simplifyNav" label="简化导航"
+                    @update:model-value="(v: boolean) => theme.setSimplifyNav(v)" />
+        </div>
         <p class="hint-line">设置保存在本地浏览器；三端（桌面/移动/浏览器）同源生效。长辈模式配合「投顾合规」页的语音/点选测评，面向爸妈辈用户。</p>
       </MdCard>
 
@@ -239,6 +317,54 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
           密钥三级读取：环境变量 FINAGENT_* → Windows 凭据管理器（keyring 服务名 oh-ecofin-agent）→ 本地 .env。
           绝不把"无密钥"伪装成"模型故障"。
         </p>
+      </MdCard>
+
+      <!-- 连接 AI 客户端（MCP stdio：桌面端可复制配置；Web / 安卓明确本端无 MCP） -->
+      <MdCard variant="filled" class="setting-card" id="mcp-connection">
+        <h2>连接 AI 客户端</h2>
+        <template v-if="mcpAvailable">
+          <p class="hint-line">
+            把下方配置粘贴到支持 MCP（stdio）的客户端（Claude Desktop / Cursor 等）。
+            仅暴露只读数据工具，配置只含本机路径，<strong>不含任何 API Key / 密钥</strong>。
+          </p>
+          <pre class="mcp-config">{{ mcpInfo?.config_json }}</pre>
+          <div class="chips-row">
+            <MdButton variant="filled" small icon="check" @click="copyMcpConfig">复制配置</MdButton>
+            <MdChip icon="shield">只读数据面 · 零密钥</MdChip>
+          </div>
+        </template>
+        <template v-else>
+          <p class="compliance-text">
+            本端无 MCP：MCP stdio 仅在 Windows 桌面版可用（Web / Android 端不提供本地 stdio 入口）。
+            请在 Windows 桌面版「设置 → 连接 AI 客户端」复制配置。
+          </p>
+          <div class="chips-row">
+            <MdButton variant="outlined" small @click="openDesktopDownload">下载桌面版</MdButton>
+          </div>
+        </template>
+      </MdCard>
+
+      <!-- 研究作业（S4-T05/T07）：后台任务进度与取消入口 -->
+      <MdCard variant="filled" class="setting-card" id="research-jobs">
+        <h2>研究作业</h2>
+        <ResearchJobPanel />
+        <p class="hint-line">长研究任务在后台执行：实时显示轮次、工具与费用，取消在下一轮生效；事件摘要经脱敏。</p>
+      </MdCard>
+
+      <!-- 实盘通道双保险（S5-T08）：二次确认口令 + 配置文件签名 -->
+      <MdCard variant="filled" class="setting-card" id="live-guard">
+        <h2>实盘通道（双保险）</h2>
+        <p class="hint-line">
+          实盘出厂关闭。启用必须同时满足：设置页二次确认（输入口令 ENABLE_LIVE_TRADING 并两次确认）
+          + 配置文件有效 HMAC 签名；缺任一条件实盘保持关闭，MCP 任何版本不暴露实盘工具。
+        </p>
+        <div class="key-row__input">
+          <input v-model="livePhrase" class="key-input" type="password" autocomplete="off"
+                 placeholder="输入 ENABLE_LIVE_TRADING 后点击启用" aria-label="实盘启用二次确认口令" />
+          <MdButton variant="outlined" small :disabled="liveConfirming" @click="requestLiveEnable">
+            启用实盘（需二次确认）
+          </MdButton>
+        </div>
       </MdCard>
 
       <!-- 版本与更新（GitHub Release：启动自动检查 + 用户确认后下载安装） -->
@@ -289,7 +415,11 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
           <MdButton variant="outlined" icon="refresh" small @click="show('免责声明三层在位（教学演示）', 'info')">
             自检
           </MdButton>
+          <MdButton variant="outlined" icon="download" small @click="exportDiagnostics">
+            导出脱敏诊断包
+          </MdButton>
         </div>
+        <p class="hint-line">反馈问题时请附上诊断包：仅含版本、能力矩阵、最近失败作业与成本统计，不含密钥与对话正文。</p>
       </MdCard>
     </div>
   </div>
@@ -354,6 +484,15 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
 }
 .key-input:focus { outline: none; border-color: var(--md-primary); }
 .key-input::placeholder { color: var(--text-muted); font-family: inherit; }
+
+/* 连接 AI 客户端：stdio 配置只读展示 */
+.mcp-config {
+  margin: var(--space-2) 0; padding: var(--space-3);
+  border-radius: var(--md-radius-m); border: 1px solid var(--border-subtle);
+  background: var(--md-surface-container-lowest); color: var(--text-primary);
+  font-family: monospace; font-size: 12px; line-height: 1.6;
+  white-space: pre-wrap; word-break: break-all; overflow-x: auto;
+}
 
 @media (max-width: 768px) {
   .settings__col { padding: var(--space-3) var(--space-3) var(--space-6); }

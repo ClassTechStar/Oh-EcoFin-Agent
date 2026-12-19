@@ -371,7 +371,18 @@ async def test_no_history_block_keeps_role_prompts_without_section():
 
 async def test_debate_api_injects_same_symbol_attribution_history(api):
     client, ctx = api
-    _save_attribution(ctx, "600519", "DATA_STALE", -0.04)
+    # S3-T03：只有经 LessonsStore 验证的教训才进入 prompt（单样本归因不直注）
+    from backend.memory.lessons import LessonsStore
+
+    decision_id = ctx.decisions.save_decision(
+        "600519", "bullish", "看好", {"datapack": "p"}, "2026-12-01", horizon_days=5)
+    ctx.db.execute("UPDATE decisions SET settled=0.02, settled_at=?, reflection=? WHERE id=?",
+                   ("2026-12-06 10:00:00", "复核数据时点", decision_id))
+    lessons = LessonsStore(ctx.db)
+    lesson = lessons.record("DATA_STALE 下次复核数据时点", [decision_id],
+                            "下次复核数据时点", symbol="600519")
+    lessons.validate(lesson["id"], min_samples=1, min_symbols=1, min_months=1,
+                     threshold=0.5)
     gateway = _RecordingDebateGateway()
     ctx.debate = DebateOrchestrator(gateway, ToolRegistry(), debate_rounds=1)
 

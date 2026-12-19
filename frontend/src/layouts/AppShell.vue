@@ -19,7 +19,7 @@ import { checkForUpdate, isAndroidNative, showUpdateStrip, updateState } from '.
 const props = defineProps<{ active: string }>()
 const emit = defineEmits<{ (e: 'navigate', id: string): void }>()
 
-const { mode, isDark, theme } = useTheme()
+const { mode, isDark, highContrast, simplifyNav, theme } = useTheme()
 const health = ref<any>(null)
 const railOpen = ref(false)
 // 移动壳配对：启动连不上后端时自动弹出，让用户填局域网地址（桌面同源无需配置）
@@ -96,12 +96,31 @@ function cycleTheme() {
   theme.setMode(isDark.value ? 'light' : 'dark')
 }
 
+// 冷启动分段（S4-T07/T09，与后端 §5.3 阶段同文案）：健康响应前显示阶段进度，
+// S2「演示数据就绪」即可进入 DEMO；后端 /health 返回 stage/ready 后据此收敛。
+const BOOT_STAGES = [
+  { stage: 'S0', progress: 5, text: '启动本地服务…' },
+  { stage: 'S1', progress: 10, text: '读取设置' },
+  { stage: 'S2', progress: 30, text: '演示数据就绪' },
+  { stage: 'S3', progress: 70, text: '分析模块就绪' },
+  { stage: 'S4', progress: 100, text: '智能投研就绪' },
+]
+const bootAttempt = ref(0)
+const bootStage = computed(() => {
+  if (health.value?.stage) {
+    return BOOT_STAGES.find(s => s.stage === health.value.stage) || BOOT_STAGES[0]
+  }
+  const idx = bootAttempt.value < 2 ? 0 : bootAttempt.value < 5 ? 1 : bootAttempt.value < 10 ? 2 : 3
+  return BOOT_STAGES[idx]
+})
+
 onMounted(async () => {
   // 启动探测：Android 内嵌后端冷启动需 10~40s（Chaquopy 解压 + pandas 导入），
-  // 轮询约 55s 全部失败才弹配对对话框（优雅降级：仍可连桌面端）
-  for (let attempt = 0; attempt < 10; attempt++) {
+  // 每 1s 探测一次并显示冷启动分段进度；60s 全部失败才弹配对对话框（优雅降级）
+  for (let attempt = 0; attempt < 60; attempt++) {
+    bootAttempt.value = attempt
     if (await probeHealth()) break
-    if (attempt < 9) await new Promise(r => setTimeout(r, 5500))
+    await new Promise(r => setTimeout(r, 1000))
   }
   if (!health.value) pairOpen.value = true
   // 持续巡检：后端中途退出/换实例时徽章立即转「未连接」，恢复后自动还原
@@ -129,7 +148,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="shell">
+  <div :class="['shell', { 'shell--high-contrast': highContrast, 'shell--simple-nav': simplifyNav }]">
     <!-- 顶栏（CyreneCompass titlebar 模式 → MD3 top app bar） -->
     <header class="topbar">
       <div class="brand">
@@ -152,6 +171,21 @@ onUnmounted(() => {
                       :size="20" @click="cycleTheme" />
       </div>
     </header>
+
+    <!-- 冷启动分段进度（S4-T07）：不再 55 秒空转，展示 §5.3 阶段与进度 -->
+    <div v-if="!health" class="boot-screen" role="status" aria-live="polite">
+      <div class="boot-screen__card">
+        <strong>哦经金智能体 · 启动中</strong>
+        <p class="boot-screen__stage">{{ bootStage.stage }} · {{ bootStage.text }}</p>
+        <div class="boot-screen__bar"><span :style="{ width: bootStage.progress + '%' }"></span></div>
+        <ul class="boot-screen__steps">
+          <li v-for="item in BOOT_STAGES" :key="item.stage"
+              :class="{ active: item.stage === bootStage.stage, done: item.progress < bootStage.progress }">
+            {{ item.stage }} {{ item.text }}
+          </li>
+        </ul>
+      </div>
+    </div>
 
     <!-- 应用内更新横幅（仅在需要时渲染） -->
     <UpdatePanel v-if="updateStrip" variant="strip" />
@@ -427,6 +461,31 @@ onUnmounted(() => {
   font-size: 11px; color: var(--warn);
   background: color-mix(in srgb, var(--warn) 8%, var(--md-surface-container-lowest));
 }
+
+/* 冷启动分段进度（S4-T07） */
+.boot-screen {
+  position: fixed; inset: 0; z-index: 60;
+  display: grid; place-items: center;
+  background: var(--md-surface, #f8fafc);
+}
+.boot-screen__card {
+  width: min(420px, calc(100vw - 32px));
+  padding: var(--space-5);
+  border-radius: var(--md-radius-l, 16px);
+  background: var(--md-surface-container-lowest, #fff);
+  box-shadow: var(--md-elev-2, 0 8px 28px rgba(0,0,0,.12));
+  display: flex; flex-direction: column; gap: var(--space-3);
+}
+.boot-screen__stage { margin: 0; color: var(--text-secondary); font-size: 13px; }
+.boot-screen__bar { height: 8px; border-radius: 999px; background: var(--md-surface-container); overflow: hidden; }
+.boot-screen__bar span { display: block; height: 100%; background: var(--md-primary); transition: width .4s ease; }
+.boot-screen__steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-muted); }
+.boot-screen__steps li.active { color: var(--md-primary); font-weight: 600; }
+.boot-screen__steps li.done { color: var(--text-secondary); }
+
+/* 简化导航：隐藏高级分组，只保留核心入口 */
+.shell--simple-nav .rail__adv-toggle,
+.shell--simple-nav .rail__item--adv { display: none; }
 
 @media (max-width: 768px) {
   .rail { display: none; }

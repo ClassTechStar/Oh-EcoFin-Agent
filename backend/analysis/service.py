@@ -29,22 +29,38 @@ def manifest_schema_from(payload: dict) -> dict[str, str] | None:
     return dict(schema) if isinstance(schema, dict) and schema else None
 
 
+def _resolve_module(module: str):
+    spec = MODULES.get(module)
+    if spec is None:
+        raise AnalysisError(
+            f"未知分析模块: {module}", code="module_not_found",
+            hint=f"可用模块: {', '.join(MODULES)}")
+    return spec
+
+
+def _run_cache_key(dataset_id: str, payload: dict, module: str, validated) -> tuple:
+    import json
+
+    return (dataset_id, payload["version"], payload["sha256"], module,
+            json.dumps(validated.model_dump(), ensure_ascii=False, sort_keys=True))
+
+
 class AnalysisService:
     def __init__(self, datasets: DatasetService, settings: Settings):
         self.datasets = datasets
         self.settings = settings
         self.config = settings.analysis
+        # S4-T12：analysis_run 按 (snapshot_sha, module, params) 缓存，复用既有 result_hash
+        self._run_cache: dict[tuple, dict] = {}
+        self.cache_hits = 0
+        self.cache_misses = 0
 
     def modules(self) -> list[dict]:
         return module_infos()
 
     def run(self, module: str, dataset_id: str, params: dict | None = None,
             version: int | None = None) -> dict:
-        spec = MODULES.get(module)
-        if spec is None:
-            raise AnalysisError(
-                f"未知分析模块: {module}", code="module_not_found",
-                hint=f"可用模块: {', '.join(MODULES)}")
+        spec = _resolve_module(module)
         payload = self.datasets.store.get_version(dataset_id, version)
         if payload is None:
             raise AnalysisError(
@@ -60,7 +76,10 @@ class AnalysisService:
             raise AnalysisError(
                 f"参数校验失败: {e.errors()[:3]}", code="invalid_params",
                 hint="对照 /api/analysis/modules 的参数说明修正") from e
-
+        cache_key = _run_cache_key(dataset_id, payload, module, validated)
+        cached = self._cache_lookup(cache_key)
+        if cached is not None:
+            return cached
         started = time.perf_counter()
         if is_android():
             # SQLite 桥：连接数据集 store 文件（表已在导入时物化）
@@ -75,7 +94,6 @@ class AnalysisService:
                 manifest_schema = manifest_schema_from(payload)
             else:
                 from backend.analysis.common import parquet_relation
-
                 relation = parquet_relation(path)
                 manifest_schema = None
             if manifest_schema is None:
@@ -141,7 +159,7 @@ class AnalysisService:
                 "spec_hash": payload_hash(chart_payload),
                 "created_at": _now(),
             }
-        return {
+        result = {
             "ok": True,
             "module": module,
             "label": spec.label,
@@ -162,3 +180,24 @@ class AnalysisService:
             "chart": chart_spec,
             "generated_at": _now(),
         }
+        self._cache_store(cache_key, result)
+        return result
+
+    def _cache_lookup(self, cache_key: tuple) -> dict | None:
+        cached = self._run_cache.get(cache_key)
+        if cached is None:
+            self.cache_misses += 1
+            return None
+        import copy
+
+        self.cache_hits += 1
+        result = copy.deepcopy(cached)
+        result["cached"] = True
+        return result
+
+    def _cache_store(self, cache_key: tuple, result: dict) -> None:
+        import copy
+
+        if len(self._run_cache) >= 64:
+            self._run_cache.clear()
+        self._run_cache[cache_key] = copy.deepcopy(result)

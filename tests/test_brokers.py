@@ -133,9 +133,15 @@ def test_live_status_endpoint_defaults_off(tmp_path):
         assert probe.status_code == 400
 
 
-def test_live_status_endpoint_configured(tmp_path):
+def test_live_status_endpoint_configured(tmp_path, monkeypatch):
+    from backend.security.live_guard import LIVE_CONFIRM_PHRASE, live_payload, sign_live_config
+
     s = _settings(tmp_path, live_enabled=True, broker_kind="http",
                   account_id="1234567890", http_base_url="https://broker.test")
+    secret = "test-live-signature-secret"
+    monkeypatch.setenv("FINAGENT_LIVE_SIGNING_SECRET", secret)
+    s.execution.live_confirm_phrase = LIVE_CONFIRM_PHRASE
+    s.execution.live_signature = sign_live_config(live_payload(s.execution), secret)
     app = create_app(s)
     with TestClient(app) as client:
         data = client.get("/api/live/status").json()

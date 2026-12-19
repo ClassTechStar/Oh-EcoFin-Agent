@@ -61,6 +61,17 @@ class DecisionStore:
         self.db.execute(
             "UPDATE decisions SET settled=?, settled_at=?, reflection=? WHERE id=?",
             (settled_return, _now(), reflection, decision_id))
+        if reflection:
+            # S3-T03：单样本反思只登记为 pending lesson，不直接进入后续 prompt。
+            try:
+                from backend.memory.lessons import LessonsStore
+
+                row = self.db.query_one("SELECT symbol FROM decisions WHERE id=?", (decision_id,))
+                LessonsStore(self.db).record_reflection(
+                    decision_id, str((row or {}).get("symbol") or ""), reflection)
+            except Exception:
+                logger.warning("反思登记为 pending lesson 失败: decision=%s", decision_id,
+                               exc_info=True)
 
 
 def direction_ok(verdict: str, actual_return: float) -> bool:

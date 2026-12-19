@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from backend.quant.policy import policy_version_for
 from backend.quant.strategies import (
     STRATEGIES,
     BollingerStrategy,
@@ -364,6 +365,7 @@ def run_backtest(df: pd.DataFrame, symbol: str, fast: int | None | object = _UNS
         "ok": True,
         "symbol": symbol,
         "params": clean_params,
+        "policy_version": policy_version_for(strategy),
         "metrics": m.__dict__,
         "final_value": round(float(cerebro.broker.getvalue()), 2),
         # —— 审计字段 ——

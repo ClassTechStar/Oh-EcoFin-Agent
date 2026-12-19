@@ -12,5 +12,10 @@
   "seed": 42,
   "tasks": 20,
   "results": 100,
-  "note": "mock：确定性模拟网关，仅验证管线（路由/指标/落盘），不代表模型真实表现"
+  "note": "mock：确定性模拟网关，仅验证管线（路由/指标/落盘），不代表模型真实表现",
+  "protocol_version": "1.0.0",
+  "deterministic_metrics": {
+    "protocol_version": "1.0.0",
+    "note": "由 eval.metrics.deterministic_metrics 生成；LLM 评判仅在宿主执行"
+  }
 }

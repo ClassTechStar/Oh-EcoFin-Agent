@@ -1,0 +1,47 @@
+name: 缺陷反馈
+description: 报告问题（请附脱敏诊断包，不要粘贴密钥或对话正文）
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请在「设置 → 合规 / 反馈」点击「导出脱敏诊断包」并作为附件上传。
+        诊断包只含版本、能力矩阵、最近失败作业与成本统计，**不含密钥与对话正文**；请不要在 Issue 中粘贴 API Key、令牌或完整对话。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题现象
+      description: 发生了什么？期望结果是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 …
+        2. 点击 …
+        3. 看到 …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本
+      description: 见设置页或诊断包中的 version 字段
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行端
+      options:
+        - Windows 桌面版
+        - Android
+        - 浏览器（Web）
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: 脱敏确认
+      options:
+        - label: 我已确认附件/正文不含 API Key、令牌或完整对话内容
+          required: true

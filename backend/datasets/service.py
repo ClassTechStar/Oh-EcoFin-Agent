@@ -103,6 +103,10 @@ class DatasetService:
         self.workspace_dir = Path(settings.datasets.workspace_dir)
         self.tmp_dir = self.dataset_dir / ".tmp"
         self.max_bytes = int(settings.datasets.max_file_mb) * 1024 * 1024
+        # S4-T12：dataset_profile 按 (snapshot_sha, params) 缓存（版本/sha 变化自动失效）
+        self._profile_cache: dict[tuple, dict] = {}
+        self.profile_cache_hits = 0
+        self.profile_cache_misses = 0
 
     # ---------- 导入 ----------
 
@@ -531,6 +535,17 @@ class DatasetService:
         payload = self.store.get_version(dataset_id, version)
         if not payload:
             raise DatasetNotFoundError(f"数据集不存在: {dataset_id}")
+        cache_key = (dataset_id, payload["version"], payload["sha256"],
+                     int(sample_rows), int(max_columns))
+        cached = self._profile_cache.get(cache_key)
+        if cached is not None:
+            import copy
+
+            self.profile_cache_hits += 1
+            result = copy.deepcopy(cached)
+            result["cached"] = True
+            return result
+        self.profile_cache_misses += 1
         path = Path(payload["path"])
         if not path.is_file():
             raise DatasetNotFoundError(f"数据集快照文件缺失: {path}")
@@ -564,7 +579,7 @@ class DatasetService:
             raise DatasetImportError(f"数据集画像失败: {e}") from e
         finally:
             conn.close()
-        return {
+        result = {
             "dataset_id": dataset_id,
             "name": payload["name"],
             "version": payload["version"],
@@ -577,6 +592,12 @@ class DatasetService:
             "truncated_columns": max(0, len(columns) - len(deep)),
             "sample": sample,
         }
+        import copy
+
+        if len(self._profile_cache) >= 64:
+            self._profile_cache.clear()
+        self._profile_cache[cache_key] = copy.deepcopy(result)
+        return result
 
     def _column_profiles(self, conn: Any, rel: str,
                          columns: list[tuple[str, str]], total: int) -> list[dict]:

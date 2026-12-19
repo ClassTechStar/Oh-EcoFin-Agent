@@ -19,6 +19,7 @@ import logging
 import os
 import re
 import uuid
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -814,6 +815,22 @@ def render_markdown(report: dict, *, include_delivery: bool = True) -> str:
     return "\n".join(lines)
 
 
+@dataclass
+class _ReviewRunState:
+    """单次每日复盘的运行状态：标的、租约与累计统计。"""
+
+    day: str
+    current: datetime
+    now_text: str
+    owner: str
+    rerun: bool
+    scheduled: bool
+    requested: list[str]
+    skipped_existing: set[str] = field(default_factory=set)
+    fresh_attempts: int = 0
+    persistence_errors: dict[str, str] = field(default_factory=dict)
+
+
 class DailyReviewService:
     def __init__(
         self,
@@ -886,6 +903,185 @@ class DailyReviewService:
                                exc_info=True)
                 return
 
+    @staticmethod
+    def _skipped_report(day: str, reason: str) -> dict:
+        return {
+            "ok": True,
+            "status": "skipped",
+            "reason": reason,
+            "review_date": day,
+            "summary": {"total": 0, "succeeded": 0, "failed": 0, "skipped_existing": 0},
+            "results": [],
+            "delivery": "skipped",
+            "delivery_status": "skipped",
+            "delivery_error": "",
+            "outputs": {},
+        }
+
+    def _resolve_analyzer(self, current: datetime) -> Callable[..., Any]:
+        if self.analyzer is None:
+            factory = self.analyzer_factory or (
+                lambda: build_research_analyzer(
+                    self.settings, include_news=self.include_news
+                )
+            )
+            self.analyzer = factory()
+        if isinstance(self.analyzer, ResearchDailyAnalyzer) and self.analyzer.now is None:
+            self.analyzer.now = current
+        return self.analyzer
+
+    async def _analyze_symbol(self, day: str, symbol: str, owner: str,
+                              current: datetime) -> dict:
+        """单票分析（含心跳续期与异常归一）；绝不向外抛分析异常。"""
+        try:
+            analyzer = self._resolve_analyzer(current)
+            args = _call_args(analyzer, symbol, day)
+            heartbeat = asyncio.create_task(
+                self._claim_heartbeat(day, symbol, owner))
+            try:
+                raw = await _invoke(analyzer, *args)
+            finally:
+                heartbeat.cancel()
+            return _normalize_analysis(raw)
+        except Exception as exc:
+            logger.exception("每日复盘分析失败: %s %s", day, symbol)
+            return {
+                "status": "error",
+                "summary": "",
+                "result": {"ok": False},
+                "error": _error_text(exc),
+            }
+
+    def _persist_symbol_result(self, state: _ReviewRunState, symbol: str,
+                               normalized: dict) -> None:
+        """分析完成后续期租约并落库；单票落库失败不中断其余标的。"""
+        day, owner, now_text = state.day, state.owner, state.now_text
+        try:
+            # 分析已完成、结果尚未落库：先续期，避免长任务跨过租约后被他人接管。
+            if not self.store.renew_claim(day, symbol, owner, now_text=now_text):
+                logger.warning("复盘租约续期失败，可能已被其他执行者接管: %s %s",
+                               day, symbol)
+        except Exception:
+            logger.warning("复盘租约续期异常: %s %s", day, symbol, exc_info=True)
+        try:
+            saved = self.store.finish_claim(
+                day,
+                symbol,
+                owner,
+                status=normalized["status"],
+                summary=normalized["summary"],
+                result=normalized["result"],
+                error=normalized["error"],
+                now_text=now_text,
+            )
+            if not saved:
+                logger.warning("复盘结果已被其他租约接管: %s %s", day, symbol)
+        except Exception as exc:
+            # 单票落库失败不能中断其余标的；错误仍进入本次返回与本地报告。
+            logger.exception("每日复盘落库失败: %s %s", day, symbol)
+            state.persistence_errors[symbol] = f"存储失败: {_error_text(exc)}"
+            try:
+                self.store.release_claim(
+                    day, symbol, owner, state.persistence_errors[symbol],
+                    now_text=now_text
+                )
+            except Exception:
+                logger.exception("释放复盘认领失败: %s %s", day, symbol)
+
+    async def _process_symbol(self, state: _ReviewRunState, symbol: str) -> None:
+        """认领 → 分析 → 续期落库；认领失败记入持久化错误，已成功记录跳过。"""
+        try:
+            claimed, existing = self.store.claim(
+                state.day, symbol, state.owner, rerun=state.rerun,
+                now_text=state.now_text
+            )
+        except Exception as exc:
+            logger.exception("每日复盘认领失败: %s %s", state.day, symbol)
+            state.persistence_errors[symbol] = f"存储失败: {_error_text(exc)}"
+            return
+        if not claimed:
+            if existing and existing.get("status") in {"ok", "degraded"}:
+                state.skipped_existing.add(symbol)
+            return
+        state.fresh_attempts += 1
+        normalized = await self._analyze_symbol(
+            state.day, symbol, state.owner, state.current)
+        self._persist_symbol_result(state, symbol, normalized)
+
+    def _collect_results(self, state: _ReviewRunState) -> list[dict]:
+        """读取当日结果，并把落库失败、未进入 rows 的标的补回内存结果。"""
+        rows = self.store.list_for_date(state.day, state.requested)
+        results = [
+            _row_to_result(row, row["symbol"] in state.skipped_existing)
+            for row in rows
+        ]
+        stored_symbols = {item["symbol"] for item in results}
+        for symbol in state.requested:
+            if symbol not in stored_symbols:
+                results.append({
+                    "symbol": symbol,
+                    "status": "error",
+                    "summary": "",
+                    "error": state.persistence_errors.get(symbol, "结果未能写入数据库"),
+                    "result": {},
+                    "delivery": "pending",
+                    "delivery_status": "pending",
+                    "delivery_error": "",
+                    "skipped_existing": False,
+                })
+        return results
+
+    @staticmethod
+    def _report_status(total: int, failed: int) -> str:
+        if total == 0:
+            return "empty"
+        if failed == total:
+            return "failed"
+        if failed:
+            return "partial"
+        return "completed"
+
+    def _build_report(self, state: _ReviewRunState, results: list[dict]) -> dict:
+        failed = sum(1 for item in results if item["status"] == "error")
+        total = len(state.requested)
+        return {
+            "ok": failed == 0,
+            "status": self._report_status(total, failed),
+            "review_date": state.day,
+            "scheduled": state.scheduled,
+            "summary": {
+                "total": total,
+                "succeeded": total - failed,
+                "failed": failed,
+                "skipped_existing": len(state.skipped_existing),
+                "fresh_attempts": state.fresh_attempts,
+            },
+            "results": results,
+            "delivery": "pending",
+            "delivery_status": "pending",
+            "delivery_error": "",
+            "outputs": {},
+            "output_error": "",
+        }
+
+    async def _finalize_report(self, state: _ReviewRunState, report: dict) -> dict:
+        """投递 → 回写状态与逐票投递字段 → 写本地 Markdown/JSON。"""
+        requested = state.requested
+        results = report["results"]
+        await self._deliver(state.day, requested, report)
+        report["delivery"] = report["delivery_status"]
+        if report["delivery_status"] == "failed":
+            report["ok"] = False
+            if report["status"] == "completed":
+                report["status"] = "partial"
+        for item in results:
+            if item["symbol"] in requested:
+                item["delivery"] = report["delivery_status"]
+                item["delivery_status"] = report["delivery_status"]
+                item["delivery_error"] = report["delivery_error"]
+        report["outputs"] = self._write_local(state.day, report)
+        return report
+
     async def run(
         self,
         review_date: str | date | datetime | None = None,
@@ -904,169 +1100,24 @@ class DailyReviewService:
             current, self.calendar, review_date=day, scheduled=scheduled
         )
         if reason:
-            return {
-                "ok": True,
-                "status": "skipped",
-                "reason": reason,
-                "review_date": day,
-                "summary": {"total": 0, "succeeded": 0, "failed": 0, "skipped_existing": 0},
-                "results": [],
-                "delivery": "skipped",
-                "delivery_status": "skipped",
-                "delivery_error": "",
-                "outputs": {},
-            }
+            return self._skipped_report(day, reason)
 
         watchlist_db = getattr(self.store, "db", None)
         requested = (
             normalize_symbols(symbols) if symbols is not None
             else load_watchlist(watchlist_db) if watchlist_db is not None else []
         )
-        skipped_existing: set[str] = set()
-        fresh_attempts = 0
-        persistence_errors: dict[str, str] = {}
-        now_text = current.strftime("%Y-%m-%d %H:%M:%S")
-        owner = uuid.uuid4().hex
-
+        state = _ReviewRunState(
+            day=day, current=current,
+            now_text=current.strftime("%Y-%m-%d %H:%M:%S"),
+            owner=uuid.uuid4().hex, rerun=rerun, scheduled=scheduled,
+            requested=requested,
+        )
         for symbol in requested:
-            try:
-                claimed, existing = self.store.claim(
-                    day, symbol, owner, rerun=rerun, now_text=now_text
-                )
-            except Exception as exc:
-                logger.exception("每日复盘认领失败: %s %s", day, symbol)
-                persistence_errors[symbol] = f"存储失败: {_error_text(exc)}"
-                continue
-            if not claimed:
-                if existing and existing.get("status") in {"ok", "degraded"}:
-                    skipped_existing.add(symbol)
-                continue
-            fresh_attempts += 1
-            try:
-                if self.analyzer is None:
-                    factory = self.analyzer_factory or (
-                        lambda: build_research_analyzer(
-                            self.settings, include_news=self.include_news
-                        )
-                    )
-                    self.analyzer = factory()
-                if isinstance(self.analyzer, ResearchDailyAnalyzer) and self.analyzer.now is None:
-                    self.analyzer.now = current
-                args = _call_args(self.analyzer, symbol, day)
-                heartbeat = asyncio.create_task(
-                    self._claim_heartbeat(day, symbol, owner))
-                try:
-                    raw = await _invoke(self.analyzer, *args)
-                finally:
-                    heartbeat.cancel()
-                normalized = _normalize_analysis(raw)
-            except Exception as exc:
-                logger.exception("每日复盘分析失败: %s %s", day, symbol)
-                normalized = {
-                    "status": "error",
-                    "summary": "",
-                    "result": {"ok": False},
-                    "error": _error_text(exc),
-                }
-            try:
-                # 分析已完成、结果尚未落库：先续期，避免长任务跨过租约后被他人接管。
-                if not self.store.renew_claim(day, symbol, owner, now_text=now_text):
-                    logger.warning("复盘租约续期失败，可能已被其他执行者接管: %s %s",
-                                   day, symbol)
-            except Exception:
-                logger.warning("复盘租约续期异常: %s %s", day, symbol, exc_info=True)
-            try:
-                saved = self.store.finish_claim(
-                    day,
-                    symbol,
-                    owner,
-                    status=normalized["status"],
-                    summary=normalized["summary"],
-                    result=normalized["result"],
-                    error=normalized["error"],
-                    now_text=now_text,
-                )
-                if not saved:
-                    logger.warning("复盘结果已被其他租约接管: %s %s", day, symbol)
-            except Exception as exc:
-                # 单票落库失败不能中断其余标的；错误仍进入本次返回与本地报告。
-                logger.exception("每日复盘落库失败: %s %s", day, symbol)
-                persistence_errors[symbol] = f"存储失败: {_error_text(exc)}"
-                try:
-                    self.store.release_claim(
-                        day, symbol, owner, persistence_errors[symbol], now_text=now_text
-                    )
-                except Exception:
-                    logger.exception("释放复盘认领失败: %s %s", day, symbol)
-
-        rows = self.store.list_for_date(day, requested)
-        results = [
-            _row_to_result(row, row["symbol"] in skipped_existing)
-            for row in rows
-        ]
-        # 若落库失败导致某只不在 rows，也在内存中保留错误，不丢本次结果。
-        stored_symbols = {item["symbol"] for item in results}
-        for symbol in requested:
-            if symbol not in stored_symbols:
-                results.append({
-                    "symbol": symbol,
-                    "status": "error",
-                    "summary": "",
-                    "error": persistence_errors.get(symbol, "结果未能写入数据库"),
-                    "result": {},
-                    "delivery": "pending",
-                    "delivery_status": "pending",
-                    "delivery_error": "",
-                    "skipped_existing": False,
-                })
-
-        failed = sum(1 for item in results if item["status"] == "error")
-        total = len(requested)
-        succeeded = total - failed
-        if total == 0:
-            status = "empty"
-        elif failed == total:
-            status = "failed"
-        elif failed:
-            status = "partial"
-        else:
-            status = "completed"
-
-        report: dict[str, Any] = {
-            "ok": failed == 0,
-            "status": status,
-            "review_date": day,
-            "scheduled": scheduled,
-            "summary": {
-                "total": total,
-                "succeeded": succeeded,
-                "failed": failed,
-                "skipped_existing": len(skipped_existing),
-                "fresh_attempts": fresh_attempts,
-            },
-            "results": results,
-            "delivery": "pending",
-            "delivery_status": "pending",
-            "delivery_error": "",
-            "outputs": {},
-            "output_error": "",
-        }
-
-        await self._deliver(day, requested, report)
-        report["delivery"] = report["delivery_status"]
-        if report["delivery_status"] == "failed":
-            report["ok"] = False
-            if status == "completed":
-                report["status"] = "partial"
-        for item in results:
-            if item["symbol"] in requested:
-                item["delivery"] = report["delivery_status"]
-                item["delivery_status"] = report["delivery_status"]
-                item["delivery_error"] = report["delivery_error"]
-
-        outputs = self._write_local(day, report)
-        report["outputs"] = outputs
-        return report
+            await self._process_symbol(state, symbol)
+        results = self._collect_results(state)
+        report = self._build_report(state, results)
+        return await self._finalize_report(state, report)
 
     async def _deliver(
         self,
@@ -1291,11 +1342,10 @@ class ResearchDailyAnalyzer:
         self.include_news = include_news
         self.now = now
 
-    async def __call__(self, symbol: str, review_date: str) -> dict:
-        errors: dict[str, str] = {}
-        dimensions: dict[str, Any] = {}
-        latest_date = ""
-
+    async def _market_dimension(self, symbol: str, review_date: str,
+                                dimensions: dict[str, Any],
+                                errors: dict[str, str]) -> str:
+        """行情 + 技术指标维度；返回最新K线日期（失败返回空串）。"""
         try:
             df = await self.market.get_kline_raw(symbol, 250)
             if df is None or df.empty or "close" not in df.columns:
@@ -1321,62 +1371,83 @@ class ResearchDailyAnalyzer:
             from backend.data.precompute import compute_indicators
 
             dimensions["technical"] = compute_indicators(hist.drop(columns=["_review_date"]))
+            return latest_date
         except Exception as exc:
             errors["market_technical"] = _error_text(exc)
+            return ""
 
-        is_historical = review_date != _resolve_now(self.now).date().isoformat()
+    async def _fundamental_dimension(self, symbol: str, is_historical: bool,
+                                     dimensions: dict[str, Any],
+                                     errors: dict[str, str]) -> None:
         if is_historical:
             # Provider 的财务指标是当前最新快照，没有目标历史时点版本。
             errors["fundamental"] = "历史日期复盘不注入当前财务快照，避免前视偏差"
-        else:
-            try:
-                financial = await self.research.get_financial(symbol)
-                dimensions["fundamental"] = financial
-                if isinstance(financial, dict) and financial.get("ok") is False:
-                    errors["fundamental"] = str(financial.get("reason") or "财务数据不可用")
-            except Exception as exc:
-                errors["fundamental"] = _error_text(exc)
+            return
+        try:
+            financial = await self.research.get_financial(symbol)
+            dimensions["fundamental"] = financial
+            if isinstance(financial, dict) and financial.get("ok") is False:
+                errors["fundamental"] = str(financial.get("reason") or "财务数据不可用")
+        except Exception as exc:
+            errors["fundamental"] = _error_text(exc)
 
-        if self.include_news and self.search is not None:
-            if is_historical:
-                # 搜索服务只有近 24/72 小时窗口，无法证明历史复盘当日的信息集。
-                errors["news"] = "历史日期复盘不注入实时新闻，避免前视偏差"
-            else:
-                try:
-                    news = await self.search.search_news(
-                        f"{symbol} 股票 新闻", symbol=symbol, hours=72, count=8
-                    )
-                    dimensions["news"] = news
-                    if isinstance(news, dict) and news.get("reason"):
-                        errors["news"] = str(news["reason"])
-                except Exception as exc:
-                    errors["news"] = _error_text(exc)
+    async def _news_dimension(self, symbol: str, is_historical: bool,
+                              dimensions: dict[str, Any],
+                              errors: dict[str, str]) -> None:
+        if not (self.include_news and self.search is not None):
+            return
+        if is_historical:
+            # 搜索服务只有近 24/72 小时窗口，无法证明历史复盘当日的信息集。
+            errors["news"] = "历史日期复盘不注入实时新闻，避免前视偏差"
+            return
+        try:
+            news = await self.search.search_news(
+                f"{symbol} 股票 新闻", symbol=symbol, hours=72, count=8
+            )
+            dimensions["news"] = news
+            if isinstance(news, dict) and news.get("reason"):
+                errors["news"] = str(news["reason"])
+        except Exception as exc:
+            errors["news"] = _error_text(exc)
 
-        if not dimensions:
-            detail = "; ".join(f"{k}: {v}" for k, v in errors.items())
-            raise RuntimeError(f"所有分析维度均失败：{detail}")
-
-        summary_parts = [f"{symbol} 截至 {latest_date or review_date}"]
+    @staticmethod
+    def _summary_parts(symbol: str, review_date: str, latest_date: str,
+                       dimensions: dict[str, Any], errors: dict[str, str]) -> list[str]:
+        parts = [f"{symbol} 截至 {latest_date or review_date}"]
         market_row = dimensions.get("market") or {}
         if market_row.get("close") is not None:
             line = f"收盘 {market_row['close']}"
             if market_row.get("pct_chg") is not None:
                 line += f"，日涨跌 {market_row['pct_chg']:+.2f}%"
-            summary_parts.append(line)
+            parts.append(line)
         technical = dimensions.get("technical") or {}
         if technical.get("rsi14") is not None:
-            summary_parts.append(f"RSI14={technical['rsi14']}")
+            parts.append(f"RSI14={technical['rsi14']}")
         if technical.get("ma20") is not None:
-            summary_parts.append(f"MA20={technical['ma20']}")
+            parts.append(f"MA20={technical['ma20']}")
         news = dimensions.get("news") or {}
         if news.get("ok") and news.get("aggregate_sentiment") is not None:
-            summary_parts.append(f"新闻情绪={news['aggregate_sentiment']}")
+            parts.append(f"新闻情绪={news['aggregate_sentiment']}")
         if errors:
-            summary_parts.append("降级维度：" + "、".join(sorted(errors)))
+            parts.append("降级维度：" + "、".join(sorted(errors)))
+        return parts
+
+    async def __call__(self, symbol: str, review_date: str) -> dict:
+        errors: dict[str, str] = {}
+        dimensions: dict[str, Any] = {}
+        latest_date = await self._market_dimension(
+            symbol, review_date, dimensions, errors)
+        is_historical = review_date != _resolve_now(self.now).date().isoformat()
+        await self._fundamental_dimension(symbol, is_historical, dimensions, errors)
+        await self._news_dimension(symbol, is_historical, dimensions, errors)
+        if not dimensions:
+            detail = "; ".join(f"{k}: {v}" for k, v in errors.items())
+            raise RuntimeError(f"所有分析维度均失败：{detail}")
+        parts = self._summary_parts(symbol, review_date, latest_date, dimensions, errors)
         return {
             "ok": True,
             "degraded": bool(errors),
-            "summary": "；".join(summary_parts),
+            "summary": "；".join(parts),
             "review_date": review_date,
             "data_as_of": latest_date or review_date,
             "dimensions": dimensions,

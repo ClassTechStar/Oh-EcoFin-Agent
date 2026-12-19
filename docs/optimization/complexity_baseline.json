@@ -1,0 +1,154 @@
+{
+  "limits": {
+    "complexity": 20,
+    "nesting": 4,
+    "span": 120
+  },
+  "functions": {
+    "backend/analysis/modules.py::run_ab_test": {
+      "complexity": 15,
+      "nesting": 2,
+      "span": 125
+    },
+    "backend/analysis/service.py::AnalysisService.run": {
+      "complexity": 13,
+      "nesting": 2,
+      "span": 124
+    },
+    "backend/api/agent.py::wire_agent": {
+      "complexity": 43,
+      "nesting": 0,
+      "span": 417
+    },
+    "backend/api/core.py::wire_core": {
+      "complexity": 33,
+      "nesting": 0,
+      "span": 260
+    },
+    "backend/api/data.py::wire_data": {
+      "complexity": 21,
+      "nesting": 0,
+      "span": 202
+    },
+    "backend/api/trading.py::wire_trading": {
+      "complexity": 13,
+      "nesting": 0,
+      "span": 136
+    },
+    "backend/audit/evidence.py::build_evidence": {
+      "complexity": 23,
+      "nesting": 6,
+      "span": 72
+    },
+    "backend/audit/service.py::AuditService.audit_report": {
+      "complexity": 24,
+      "nesting": 6,
+      "span": 139
+    },
+    "backend/catalog/importer.py::_map_row": {
+      "complexity": 8,
+      "nesting": 5,
+      "span": 37
+    },
+    "backend/engine/compactor.py::compact_financial": {
+      "complexity": 7,
+      "nesting": 5,
+      "span": 23
+    },
+    "backend/engine/debate_metrics.py::_ingest_mapping": {
+      "complexity": 12,
+      "nesting": 5,
+      "span": 34
+    },
+    "backend/engine/debate_metrics.py::_ingest_sequence": {
+      "complexity": 12,
+      "nesting": 7,
+      "span": 28
+    },
+    "backend/engine/debate_metrics.py::compute_debate_metrics": {
+      "complexity": 20,
+      "nesting": 3,
+      "span": 139
+    },
+    "backend/engine/gateway.py::LLMGateway._call": {
+      "complexity": 20,
+      "nesting": 5,
+      "span": 82
+    },
+    "backend/memory/attribution.py::AttributionStore.stats": {
+      "complexity": 19,
+      "nesting": 4,
+      "span": 125
+    },
+    "backend/memory/attribution.py::_build_evidence_sources": {
+      "complexity": 27,
+      "nesting": 4,
+      "span": 86
+    },
+    "backend/ops/backup.py::create_backup": {
+      "complexity": 8,
+      "nesting": 5,
+      "span": 43
+    },
+    "backend/quant/factor_layers.py::quantile_layer_backtest": {
+      "complexity": 16,
+      "nesting": 3,
+      "span": 134
+    },
+    "backend/quant/goal_planner.py::plan_goal": {
+      "complexity": 13,
+      "nesting": 2,
+      "span": 163
+    },
+    "backend/query/guard.py::mask_literals_and_comments": {
+      "complexity": 13,
+      "nesting": 5,
+      "span": 41
+    },
+    "backend/reports/models.py::report_citations": {
+      "complexity": 22,
+      "nesting": 3,
+      "span": 75
+    },
+    "backend/reports/xlsx_report.py::render_xlsx": {
+      "complexity": 14,
+      "nesting": 5,
+      "span": 91
+    },
+    "backend/sandbox/validator.py::validate_code": {
+      "complexity": 25,
+      "nesting": 8,
+      "span": 67
+    },
+    "eval/metrics.py::_walk_numbers": {
+      "complexity": 10,
+      "nesting": 5,
+      "span": 17
+    },
+    "scripts/code_metrics.py::_iter_py_files": {
+      "complexity": 7,
+      "nesting": 5,
+      "span": 14
+    },
+    "scripts/mcp_server.py::serve": {
+      "complexity": 16,
+      "nesting": 11,
+      "span": 50
+    },
+    "scripts/scan_future_functions.py::scan": {
+      "complexity": 8,
+      "nesting": 6,
+      "span": 19
+    },
+    "scripts/validate_eval_results.py::validate_results_dir": {
+      "complexity": 21,
+      "nesting": 3,
+      "span": 73
+    },
+    "scripts/verify_apk.py::parse_badging": {
+      "complexity": 14,
+      "nesting": 9,
+      "span": 23
+    }
+  }
+}

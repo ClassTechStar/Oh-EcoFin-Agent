@@ -28,11 +28,11 @@ class ExecutionStore:
         now = _now()
         self.db.execute(
             "INSERT OR REPLACE INTO orders"
-            "(id, strategy_id, symbol, side, qty, price, order_type, status,"
-            " risk_decision_json, broker_order_id, created_at, updated_at)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            (order.id, order.strategy_id, order.symbol, order.side, order.qty,
-             order.price, order.order_type, status,
+            "(id, strategy_id, policy_version, symbol, side, qty, price, order_type,"
+            " status, risk_decision_json, broker_order_id, created_at, updated_at)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (order.id, order.strategy_id, order.policy_version, order.symbol, order.side,
+             order.qty, order.price, order.order_type, status,
              json.dumps(decision.to_dict() if decision else {}, ensure_ascii=False),
              broker_order_id, now, now),
         )

@@ -18,9 +18,9 @@ from backend.quant.backtest import (
 from backend.quant.fixtures import synthetic_ohlcv
 
 RESULT_KEYS = {
-    "ok", "symbol", "params", "metrics", "final_value", "executions", "trades",
-    "equity_curve", "daily_returns", "cost_model", "skipped", "data_asof",
-    "data_start", "provider", "bars", "warnings",
+    "ok", "symbol", "params", "policy_version", "metrics", "final_value",
+    "executions", "trades", "equity_curve", "daily_returns", "cost_model",
+    "skipped", "data_asof", "data_start", "provider", "bars", "warnings",
 }
 
 

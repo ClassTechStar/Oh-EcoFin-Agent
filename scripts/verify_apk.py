@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GRADLE = ROOT / "mobile" / "android" / "app" / "build.gradle"
 VARIABLES = ROOT / "mobile" / "android" / "variables.gradle"
 PIN = ROOT / "mobile" / "release-signing.json"
+SIZE_BUDGET = ROOT / "mobile" / "apk-size-budget.json"
 MIN_SUPPORTED_SDK = 26
 REQUIRED_PERMISSIONS = {
     "android.permission.INTERNET",
@@ -51,6 +52,24 @@ def find_build_tools() -> Path:
         if versions:
             return max(versions)[1]
     raise SystemExit("找不到 Android SDK build-tools：请设置 ANDROID_HOME")
+
+
+def load_size_budget(path: Path = SIZE_BUDGET) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    baseline = int(data["baseline_bytes"])
+    tolerance = float(data.get("tolerance_ratio", 0.02))
+    max_bytes = int(data.get("max_bytes") or int(baseline * (1 + tolerance)))
+    return {**data, "baseline_bytes": baseline, "max_bytes": max_bytes}
+
+
+def check_size_budget(size: int, budget: dict | None = None) -> tuple[bool, str]:
+    """S5-T11 APK 体积预算：超预算即禁止分发。"""
+    budget = budget or load_size_budget()
+    max_bytes = int(budget["max_bytes"])
+    ok = int(size) <= max_bytes
+    detail = (f"{int(size)} / 预算 {max_bytes} 字节"
+              f"（基线 {budget['baseline_bytes']}，允许 +{budget.get('tolerance_ratio', 0.02):.0%}）")
+    return ok, detail
 
 
 def run(*cmd: str) -> str:
@@ -164,9 +183,12 @@ def verify(apk: Path) -> tuple[list[tuple[str, bool, str]], dict[str, object]]:
     check("应用名称", badging.get("label") == "哦经金智能体", str(badging.get("label")))
     check("非 debuggable", not badging.get("debuggable"), "release" if not badging.get("debuggable") else "debuggable!")
     check("含 arm64-v8a", "arm64-v8a" in badging["native_code"], " ".join(badging["native_code"]))
+    size_ok, size_detail = check_size_budget(apk.stat().st_size)
+    check("APK 体积不超预算", size_ok, size_detail)
 
     summary = {
         "apk": str(apk), "size": apk.stat().st_size, "file_sha256": digest.hexdigest(),
+        "size_budget": load_size_budget(),
         "version_code": badging.get("versionCode"), "version_name": badging.get("versionName"),
         "min_sdk": min_sdk, "target_sdk": badging.get("targetSdk"), "cert_sha256": sig.get("sha256"),
         "signature_schemes": {k: v for k, v in sig.items() if k != "sha256"},

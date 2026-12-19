@@ -101,3 +101,6 @@ def test_audit_blocked_report(api):
     assert failed and failed[0]["claim"] == "99999"
 
     assert client.get(f"/api/reports/{report_id}/export/html").status_code == 404
+
+    missing = client.get("/api/audit/reports/rpt_missing")
+    assert missing.status_code == 404 and missing.json()["detail"]["code"] == "report_not_found"

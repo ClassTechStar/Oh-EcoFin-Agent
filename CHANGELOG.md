@@ -2,6 +2,21 @@
 
 记录对用户可见的行为变更。发版时把「未发布」内容归档到对应版本号。
 
+「未发布」的每个条目都要写全四要素——**默认 / 迁移 / 回滚 / 平台**（`tests/test_changelog_format.py` 守护，
+已归档版本不校验）。字段写成「名称：内容」、以「；」分隔；「默认」也可以写进标题括注：
+
+```text
+- **同花顺兜底**（默认关，设置页开）：`get_quote` 本地缺标的时定向行情，结果标注实际来源。
+  迁移：无数据迁移；回滚：关闭开关即可；平台：三端。
+- **三端能力矩阵**：`GET /api/capabilities` 返回六项能力 × 三端。
+  默认：无新增开关；迁移：无数据迁移；回滚：移除接口即可；平台：三端。
+```
+
+## 未发布
+
+- **三端能力矩阵**（新增只读接口）：`GET /api/capabilities` 返回「浏览器 / Windows 桌面 / Android」六项能力的声明矩阵，以及各端在当前运行时下的实际能力（源码运行的桌面端会如实显示更新方式为「跳转 Release」）。
+  默认：接口始终可用；迁移：无数据迁移；回滚：移除接口即可，暂无其他模块依赖；平台：三端。
+
 ## 1.1.6（2026-12-07）
 
 - **同花顺金融数据接入（Financial-API）**：新增 `backend/integrations/hithink/`，保留上游 113 个远端函数，新增 `HithinkProvider` 与 6 个只读工具（`hithink_market` / `hithink_financials` / `hithink_fund` / `hithink_derivatives` / `hithink_special` / `hithink_news`）；`FINAGENT_HITHINK__ENABLED` 默认关闭，Key 复用 `HITHINK_FINANCE_API_KEY` / keyring / 用户级凭据文件；不替换 AKShare 全市场快照主链路。

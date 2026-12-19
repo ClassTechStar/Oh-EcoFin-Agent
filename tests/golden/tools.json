@@ -1,0 +1,1047 @@
+{
+  "note": "拆分 AppContext.wire 前的工具注册金样（深度优化 §10.1）；由 tests/test_tool_registry_contract.py 守护。",
+  "variants": {
+    "default": [
+      {
+        "name": "get_quote",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_kline",
+        "compressor": "kline",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_financial",
+        "compressor": "financial",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_valuation",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_indicator",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "search_news",
+        "compressor": "news",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_correlation",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "run_backtest",
+        "compressor": "backtest",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "walk_forward",
+        "compressor": "backtest",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "factor_analysis",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "portfolio_optimize",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "ask_risk_question",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_research_report",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_risk_review",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_alpha_signals",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_paper_account",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_paper_order",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "external",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "catalog_search",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "dataset_list",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "dataset_profile",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "sql_query",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "analysis_modules",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "analysis_run",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "report_compose",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "workspace",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      }
+    ],
+    "sandbox": [
+      {
+        "name": "get_quote",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_kline",
+        "compressor": "kline",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_financial",
+        "compressor": "financial",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_valuation",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_indicator",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "search_news",
+        "compressor": "news",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_correlation",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "run_backtest",
+        "compressor": "backtest",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "walk_forward",
+        "compressor": "backtest",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "factor_analysis",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "portfolio_optimize",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "ask_risk_question",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_research_report",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_risk_review",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_alpha_signals",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_paper_account",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_paper_order",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "external",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "catalog_search",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "dataset_list",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "dataset_profile",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "sql_query",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "analysis_modules",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "analysis_run",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "report_compose",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "workspace",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "run_sandbox_code",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "workspace",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 25
+      }
+    ],
+    "hithink": [
+      {
+        "name": "get_quote",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_kline",
+        "compressor": "kline",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_financial",
+        "compressor": "financial",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_valuation",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_indicator",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "search_news",
+        "compressor": "news",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_correlation",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "run_backtest",
+        "compressor": "backtest",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "walk_forward",
+        "compressor": "backtest",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "factor_analysis",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "portfolio_optimize",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "ask_risk_question",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_research_report",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_risk_review",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_alpha_signals",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_paper_account",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_paper_order",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "external",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "catalog_search",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "dataset_list",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "dataset_profile",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "sql_query",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "analysis_modules",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "analysis_run",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "report_compose",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "workspace",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_market",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_financials",
+        "compressor": "financial",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_fund",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_derivatives",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_special",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_news",
+        "compressor": "news",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      }
+    ],
+    "full": [
+      {
+        "name": "get_quote",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_kline",
+        "compressor": "kline",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_financial",
+        "compressor": "financial",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_valuation",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_indicator",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "search_news",
+        "compressor": "news",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_correlation",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "run_backtest",
+        "compressor": "backtest",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "walk_forward",
+        "compressor": "backtest",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "factor_analysis",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "portfolio_optimize",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "ask_risk_question",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_research_report",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_risk_review",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_alpha_signals",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_paper_account",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_paper_order",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "external",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "catalog_search",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "dataset_list",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "dataset_profile",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "sql_query",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "analysis_modules",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "analysis_run",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "report_compose",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "workspace",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_market",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_financials",
+        "compressor": "financial",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_fund",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_derivatives",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_special",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "hithink_news",
+        "compressor": "news",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "run_sandbox_code",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "workspace",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 25
+      }
+    ],
+    "android": [
+      {
+        "name": "get_quote",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_kline",
+        "compressor": "kline",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_financial",
+        "compressor": "financial",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_valuation",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_indicator",
+        "compressor": "snapshot",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "search_news",
+        "compressor": "news",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_correlation",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "ask_risk_question",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_research_report",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_risk_review",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "get_paper_account",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "submit_paper_order",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "external",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "catalog_search",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "dataset_list",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "dataset_profile",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "sql_query",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "analysis_modules",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "analysis_run",
+        "compressor": "raw",
+        "parallel_safe": true,
+        "side_effect": "none",
+        "confirmation": "none",
+        "timeout_seconds": 60
+      },
+      {
+        "name": "report_compose",
+        "compressor": "raw",
+        "parallel_safe": false,
+        "side_effect": "workspace",
+        "confirmation": "explicit_request",
+        "timeout_seconds": 60
+      }
+    ]
+  }
+}

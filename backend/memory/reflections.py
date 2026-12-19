@@ -40,6 +40,20 @@ def settle_return(close_series: pd.Series, anchor_date: str, horizon_days: int,
     return ret, str(s.index[target])[:10]
 
 
+def _register_reflection_lesson(store, decision: dict, reflection: str) -> None:
+    """S3-T03：结算反思登记为 pending lesson（单样本不进 prompt）。"""
+    try:
+        from backend.memory.lessons import LessonsStore
+
+        database = getattr(store, "db", None)
+        if database is not None:
+            LessonsStore(database).record_reflection(
+                decision["id"], str(decision.get("symbol") or ""), reflection)
+    except Exception:
+        logger.warning("结算反思登记 lesson 失败: decision #%s", decision.get("id"),
+                       exc_info=True)
+
+
 async def settle_pending(store: DecisionStore, get_close_fn, gateway,
                          calendar=None, max_reflections: int = 5,
                          *, attribution_gateway=None, attribute: bool = True,
@@ -103,6 +117,8 @@ async def settle_pending(store: DecisionStore, get_close_fn, gateway,
             else:
                 # 兼容仅实现 DecisionStore 协议的轻量测试桩。
                 store.mark_settled(d["id"], actual_return, reflection)
+            if reflection:
+                _register_reflection_lesson(store, d, reflection)
             attribution_record = None
             if attribution_enabled:
                 try:
@@ -159,8 +175,8 @@ def history_block(history: list[dict], *args, **kwargs) -> str:
         attribution = by_id.get(h.get("id")) or by_id.get(h.get("decision_id")) or {}
         category = attribution.get("category") or h.get("attribution_category")
         evidence = attribution.get("evidence") or h.get("attribution_evidence")
-        lesson = (attribution.get("lesson") or h.get("attribution_lesson")
-                  or h.get("reflection"))
+        # S3-T03：单样本 reflection / 归因 lesson 不再直注；仅 LessonsStore validated 可注入。
+        lesson = ""
         line = (
             f"- {str(h.get('data_as_of', ''))[:10]} 判断 {h.get('verdict')}，"
             f"依据: {h.get('thesis_digest', '')[:60]}，T+N 结算: {ret_str}")

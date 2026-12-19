@@ -241,3 +241,134 @@ def load_jsonl(path) -> list[dict]:
             if line:
                 out.append(json.loads(line))
     return out
+
+
+# ---------- S5-T03 / T04：确定性指标协议 + 信源权重敏感性（LLM 评判不进门禁） ----------
+
+PROTOCOL_VERSION = "1.0.0"
+SOURCE_WEIGHTS = {"L1": 1.0, "L2": 0.75, "L3": 0.45, "L4": 0.15}
+
+
+def citation_coverage(text: str, citations: list | None = None) -> float:
+    """引用覆盖率：正文 [n] 标记中能对应到 citations 编号的比例（无标记返回 1.0）。"""
+    markers = [int(m) for m in CITE_RE.findall(text or "")]
+    if not markers:
+        return 1.0
+    available = set()
+    for item in citations or []:
+        if isinstance(item, dict) and item.get("n") is not None:
+            available.add(int(item["n"]))
+        elif isinstance(item, (int, str)) and str(item).isdigit():
+            available.add(int(item))
+    if not available:
+        return 0.0
+    return sum(1 for n in markers if n in available) / len(markers)
+
+
+def null_rate(rows: list[dict]) -> float | None:
+    """归因/指标 null 率：null/UNKNOWN/unattributed 占比；空样本返回 None（不是 0）。"""
+    if not rows:
+        return None
+    null_count = 0
+    for row in rows:
+        category = str(row.get("category") or "").upper()
+        status = str(row.get("status") or "").lower()
+        if (row.get("null") is True
+                or ("value" in row and row.get("value") is None)
+                or category in ("UNKNOWN", "NONE", "NULL")
+                or status == "unattributed"):
+            null_count += 1
+    return round(null_count / len(rows), 6)
+
+
+def deterministic_metrics(rows: list[dict]) -> dict:
+    """确定性指标（在仓内、零 LLM）：准确率/引用覆盖率/成本/轮数/null 率/来源完整率。"""
+    rows = list(rows or [])
+    n = len(rows)
+
+    def mean(values):
+        values = [float(v) for v in values if v is not None]
+        return round(sum(values) / len(values), 6) if values else None
+
+    accuracy_values = [
+        row.get("accuracy", row.get("numeric_support_rate")) for row in rows]
+    citation_values = []
+    for row in rows:
+        if "citation_coverage" in row:
+            citation_values.append(row["citation_coverage"])
+        elif "text" in row:
+            citation_values.append(citation_coverage(row.get("text", ""), row.get("citations")))
+    return {
+        "protocol_version": PROTOCOL_VERSION,
+        "tasks": n,
+        "accuracy": mean(accuracy_values),
+        "citation_coverage": mean(citation_values),
+        "cost_cents_total": sum(int(row.get("cost_cents") or 0) for row in rows),
+        "avg_cost_cents": mean([row.get("cost_cents", 0) for row in rows]),
+        "avg_rounds": mean([row.get("rounds", 0) for row in rows]),
+        "null_rate": null_rate([row for row in rows if "category" in row or "null" in row]),
+        "high_grade_source_ratio": mean([
+            row.get("high_grade_source_ratio") for row in rows
+            if row.get("high_grade_source_ratio") is not None]) if any(
+            row.get("high_grade_source_ratio") is not None for row in rows) else None,
+        "llm_judge": "host_only_not_in_ci",
+    }
+
+
+def _weighted_score(row: dict, weights: dict[str, float]) -> float:
+    counts = row.get("grade_counts") or {}
+    if isinstance(counts, dict) and counts:
+        total = sum(int(v) for v in counts.values()) or 1
+        return sum(int(counts.get(grade, 0)) * float(weight)
+                   for grade, weight in weights.items()) / total
+    return float(row.get("score") or 0.0)
+
+
+def _rank(values: list[float]) -> list[int]:
+    order = sorted(range(len(values)), key=lambda i: (-values[i], i))
+    ranks = [0] * len(values)
+    for position, index in enumerate(order, 1):
+        ranks[index] = position
+    return ranks
+
+
+def spearman(xs: list[float], ys: list[float]) -> float | None:
+    if len(xs) != len(ys) or len(xs) < 2:
+        return None
+    rx, ry = _rank(xs), _rank(ys)
+    n = len(rx)
+    d2 = sum((a - b) ** 2 for a, b in zip(rx, ry, strict=False))
+    return round(1 - 6 * d2 / (n * (n * n - 1)), 6)
+
+
+def source_weight_sensitivity(rows: list[dict],
+                              perturbations: list[dict[str, float]] | None = None) -> dict:
+    """信源权重扰动下的排序稳定性（S5-T04）；返回 base/扰动分数、排序与 Spearman 入口。"""
+    rows = list(rows or [])
+    base = dict(SOURCE_WEIGHTS)
+    variants = perturbations or [
+        base,
+        {**base, "L1": 1.1, "L4": 0.05},
+        {**base, "L2": 0.5, "L3": 0.6},
+        {**base, "L4": 0.3},
+    ]
+    base_scores = [_weighted_score(row, variants[0]) for row in rows]
+    outputs = [{"name": "base" if i == 0 else f"perturb_{i}",
+                "weights": weights,
+                "scores": [round(_weighted_score(row, weights), 6) for row in rows],
+                "ranking": _rank([_weighted_score(row, weights) for row in rows])}
+               for i, weights in enumerate(variants)]
+    correlations = []
+    for item in outputs[1:]:
+        rho = spearman(base_scores, item["scores"])
+        correlations.append({"name": item["name"], "spearman": rho})
+    min_rho = min((c["spearman"] for c in correlations
+                   if c["spearman"] is not None), default=None)
+    return {
+        "base_weights": base,
+        "variants": outputs,
+        "correlations": correlations,
+        "min_spearman": min_rho,
+        "stable": bool(min_rho is None or min_rho >= 0.0),
+        "note": "敏感性仅衡量权重扰动下排序稳定性；专家盲评 Spearman 需宿主提供人工评分。",
+    }
