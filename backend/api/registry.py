@@ -13,6 +13,9 @@ from backend.api.agent import wire_agent
 from backend.api.audit import wire_audit
 from backend.api.core import CoreDeps, wire_core
 from backend.api.data import wire_data
+from backend.api.documents import wire_documents
+from backend.api.extraction import wire_extraction
+from backend.api.llm import wire_llm
 from backend.api.reports import wire_reports
 from backend.api.routing import RouteTable
 from backend.api.trading import wire_trading
@@ -28,7 +31,10 @@ def build_tables(ctx: AppContext, settings: Settings, deps: CoreDeps) -> list[Ro
     """按挂载顺序构建全部域的路由表（core 必须在最前：健康检查、中间件与 lifespan 都在它里面）。"""
     return [
         wire_core(ctx, settings, deps),
+        wire_llm(ctx, settings, deps),
         wire_data(ctx, settings),
+        wire_documents(ctx, settings),
+        wire_extraction(ctx, settings),
         wire_agent(ctx, settings),
         wire_trading(ctx, settings),
         wire_advisor(ctx, settings),

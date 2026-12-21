@@ -7,10 +7,15 @@ import MdButton from '../components/MdButton.vue'
 import MdCard from '../components/MdCard.vue'
 import MdEmptyState from '../components/MdEmptyState.vue'
 import MdIcon from '../components/MdIcon.vue'
+import ReportBlock from '../components/ReportBlock.vue'
 
 const { show } = useToast()
 const reports = ref<any[]>([])
 const loading = ref(true)
+// 报告块预览（方案 §10）：按 block.type 分发渲染；抽取块显示为引用卡 + 查看原文
+const openId = ref('')
+const detail = ref<any>(null)
+const detailLoading = ref(false)
 
 async function refresh() {
   loading.value = true
@@ -21,6 +26,20 @@ async function refresh() {
     show(e.message || '报告列表加载失败', 'error')
   } finally {
     loading.value = false
+  }
+}
+
+async function toggleDetail(reportId: string) {
+  if (openId.value === reportId) { openId.value = ''; detail.value = null; return }
+  openId.value = reportId
+  detailLoading.value = true
+  try {
+    detail.value = await api.report(reportId)
+  } catch (e: any) {
+    detail.value = null
+    show(e.message || '报告详情加载失败', 'error')
+  } finally {
+    detailLoading.value = false
   }
 }
 
@@ -75,8 +94,24 @@ onMounted(refresh)
                     icon="monitor" small @click="openFile(item.report_id, file.format)">
             下载 {{ file.format.toUpperCase() }} · {{ (file.bytes / 1024).toFixed(1) }} KB
           </MdButton>
+          <MdButton variant="tonal" small icon="report"
+                    :loading="detailLoading && openId === item.report_id"
+                    @click="toggleDetail(item.report_id)">
+            {{ openId === item.report_id ? '收起报告块' : '查看报告块' }}
+          </MdButton>
         </div>
         <p v-else class="muted">审计未通过，暂无可下载文件；请到「审计」页查看缺证据数字。</p>
+
+        <!-- 报告块预览（方案 §10）：按 type 分发，抽取块显示为引用卡 -->
+        <div v-if="openId === item.report_id && detail" class="report-blocks">
+          <div v-for="block in detail.blocks || []" :key="block.id" class="report-block">
+            <div class="report-block__head">
+              <strong>{{ block.title || block.type }}</strong>
+              <span class="chip">{{ block.type }}</span>
+            </div>
+            <ReportBlock :block="block" />
+          </div>
+        </div>
       </MdCard>
     </div>
   </div>
@@ -106,7 +141,11 @@ onMounted(refresh)
   border-radius: var(--md-radius-full); background: var(--md-surface-container);
   color: var(--text-secondary); font-size: 11px;
 }
-.report-item__files { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.report-item__files { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.report-blocks { display: flex; flex-direction: column; gap: var(--space-3); border-top: 1px solid var(--border-subtle); padding-top: var(--space-3); }
+.report-block { display: flex; flex-direction: column; gap: var(--space-2); }
+.report-block__head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.report-block__head .chip { margin-right: auto; }
 .skeleton { border-radius: var(--md-radius-l); background: var(--md-surface-container); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 0.9; } }
 @media (max-width: 768px) {

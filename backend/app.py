@@ -34,6 +34,7 @@ from backend.data.precompute import PrecomputeService
 from backend.data.providers import build_provider
 from backend.data.ratelimit import TokenBucket
 from backend.data.snapshot import SnapshotService
+from backend.datasets.documents import DocumentService
 from backend.datasets.service import DatasetService
 from backend.db import AsyncDatabase, Database
 from backend.engine.askuser import AskUserManager
@@ -206,6 +207,8 @@ class AppContext:
         self._build_catalog()
         # M1-M3 数据基座：版本化标的目录 + 不可变数据集 + 只读 SQL
         self.datasets = DatasetService(self.db, s)
+        # 方案 §5/§11：文档（PDF/TXT/MD/HTML）走同一套不可变快照口径
+        self.documents = DocumentService(self.db, s)
         self.query_audit = QueryAuditStore(self.db)
         self.query = QueryEngine(
             self.datasets, self.query_audit, s.datasets.workspace_dir,

@@ -49,6 +49,15 @@ class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=8000)
     session_id: str = ""
     mode: str = Field("auto", description="auto|chat|debate|advisor")
+    #: 逐步确认模式（方案 §6.1，默认关）：每轮工具结束后暂停，需显式点「继续」
+    step_mode: bool = False
+
+
+class StepDecisionRequest(BaseModel):
+    """逐步确认的决定：continue（继续下一轮）/ stop（停止并出阶段小结）。"""
+
+    session_id: str = Field(..., min_length=1, max_length=64)
+    action: str = Field("continue", pattern=r"^(continue|stop)$")
 
 
 class ResumeRequest(BaseModel):
@@ -183,22 +192,100 @@ def register_research_job_routes(router: APIRouter, ctx: AppContext, *,
         return {"ok": True, "job_id": job.job_id, "status": job.status}
 
 
+def register_calendar_routes(router: APIRouter, ctx: AppContext) -> None:
+    """结算日历（方案 §8）：按月 T+N 到期决策 + 到期前一日提醒。
+
+    独立于 wire_agent 之外注册，避免继续抬升 wire_agent 的复杂度（复杂度棘轮只缩不涨）。
+    必须在 /api/decisions/{symbol} 之前调用，否则 /api/decisions/calendar 会被路径参数匹配。
+    """
+
+    @router.get("/api/decisions/calendar")
+    async def decisions_calendar(year: int = Query(0, ge=0, le=9999),
+                                 month: int = Query(0, ge=0, le=12)):
+        """结算日历：格 = 交易日；到期未结算 = 待办，已结算按盈亏色。"""
+        from backend.memory.settlement import build_month, due_reminders
+
+        today = now_cst().date()
+        target_year = year or today.year
+        target_month = month or today.month
+        if not (2000 <= target_year <= 2100 and 1 <= target_month <= 12):
+            raise HTTPException(status_code=400, detail={
+                "code": "invalid_month", "message": "year/month 非法",
+                "hint": "示例：/api/decisions/calendar?year=2026&month=12"})
+        decisions = await asyncio.to_thread(ctx.decisions.for_calendar)
+        is_trade = ctx.calendar.is_trade_date
+        payload = build_month(decisions, is_trade, target_year, target_month, today)
+        payload["reminders"] = due_reminders(decisions, is_trade, today)
+        payload["disclaimer"] = DISCLAIMER
+        return payload
+
+
+def register_chat_control_routes(router: APIRouter, ctx: AppContext,
+                                 settings: Settings) -> None:
+    """逐步确认与成本预览（方案 §6.1 / §6.2），独立模块级注册以控制 wire_agent 复杂度。"""
+
+    @router.post("/api/chat/step")
+    async def chat_step(req: StepDecisionRequest):
+        """逐步确认：continue 继续下一轮；stop 停止并出阶段小结。"""
+        decided = ctx.hub.get(req.session_id).decide_step(req.action)
+        if not decided:
+            raise HTTPException(409, detail={
+                "code": "no_step_pending",
+                "message": "当前没有等待确认的步骤",
+                "hint": "逐步确认仅在 step_mode=true 且一轮工具执行结束后暂停"})
+        return {"ok": True, "action": req.action}
+
+    @router.get("/api/cost/preview")
+    async def cost_preview(mode: str = Query("chat", max_length=20)):
+        """成本预览：按历史均值给出「预计 N 轮 / ≈¥X」，今日用量与熔断上限同 CostView 同源。"""
+        today = await ctx.adb.cost_today_cents()
+        cap = int(settings.llm.daily_cost_cap_cny * 100)
+        rows = ctx.db.query(
+            "SELECT rounds, cost_cents FROM agent_runs WHERE rounds > 0"
+            " ORDER BY started_at DESC LIMIT 50")
+        if rows:
+            rounds = round(sum(int(r.get("rounds") or 0) for r in rows) / len(rows))
+            cents = round(sum(int(r.get("cost_cents") or 0) for r in rows) / len(rows))
+        else:
+            rounds, cents = 3, 5
+        deep = mode in ("debate", "advisor")
+        if deep:
+            rounds = max(rounds, 5)
+            cents = max(int(round(cents * 1.6)), cents + 5)
+        return {
+            "mode": mode,
+            "estimated_rounds": max(1, rounds),
+            "estimated_cents": max(0, cents),
+            "estimated_cny": round(cents / 100, 3),
+            "deep_mode": deep,
+            "sample_runs": len(rows),
+            "today_cents": today,
+            "cap_cents": cap,
+            "fuse_open": today >= cap,
+            "disclaimer": DISCLAIMER,
+        }
+
+
+def _sse_headers() -> dict:
+    return {"X-Accel-Buffering": "no", "Cache-Control": "no-store",
+            "Connection": "keep-alive"}
+
+
+def _persist_event(db, session_id: str):
+    """SSE 事件落库函数（断线重连兜底）；独立成模块级以控制 wire_agent 复杂度/跨度。"""
+
+    def fn(event_id: int, event: str, payload: dict):
+        try:
+            db.append_event(session_id, event_id, event,
+                            mask_result_for_storage(payload))
+        except Exception:
+            logger.exception("事件落库失败")
+    return fn
+
+
 def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
     """装配智能体域：不碰全局，只读取传入的依赖并返回路由表。"""
     router = APIRouter()
-
-    def _sse_headers() -> dict:
-        return {"X-Accel-Buffering": "no", "Cache-Control": "no-store",
-                "Connection": "keep-alive"}
-
-    def _persist_event(session_id: str):
-        def fn(event_id: int, event: str, payload: dict):
-            try:
-                ctx.db.append_event(session_id, event_id, event,
-                                    mask_result_for_storage(payload))
-            except Exception:
-                logger.exception("事件落库失败")
-        return fn
 
     # ---------- L1 反馈回流（👍/👎 → feedback 表 → 每周 digest） ----------
 
@@ -286,6 +373,8 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
             }) from e
         return _augment_attribution_result(result, ctx, symbol, category)
 
+    register_calendar_routes(router, ctx)  # 必须在 /api/decisions/{symbol} 之前注册
+
     @router.get("/api/decisions/{symbol}")
     async def decision_history(symbol: str):
         return {"decisions": ctx.decisions.history_for(symbol.zfill(6)),
@@ -347,7 +436,7 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
         ctx.sessions.rename(sid, req.message[:12])
 
         stream = ctx.hub.get(sid)
-        stream.persist_fn = _persist_event(sid)
+        stream.persist_fn = _persist_event(ctx.db, sid)
 
         mode = req.mode
         if mode == "auto":
@@ -379,7 +468,8 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
 
         task = ChatTask(session_id=sid, user_message=req.message,
                         history=rendered, history_block=history_block_text,
-                        mode=mode, last_self_critique=last_critique)
+                        mode=mode, last_self_critique=last_critique,
+                        step_mode=bool(req.step_mode))
         ctx.sessions.insert_message(sid, "user", req.message)
 
         async def gen():
@@ -539,6 +629,8 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
             raise HTTPException(404, "无匹配的挂起提问（可能已超时）")
         return {"ok": True}
 
+    register_chat_control_routes(router, ctx, settings)  # 逐步确认 + 成本预览（§6.1/§6.2）
+
     # ---------- 辩论质量指标与 checkpoint 续跑 ----------
 
     @router.get("/api/debate/{run_id}")
@@ -574,7 +666,7 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
         question = str((req or {}).get("question") or f"{symbol} 综合研判（checkpoint 续跑）")
         sid = str((req or {}).get("session_id") or uuid.uuid4().hex[:16])
         stream = ctx.hub.get(sid)
-        stream.persist_fn = _persist_event(sid)
+        stream.persist_fn = _persist_event(ctx.db, sid)
         result = await _run_debate(sid, symbol, question, stream,
                                    resume_datapack=datapack,
                                    history_block=history_block(ctx.decisions, symbol))

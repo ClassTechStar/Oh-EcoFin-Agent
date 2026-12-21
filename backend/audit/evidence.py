@@ -56,6 +56,75 @@ def _walk_scalars(data: Any, path: str, max_depth: int = 4):
         yield path, data
 
 
+def _add_table_rows(add, report_id: str, block_id: str, source: str,
+                    columns: list, rows: list) -> bool:
+    """登记表格数值单元格；返回是否触发上限截断。"""
+    for row_index, row in enumerate(rows):
+        for col_index, value in enumerate(row):
+            parsed = parse_cell_number(value)
+            if parsed is None:
+                continue
+            number, _unit = parsed
+            column = str(columns[col_index]) if col_index < len(columns) else f"c{col_index}"
+            locator = f"{block_id}/table/r{row_index}/{column}"
+            if not add(_make_evidence(
+                    report_id, block_id, source, locator,
+                    f"{column}={value}", number, str(value))):
+                return True
+    return False
+
+
+def _add_analysis_evidence(add, report_id: str, block: dict) -> bool:
+    block_id = block.get("id", "")
+    chart = block.get("chart") or {}
+    if chart.get("spec_hash"):
+        add(_make_evidence(
+            report_id, block_id, "chart", f"{block_id}/chart",
+            f"{block.get('title', '')} chart_spec={chart['spec_hash']}",
+            None, str(chart["spec_hash"])))
+    source = f"analysis:{block.get('module', '')}"
+    table = (block.get("data") or {}).get("table") or {}
+    if _add_table_rows(add, report_id, block_id, source,
+                       table.get("columns") or [], table.get("rows") or []):
+        return True
+    for path, value in _walk_scalars(block.get("data") or {}, f"{block_id}/data"):
+        parsed = parse_cell_number(value)
+        if parsed is None:
+            continue
+        number, _unit = parsed
+        if not add(_make_evidence(
+                report_id, block_id, source, path,
+                f"{path}={value}", number, str(value))):
+            return True
+    return False
+
+
+def _add_sql_evidence(add, report_id: str, block: dict) -> bool:
+    return _add_table_rows(
+        add, report_id, block.get("id", ""), "sql",
+        block.get("columns") or [], block.get("rows") or [])
+
+
+def _add_extraction_evidence(add, report_id: str, block: dict) -> bool:
+    """文本证据（方案 §4.4）：登记 quote 与页码定位，但 value_num 恒为 None，
+    不进入数字比对索引——抽取块不做「数字等于工具返回」的校验。"""
+    block_id = block.get("id", "")
+    source = f"document:{block.get('doc_id', '')}"
+    for index, point in enumerate(block.get("points") or []):
+        locator = f"{block_id}/point/{index}/p{point.get('page', 0)}"
+        quote = str(point.get("quote") or "")
+        if not add(_make_evidence(report_id, block_id, source, locator, quote, None, quote)):
+            return True
+    return False
+
+
+_EVIDENCE_BUILDERS = {
+    "analysis": _add_analysis_evidence,
+    "sql": _add_sql_evidence,
+    "extraction": _add_extraction_evidence,
+}
+
+
 def build_evidence(spec: dict, max_evidence: int) -> tuple[list[dict], bool]:
     report_id = spec["report_id"]
     evidence: list[dict] = []
@@ -70,61 +139,10 @@ def build_evidence(spec: dict, max_evidence: int) -> tuple[list[dict], bool]:
         return True
 
     for block in spec.get("blocks") or []:
-        block_id = block.get("id", "")
-        block_type = block.get("type")
-        if block_type == "analysis":
-            chart = block.get("chart") or {}
-            if chart.get("spec_hash"):
-                add(_make_evidence(
-                    report_id, block_id, "chart",
-                    f"{block_id}/chart",
-                    f"{block.get('title', '')} chart_spec={chart['spec_hash']}",
-                    None, str(chart["spec_hash"])))
-            table = (block.get("data") or {}).get("table") or {}
-            columns = table.get("columns") or []
-            rows = table.get("rows") or []
-            source = f"analysis:{block.get('module', '')}"
-            for row_index, row in enumerate(rows):
-                for col_index, value in enumerate(row):
-                    parsed = parse_cell_number(value)
-                    if parsed is None:
-                        continue
-                    number, _unit = parsed
-                    column = str(columns[col_index]) if col_index < len(columns) else f"c{col_index}"
-                    locator = f"{block_id}/table/r{row_index}/{column}"
-                    if not add(_make_evidence(
-                            report_id, block_id, source, locator,
-                            f"{column}={value}", number, str(value))):
-                        break
-                if truncated:
-                    break
-            if not truncated:
-                for path, value in _walk_scalars(block.get("data") or {}, f"{block_id}/data"):
-                    parsed = parse_cell_number(value)
-                    if parsed is None:
-                        continue
-                    number, _unit = parsed
-                    if not add(_make_evidence(
-                            report_id, block_id, f"analysis:{block.get('module', '')}",
-                            path, f"{path}={value}", number, str(value))):
-                        break
-        elif block_type == "sql":
-            columns = block.get("columns") or []
-            rows = block.get("rows") or []
-            for row_index, row in enumerate(rows):
-                for col_index, value in enumerate(row):
-                    parsed = parse_cell_number(value)
-                    if parsed is None:
-                        continue
-                    number, _unit = parsed
-                    column = str(columns[col_index]) if col_index < len(columns) else f"c{col_index}"
-                    locator = f"{block_id}/table/r{row_index}/{column}"
-                    if not add(_make_evidence(
-                            report_id, block_id, "sql", locator,
-                            f"{column}={value}", number, str(value))):
-                        break
-                if truncated:
-                    break
-        if truncated:
+        builder = _EVIDENCE_BUILDERS.get(block.get("type"))
+        if builder is None:
+            continue
+        if builder(add, report_id, block):
+            truncated = True
             break
     return evidence, truncated

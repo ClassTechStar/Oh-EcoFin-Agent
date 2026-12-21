@@ -33,6 +33,9 @@ Jinja2==3.1.6
 matplotlib==3.10.6
 python-docx==1.2.0
 
+# --- 文档入库（方案 §5：PDF 只走文本层，不做 OCR） ---
+pypdf==6.1.1
+
 # --- 安全 ---
 keyring==25.6.0
 cryptography==50.0.2

@@ -65,6 +65,10 @@ SANDBOX_INTENT = (
 )
 
 
+#: 逐步确认等待上限（秒）：超时按「停止并出阶段小结」收尾，不无限挂起
+STEP_WAIT_TIMEOUT_SECONDS = 600
+
+
 @dataclass
 class ChatTask:
     session_id: str
@@ -73,6 +77,8 @@ class ChatTask:
     history_block: str = ""                             # 决策记忆注入块
     mode: str = "chat"                                  # chat | debate | advisor
     last_self_critique: str = ""                        # 上次过程教训注入（L2 进化）
+    #: 逐步确认模式（方案 §6.1，默认关）：每轮工具结束后暂停，等「继续 / 停止并出阶段小结」
+    step_mode: bool = False
 
 
 @dataclass
@@ -92,6 +98,8 @@ class _TurnState:
     evidence_ids: set[str] = field(default_factory=set)
     empty_rounds: int = 0
     total_rounds: int = 0
+    #: 本轮工具摘要（逐步确认暂停卡展示：工具调用 + 取到的数字/来源摘要）
+    round_tools: list[dict] = field(default_factory=list)
 
 
 #: plan 事件生成（economy，1 次调用，≤3 步 ≤100 token）
@@ -370,6 +378,7 @@ class ReActEngine:
             state.charts_emitted, run)
         self._transition(run, RunState.OBSERVING, stream)
         state.total_rounds += 1
+        state.round_tools = self._round_tool_summary(resp, state.messages[before:])
         new_ids = self._evidence_from_messages(state.messages[before:])
         new_ids -= state.evidence_ids
         if new_ids:
@@ -377,6 +386,83 @@ class ReActEngine:
             state.empty_rounds = 0
         else:
             state.empty_rounds += 1
+
+    @staticmethod
+    def _round_tool_summary(resp, messages: list[dict]) -> list[dict]:
+        """本轮工具调用摘要（逐步确认暂停卡）：名称 / 是否成功 / 数字来源摘要。"""
+        names = {tc.id: tc.name for tc in resp.tool_calls}
+        cards: list[dict] = []
+        for message in messages:
+            if message.get("role") != "tool":
+                continue
+            card = {"name": names.get(message.get("tool_call_id"), ""),
+                    "ok": True, "digest": "", "note": ""}
+            try:
+                data = json.loads(str(message.get("content") or "{}"))
+            except (TypeError, json.JSONDecodeError):
+                data = {}
+            if isinstance(data, dict):
+                card["ok"] = bool(data.get("ok", True))
+                for key in ("result_hash", "evidence_id", "sha256", "sql_hash"):
+                    if data.get(key):
+                        card["digest"] = str(data[key])[:24]
+                        break
+                if data.get("error"):
+                    card["note"] = str(data["error"])[:80]
+                elif data.get("data_as_of"):
+                    card["note"] = f"数据截至 {data['data_as_of']}"
+            cards.append(card)
+        return cards
+
+    async def _step_gate(self, state: _TurnState, round_no: int) -> dict | None:
+        """逐步确认（方案 §6.1）：发 step_pause 等待决定；stop → 阶段小结终态，continue → None。"""
+        if not getattr(state.task, "step_mode", False):
+            return None
+        run, stream = state.run, state.stream
+        future = stream.open_step()
+        stream.publish("step_pause", {
+            "run_id": run.run_id,
+            "round": round_no,
+            "max_rounds": self.budget.max_rounds,
+            "tools": state.round_tools,
+            "tool_calls": state.tool_stats.get("calls", 0),
+            "cost_cents": state.usage["cost_cents"],
+            "cost_cny": round(state.usage["cost_cents"] / 100, 3),
+            "tokens_in": state.usage["tokens_in"],
+            "tokens_out": state.usage["tokens_out"],
+            "actions": ["continue", "stop"],
+        })
+        decision = "continue"
+        try:
+            decision = await asyncio.wait_for(future, timeout=STEP_WAIT_TIMEOUT_SECONDS)
+        except TimeoutError:
+            decision = "stop"
+            stream.publish("error", {
+                "code": "STEP_TIMEOUT",
+                "message": "逐步确认等待超时，已停止并输出阶段小结",
+                "recoverable": True,
+            })
+        stream.publish("step_resume", {
+            "run_id": run.run_id, "round": round_no, "action": decision})
+        if decision != "stop":
+            return None
+        summary = self._stage_summary(state, round_no)
+        return self._finish(
+            run, stream, state.usage, state.tool_stats,
+            stop_reason="step_stopped", final_text=summary,
+            charts=state.charts_emitted, truncated=True,
+            context_tokens=state.last_context_tokens,
+            evidence_stats=self._evidence_stats(state))
+
+    def _stage_summary(self, state: _TurnState, round_no: int) -> str:
+        """「停止并出阶段小结」：只复述已取到的过程与数字来源，不生成新结论。"""
+        lines = [f"已在第 {round_no} 轮后停止。以下是阶段小结："]
+        if state.last_text:
+            lines.append(state.last_text)
+        tool_calls = state.tool_stats.get("calls", 0)
+        lines.append(
+            f"已完成 {tool_calls} 次工具调用，花费 ¥{state.usage['cost_cents'] / 100:.2f}。")
+        return "\n\n".join(lines)
 
     @staticmethod
     def _evidence_from_messages(messages: list[dict]) -> set[str]:
@@ -519,12 +605,13 @@ class ReActEngine:
 
     async def _after_tool_round(self, state: _TurnState, resp,
                                 round_no: int) -> dict | None:
-        """工具轮收尾：派发观察 → 轮次回调 → 检查点 → 证据预算空转终止。"""
+        """工具轮收尾：派发观察 → 轮次回调 → 检查点 → 证据空转终止 → 逐步确认暂停。"""
         await self._act_and_observe(state, resp)
         await self._notify_round(state, round_no)
         self._save_checkpoint(state, round_no + 1)
         if state.empty_rounds < 2:
-            return None
+            # 逐步确认（方案 §6.1）：每轮工具结束后暂停，等「继续 / 停止并出阶段小结」
+            return await self._step_gate(state, round_no)
         message = "连续 2 轮无新增证据，提前收尾（避免空转）"
         self._emit(state.stream, "error", {
             "code": "EVIDENCE_STALL", "message": message, "recoverable": False})
@@ -574,7 +661,7 @@ class ReActEngine:
         if run.terminal_emitted and run.done_payload is not None:
             return run.done_payload
 
-        target = (RunState.DONE if stop_reason in ("answer", "context_budget")
+        target = (RunState.DONE if stop_reason in ("answer", "context_budget", "step_stopped")
                   else RunState.FAILED)
         if target == RunState.DONE:
             if run.state != RunState.SYNTHESIZING:

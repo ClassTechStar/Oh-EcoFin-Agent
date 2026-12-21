@@ -27,18 +27,20 @@ function withToken(path: string): string {
   return `${path}${path.includes('?') ? '&' : '?'}t=${encodeURIComponent(t)}`
 }
 
-/** 主对话通道：POST /api/chat → SSE 流（含 done/error 终态）。 */
+/** 主对话通道：POST /api/chat → SSE 流（含 done/error 终态）。
+ *  stepMode=true 时服务端在每轮工具结束后发 step_pause 暂停（方案 §6.1，默认关）。 */
 export async function chatStream(
   message: string,
   sessionId: string,
   mode: string,
   onEvent: SSEHandler,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  stepMode = false
 ): Promise<void> {
   const resp = await fetch(withToken(`${BASE}/api/chat`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, session_id: sessionId, mode }),
+    body: JSON.stringify({ message, session_id: sessionId, mode, step_mode: stepMode }),
     signal
   })
   if (!resp.ok || !resp.body) {
@@ -168,6 +170,16 @@ export async function uploadDataset(file: File): Promise<any> {
   return resp.json()
 }
 
+/** 文档入库（方案 §5）：与数据集上传同口径，只是端点不同。 */
+export async function uploadDocument(file: File): Promise<any> {
+  const form = new FormData()
+  form.append('file', file)
+  const resp = await guardNetwork('/documents',
+    () => fetch(withToken(`${BASE}/api/documents`), { method: 'POST', body: form }))
+  if (!resp.ok) throw new Error(await errorMessage(resp, '/documents'))
+  return resp.json()
+}
+
 /** 应用内更新：安装类接口必须带此请求头（服务端据此强制跨域预检，阻断 CSRF）。 */
 const UPDATE_HEADERS = { 'X-Requested-With': 'oh-ecofin-update' }
 
@@ -213,6 +225,28 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     }),
+  // 配置域（方案 §7）：厂商预设 / 测试连接 / 健康度检查表
+  healthChecks: () => rest<any>('/health/checks'),
+  llmPresets: () => rest<any>('/llm/presets'),
+  llmConfig: () => rest<any>('/llm/config'),
+  saveLlmConfig: (body: any) =>
+    rest<any>('/llm/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+  llmTest: (body: {
+    tier: 'primary' | 'economy'
+    preset_id?: string
+    base_url?: string
+    model?: string
+    key?: string
+  }) =>
+    rest<any>('/llm/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
   createSession: () => rest<any>('/sessions', { method: 'POST' }),
   listSessions: () => rest<any>('/sessions'),
   messages: (sid: string) => rest<any>(`/sessions/${sid}/messages`),
@@ -225,6 +259,11 @@ export const api = {
     }),
   riskQuestions: () => rest<any>('/risk-questions'),
   decisions: (symbol: string) => rest<any>(`/decisions/${symbol}`),
+  // 结算日历（方案 §8）：按月 T+N 到期决策 + 到期前一日提醒
+  decisionsCalendar: (year?: number, month?: number) => {
+    const qs = year && month ? `?year=${year}&month=${month}` : ''
+    return rest<any>(`/decisions/calendar${qs}`)
+  },
   signals: (symbol: string, mode = 'long_only', gross = 0.8) =>
     rest<any>(`/signals/${symbol}?mode=${encodeURIComponent(mode)}&gross=${gross}`),
   signalHistory: (symbol = '', limit = 50) =>
@@ -283,6 +322,39 @@ export const api = {
     rest<any>(`/datasets/${encodeURIComponent(datasetId)}/profile`),
   datasetVersions: (datasetId: string) =>
     rest<any>(`/datasets/${encodeURIComponent(datasetId)}/versions`),
+  // 文档入库（方案 §5）：列表 / 详情 / 按页读取 / 粘贴与分享文本
+  documents: () => rest<any>('/documents'),
+  document: (docId: string) => rest<any>(`/documents/${encodeURIComponent(docId)}`),
+  documentPages: (docId: string) =>
+    rest<any>(`/documents/${encodeURIComponent(docId)}/pages`),
+  pasteDocument: (body: { text: string; name?: string; source?: 'paste' | 'share' }) =>
+    rest<any>('/documents/text', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+  // 抽取块（方案 §4）：抽取 → 预览（编辑/删除/重抽）→ 收录到草稿
+  extractionLimits: () => rest<any>('/extraction/limits'),
+  extractDocument: (docId: string) =>
+    rest<any>(`/extraction/${encodeURIComponent(docId)}/extract`, { method: 'POST' }),
+  extractionCandidates: (docId: string) =>
+    rest<any>(`/extraction/${encodeURIComponent(docId)}/candidates`),
+  editCandidate: (pointId: string, text: string) =>
+    rest<any>(`/extraction/candidates/${encodeURIComponent(pointId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text })
+    }),
+  deleteCandidate: (pointId: string) =>
+    rest<any>(`/extraction/candidates/${encodeURIComponent(pointId)}`, { method: 'DELETE' }),
+  reextractCandidate: (pointId: string) =>
+    rest<any>(`/extraction/candidates/${encodeURIComponent(pointId)}/reextract`, { method: 'POST' }),
+  approveExtraction: (docId: string, ids: string[]) =>
+    rest<any>(`/extraction/${encodeURIComponent(docId)}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids })
+    }),
   catalogStats: () => rest<any>('/catalog/stats'),
   catalogSearch: (params: Record<string, string | number>) => {
     const qs = new URLSearchParams(
@@ -325,5 +397,15 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ session_id: sessionId, qid, choice })
-    })
+    }),
+  // 逐步确认（方案 §6.1）：continue 继续下一轮 / stop 停止并出阶段小结
+  chatStep: (sessionId: string, action: 'continue' | 'stop') =>
+    rest<any>('/chat/step', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: sessionId, action })
+    }),
+  // 成本预览（方案 §6.2）：发送前「预计 N 轮 / ≈¥X」，与 CostView 熔断进度同源
+  costPreview: (mode = 'chat') =>
+    rest<any>(`/cost/preview?mode=${encodeURIComponent(mode)}`)
 }

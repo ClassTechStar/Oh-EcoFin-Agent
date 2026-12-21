@@ -9,6 +9,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { api, BackendUnreachableError } from '../sse'
 import { ACCENT_PRESETS, theme, useTheme, type AccentPreset, type ThemeMode } from '../theme/theme'
+import { useLlmConfig } from '../composables/useLlmConfig'
+import { useHealthChecks } from '../composables/useHealthChecks'
 import MdCard from '../components/MdCard.vue'
 import MdSwitch from '../components/MdSwitch.vue'
 import MdChip from '../components/MdChip.vue'
@@ -202,10 +204,81 @@ const MODE_OPTIONS: { value: ThemeMode; label: string; icon: string }[] = [
   { value: 'system', label: '跟随系统', icon: 'monitor' },
 ]
 
+// ---- 健康度检查表（方案 §7.2）：声明式清单，绿/红 + 一句话「怎么修」 ----
+const { checks, refresh: refreshChecks } = useHealthChecks()
+const checkRows = computed(() => checks.state.value.data?.checks || [])
+const checkSummary = computed(() => checks.state.value.data)
+
+// ---- 模型与连接（方案 §7.1）：厂商预设 + 测试连接 + 保存端点覆盖 ----
+const { presets, bindings, probe, saving: llmSaving, load: loadLlm, test: testLlm, save: saveLlm } =
+  useLlmConfig()
+const TIERS = ['primary', 'economy'] as const
+type Tier = typeof TIERS[number]
+const TIER_LABELS: Record<Tier, string> = { primary: '主模型', economy: '经济模型' }
+const presetList = computed(() => presets.state.value.data || [])
+const bindingList = computed(() => bindings.state.value.data || [])
+const probeResult = computed(() => probe.state.value.data)
+const probedTier = ref<Tier | ''>('')
+const tierDraft = reactive<Record<Tier, { preset: string; model: string; base_url: string }>>({
+  primary: { preset: 'zhipu', model: '', base_url: '' },
+  economy: { preset: 'deepseek', model: '', base_url: '' },
+})
+
+function presetOf(id: string) {
+  return presetList.value.find(p => p.id === id)
+}
+function bindingOf(tier: Tier) {
+  return bindingList.value.find(b => b.tier === tier)
+}
+function isCustom(tier: Tier): boolean {
+  return !!presetOf(tierDraft[tier].preset)?.custom
+}
+function applyBindings(): void {
+  for (const tier of TIERS) {
+    const binding = bindingOf(tier)
+    if (!binding) continue
+    tierDraft[tier] = { preset: binding.preset || 'custom', model: binding.model, base_url: binding.base_url }
+  }
+}
+
+async function loadLlmConfig(): Promise<void> {
+  await loadLlm()
+  applyBindings()
+}
+
+async function testTier(tier: Tier): Promise<void> {
+  probedTier.value = tier
+  const result = await testLlm({
+    tier,
+    preset_id: tierDraft[tier].preset,
+    model: tierDraft[tier].model,
+    base_url: isCustom(tier) ? tierDraft[tier].base_url : '',
+  })
+  if (!result) { show(`测试连接失败：${probe.state.value.error}`, 'error'); return }
+  show(result.ok
+    ? `${TIER_LABELS[tier]}连接成功：${result.api_model || result.model} · ${result.latency_ms}ms`
+    : `${TIER_LABELS[tier]}连接失败：${result.message}（${result.hint}）`,
+    result.ok ? 'success' : 'error')
+}
+
+async function saveLlmConfig(): Promise<void> {
+  try {
+    await saveLlm({
+      primary: { ...tierDraft.primary },
+      economy: { ...tierDraft.economy },
+    })
+    show('模型与端点已保存，重启应用后生效', 'success')
+  } catch (e: any) {
+    show(`保存失败: ${e?.message || e}`, 'error')
+  }
+}
+
 onMounted(async () => {
   try { health.value = await api.health() } catch { /* ignore */ }
   await loadKeyStatuses()
   await loadMcpConnection()
+  await loadLlmConfig()
+  await refreshChecks()
 })
 
 watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开关）', 'info') })
@@ -214,6 +287,85 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
 <template>
   <div class="settings">
     <div class="settings__col">
+      <!-- 健康度检查表（方案 §7.2）：与 scripts/health.py 同一张声明式表 -->
+      <MdCard variant="filled" class="setting-card" id="health-checks">
+        <h2>健康度检查表</h2>
+        <div class="check-list">
+          <div v-for="row in checkRows" :key="row.id"
+               :class="['check-row', { 'check-row--bad': !row.ok }]">
+            <MdIcon :name="row.ok ? 'check' : 'warning'" :size="16" />
+            <div class="check-row__body">
+              <span class="check-row__label">{{ row.label }}</span>
+              <span class="check-row__detail">{{ row.detail }}</span>
+              <span v-if="!row.ok" class="check-row__fix">怎么修：{{ row.fix }}</span>
+            </div>
+          </div>
+          <p v-if="!checkRows.length" class="muted">检查表加载中…</p>
+        </div>
+        <div class="chips-row">
+          <MdButton variant="outlined" icon="refresh" small @click="refreshChecks">重新检查</MdButton>
+          <MdChip v-if="checkSummary" :icon="checkSummary.all_green ? 'check' : 'warning'">
+            {{ checkSummary.passed }}/{{ checkSummary.total }} 项通过
+          </MdChip>
+        </div>
+      </MdCard>
+
+      <!-- 模型与连接（方案 §7.1）：预设表 + 测试连接 + 保存端点覆盖 -->
+      <MdCard variant="filled" class="setting-card" id="llm-config">
+        <h2>模型与连接</h2>
+        <div v-for="tier in TIERS" :key="tier" class="tier-row">
+          <div class="tier-row__head">
+            <strong>{{ TIER_LABELS[tier] }}</strong>
+            <MdChip :icon="bindingOf(tier)?.key_configured ? 'check' : 'warning'">
+              密钥 {{ bindingOf(tier)?.key_name || '—' }}
+            </MdChip>
+          </div>
+          <label class="tier-field">
+            <span>厂商预设</span>
+            <select v-model="tierDraft[tier].preset" class="key-input"
+                    :aria-label="`${TIER_LABELS[tier]}厂商预设`">
+              <option v-for="p in presetList" :key="p.id" :value="p.id">{{ p.label }}</option>
+            </select>
+          </label>
+          <label class="tier-field">
+            <span>模型 id</span>
+            <input v-model="tierDraft[tier].model" class="key-input" autocomplete="off"
+                   :list="`models-${tier}`" :aria-label="`${TIER_LABELS[tier]}模型 id`" />
+            <datalist :id="`models-${tier}`">
+              <option v-for="m in presetOf(tierDraft[tier].preset)?.models || []" :key="m" :value="m" />
+            </datalist>
+          </label>
+          <label v-if="isCustom(tier)" class="tier-field">
+            <span>base_url</span>
+            <input v-model="tierDraft[tier].base_url" class="key-input" autocomplete="off"
+                   placeholder="https://your-gateway/v1" :aria-label="`${TIER_LABELS[tier]}端点地址`" />
+          </label>
+          <p class="hint-line">
+            取 Key：
+            <a v-if="presetOf(tierDraft[tier].preset)?.key_help_url"
+               :href="presetOf(tierDraft[tier].preset)?.key_help_url" target="_blank" rel="noreferrer">
+              {{ presetOf(tierDraft[tier].preset)?.label }} 控制台
+            </a>
+            <span v-else>自定义端点由你自行提供</span>
+            · 密钥名保持不变（旧库与环境变量继续可用）
+          </p>
+          <div class="chips-row">
+            <MdButton variant="tonal" hard icon="link" small @click="testTier(tier)">测试连接</MdButton>
+            <span v-if="probeResult && probedTier === tier"
+                  :class="['probe-result', probeResult.ok ? 'probe-ok' : 'probe-bad']">
+              {{ probeResult.ok
+                ? `模型 ${probeResult.api_model || probeResult.model} · ${probeResult.latency_ms}ms`
+                : `${probeResult.message}（${probeResult.hint}）` }}
+            </span>
+          </div>
+        </div>
+        <div class="chips-row">
+          <MdButton variant="filled" icon="check" :disabled="llmSaving" @click="saveLlmConfig">
+            {{ llmSaving ? '保存中…' : '保存（重启后生效）' }}
+          </MdButton>
+        </div>
+      </MdCard>
+
       <!-- API 密钥（AES-256 加密存储） -->
       <MdCard variant="filled" class="setting-card">
         <h2>API 密钥</h2>
@@ -493,6 +645,29 @@ watch(autoRefresh, (v) => { if (!v) show('定时刷新已关闭（仅演示开�
   font-family: monospace; font-size: 12px; line-height: 1.6;
   white-space: pre-wrap; word-break: break-all; overflow-x: auto;
 }
+
+/* 健康度检查表 */
+.check-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.check-row {
+  display: flex; align-items: flex-start; gap: var(--space-2);
+  padding: var(--space-2); border-radius: var(--md-radius-m);
+  background: var(--md-surface-container); color: var(--down);
+}
+.check-row--bad { color: var(--md-error); }
+.check-row__body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.check-row__label { color: var(--text-primary); font-size: 13px; font-weight: 600; }
+.check-row__detail { color: var(--text-secondary); font-size: 12px; }
+.check-row__fix { color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+
+/* 模型与连接 */
+.tier-row { padding: var(--space-2) 0; display: flex; flex-direction: column; gap: 6px; }
+.tier-row + .tier-row { border-top: 1px solid var(--border-subtle); }
+.tier-row__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.tier-field { display: flex; align-items: center; gap: var(--space-3); color: var(--text-secondary); font-size: 13px; }
+.tier-field > span { flex: 0 0 72px; }
+.probe-result { font-size: 12px; }
+.probe-ok { color: var(--down); }
+.probe-bad { color: var(--md-error); }
 
 @media (max-width: 768px) {
   .settings__col { padding: var(--space-3) var(--space-3) var(--space-6); }

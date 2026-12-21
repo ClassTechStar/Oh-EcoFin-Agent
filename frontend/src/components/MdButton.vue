@@ -17,6 +17,8 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   block?: boolean
   small?: boolean
+  /** 硬底边主按钮（方案 §9）：4px 硬底边 + 50ms 按压，用于「继续 / 收录 / 测试连接」 */
+  hard?: boolean
   type?: 'button' | 'submit'
 }>(), {
   variant: 'filled',
@@ -24,6 +26,7 @@ const props = withDefaults(defineProps<{
   loading: false,
   block: false,
   small: false,
+  hard: false,
   type: 'button',
 })
 
@@ -31,7 +34,10 @@ const emit = defineEmits<{ (e: 'click', ev: MouseEvent): void }>()
 
 const cls = computed(() => [
   'md-btn', `md-btn--${props.variant}`,
-  { 'md-btn--block': props.block, 'md-btn--small': props.small, 'md-btn--loading': props.loading },
+  {
+    'md-btn--block': props.block, 'md-btn--small': props.small,
+    'md-btn--loading': props.loading, 'md-btn--hard': props.hard,
+  },
 ])
 
 function onClick(ev: MouseEvent) {
@@ -97,6 +103,24 @@ function onClick(ev: MouseEvent) {
 .md-btn--text { background: transparent; color: var(--md-primary); padding-inline: var(--space-3); }
 .md-btn--text:hover:not(:disabled) { background: var(--accent-50); }
 .md-btn--text:disabled { color: var(--md-disabled-content); background: transparent; }
+
+/* 硬底边主按钮（方案 §9 button.primary.hard）：4px 底边 + 50ms 按压下沉；减少动态偏好下立即完成 */
+.md-btn--hard {
+  border-radius: var(--md-radius-m, 12px);
+  box-shadow: 0 4px 0 var(--md-hard-edge, color-mix(in srgb, var(--md-primary) 55%, #000));
+  transition-duration: 50ms;
+}
+.md-btn--hard:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 0 0 transparent;
+  transition-duration: 50ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .md-btn--hard, .md-btn--hard:active:not(:disabled) { transition: none; }
+}
+/* 长辈模式：硬底边按钮高度同步放大（三端同源，见 base.css 的 .elder-mode） */
+:global(html.elder-mode .md-btn--hard) { height: 56px; padding-block: 16px; }
+:global(html.elder-mode .md-btn--hard.md-btn--small) { height: 44px; }
 
 .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

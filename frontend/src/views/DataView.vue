@@ -136,15 +136,27 @@ async function run() {
 }
 
 function draftBlocks() {
-  return draft.value.map(item => ({
-    type: 'analysis',
-    title: item.title,
-    dataset_id: item.dataset_id,
-    datasetName: item.datasetName,
-    module: item.module,
-    params: item.params,
-    version: item.version
-  }))
+  return draft.value.map(item => {
+    // 抽取块（方案 §4）：原样透传，不被分析块的字段映射丢弃
+    if (item.type === 'extraction') {
+      return {
+        type: 'extraction',
+        title: item.title,
+        doc_id: item.doc_id,
+        sha: item.sha,
+        points: item.points
+      }
+    }
+    return {
+      type: 'analysis',
+      title: item.title,
+      dataset_id: item.dataset_id,
+      datasetName: item.datasetName,
+      module: item.module,
+      params: item.params,
+      version: item.version
+    }
+  })
 }
 
 async function loadDraft() {
@@ -488,7 +500,11 @@ onMounted(async () => {
           <span class="draft-index num">{{ index + 1 }}</span>
           <div class="draft-main">
             <strong>{{ item.title }}</strong>
-            <span class="muted">{{ item.datasetName }} · {{ item.module }}</span>
+            <span class="muted">
+              {{ item.type === 'extraction'
+                ? `文档抽取 · ${item.points?.length || 0} 条要点`
+                : `${item.datasetName} · ${item.module}` }}
+            </span>
           </div>
           <button class="draft-remove" @click="removeDraft(index)">移除</button>
         </div>

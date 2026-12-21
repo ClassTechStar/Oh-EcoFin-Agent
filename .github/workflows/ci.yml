@@ -78,6 +78,8 @@ jobs:
           ruff check backend scripts eval tests desktop
       - name: 三端能力矩阵门禁（矩阵 / README / 装配对拍）
         run: python scripts/verify_capability_matrix.py
+      - name: 健康度检查表冒烟（§7.2，与设置页同一张表；CI 无密钥故声明 key.primary 为预期红）
+        run: python scripts/health.py --hermetic --expect-red key.primary
       - name: 复杂度预算棘轮（复杂度 / 嵌套 / 跨度基线只缩不涨）
         run: python scripts/verify_complexity_budget.py
       - name: 依赖许可证扫描（GPL 冲突门禁）

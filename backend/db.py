@@ -255,6 +255,33 @@ CREATE TABLE IF NOT EXISTS dataset_versions(
   path TEXT,
   created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS documents(
+  id TEXT PRIMARY KEY,
+  name TEXT,
+  sha256 TEXT,
+  pages INTEGER,
+  chars INTEGER,
+  text_layer INTEGER,
+  source TEXT,
+  manifest_json TEXT,
+  path TEXT,
+  created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS candidate_points(
+  id TEXT PRIMARY KEY,
+  doc_id TEXT,
+  kind TEXT,
+  text TEXT,
+  value REAL,
+  unit TEXT,
+  quote TEXT,
+  page INTEGER,
+  char_start INTEGER,
+  char_end INTEGER,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT,
+  updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS query_audit(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   dataset_ids_json TEXT,
@@ -403,6 +430,8 @@ CREATE INDEX IF NOT EXISTS idx_instruments_asset ON instruments(asset_class, lis
 CREATE INDEX IF NOT EXISTS idx_instruments_industry ON instruments(industry);
 CREATE INDEX IF NOT EXISTS idx_aliases_alias ON instrument_aliases(alias);
 CREATE INDEX IF NOT EXISTS idx_dataset_versions_dataset ON dataset_versions(dataset_id, version);
+CREATE INDEX IF NOT EXISTS idx_documents_created ON documents(created_at);
+CREATE INDEX IF NOT EXISTS idx_candidate_points_doc ON candidate_points(doc_id, status);
 CREATE INDEX IF NOT EXISTS idx_query_audit_created ON query_audit(created_at);
 CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at);
 CREATE INDEX IF NOT EXISTS idx_report_files_report ON report_files(report_id);

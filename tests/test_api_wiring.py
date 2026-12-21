@@ -20,6 +20,9 @@ from backend.api.agent import wire_agent
 from backend.api.audit import wire_audit
 from backend.api.core import CoreDeps, wire_core
 from backend.api.data import wire_data
+from backend.api.documents import wire_documents
+from backend.api.extraction import wire_extraction
+from backend.api.llm import wire_llm
 from backend.api.reports import wire_reports
 from backend.api.routing import assemble
 from backend.api.trading import wire_trading
@@ -43,25 +46,45 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
         ],
         "/api/health",
     ),
+    "llm": (
+        lambda ctx, settings: wire_llm(ctx, settings, CoreDeps(
+            load_key=lambda *a, **k: "", missing_required_keys=lambda *a, **k: [],
+            loopback_clients=lambda: frozenset({"testclient"}))),
+        ["health_checks", "llm_presets", "llm_test", "llm_config", "save_llm_config"],
+        "/api/llm/presets",
+    ),
     "data": (
         wire_data,
         [
             "catalog_search", "catalog_stats", "catalog_instrument", "catalog_import",
             "dataset_list", "dataset_upload", "dataset_detail", "dataset_versions",
             "dataset_profile",
-            "query_tables", "run_query", "query_audit",
+            "query_tables", "run_query", "query_audit", "query_assist",
             "sandbox_status", "sandbox_run", "sandbox_runs", "sandbox_run_detail",
             "sandbox_run_file",
             "analysis_modules", "analysis_run",
         ],
         "/api/analysis/modules",
     ),
+    "documents": (
+        wire_documents,
+        ["document_list", "document_upload", "document_paste",
+         "document_detail", "document_pages"],
+        "/api/documents",
+    ),
+    "extraction": (
+        wire_extraction,
+        ["edit_candidate", "delete_candidate", "reextract_candidate",
+         "extraction_limits", "extract", "list_candidates", "approve"],
+        "/api/extraction/limits",
+    ),
     "agent": (
         wire_agent,
         [
             "submit_feedback", "feedback_summary", "cost_summary",
-            "memory_attribution_stats", "decision_history",
-            "chat_stream", "chat", "resume", "debate_detail", "debate_resume",
+            "memory_attribution_stats", "decisions_calendar", "decision_history",
+            "chat_stream", "chat", "resume", "chat_step", "cost_preview",
+            "debate_detail", "debate_resume",
             "create_research_job", "research_job_events", "cancel_research_job",
         ],
         "/api/feedback/summary",

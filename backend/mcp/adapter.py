@@ -19,6 +19,7 @@ from backend.analysis.service import AnalysisService
 from backend.audit.service import AuditService
 from backend.catalog.store import CatalogStore
 from backend.config import Settings
+from backend.datasets.documents import DocumentService, document_summary
 from backend.datasets.service import DatasetService
 from backend.db import Database
 from backend.engine.prompts import DISCLAIMER
@@ -38,7 +39,7 @@ from backend.tools.data import (
 READONLY_TOOLS = (
     "catalog_search", "dataset_list", "dataset_profile",
     "analysis_modules", "analysis_run", "sql_query",
-    "report_get", "report_verify", "decisions_get",
+    "report_get", "report_verify", "decisions_get", "documents_list",
 )
 
 
@@ -90,6 +91,7 @@ PROVIDERS = {
     "report_get": "report_store",
     "report_verify": "report_store",
     "decisions_get": "decision_store",
+    "documents_list": "document_store",
 }
 VALID_GRADES = ("L1", "L2", "L3", "L4")
 
@@ -122,6 +124,8 @@ class McpAdapter:
         self.tools = DataTools(catalog, datasets, query, analysis, reports)
         self.datasets = datasets
         self.reports = reports
+        # 方案 §11：MCP 只加只读 documents_list；抽取（写入类）与任何密钥均不暴露
+        self.documents = DocumentService(db, settings)
         self.db = db
         snapshot_dir = str(db.path.parent / "decisions") if getattr(db, "path", None) else "data/cache/decisions"
         self.decisions = DecisionStore(db, snapshot_dir)
@@ -139,6 +143,7 @@ class McpAdapter:
             "report_get": self.report_get,
             "report_verify": self.report_verify,
             "decisions_get": self.decisions_get,
+            "documents_list": self.documents_list,
         }
         descriptions = {
             "catalog_search": "检索标的目录（代码/名称/行业/交易所），不返回行情。",
@@ -152,6 +157,7 @@ class McpAdapter:
             "report_verify": "按哈希校验报告/块/产物文件是否存在且一致（只读）。",
             "decisions_get": "按股票代码读取已结算的历史决策与反思（只读，仅已结算）。"
                              "不构成投资建议。",
+            "documents_list": "列出已入库文档（doc_id/名称/页数/sha256，只读，不含正文与抽取写入）。",
         }
         schemas = {
             "catalog_search": self._schema(CatalogSearchParams),
@@ -163,6 +169,7 @@ class McpAdapter:
             "report_get": self._schema(ReportGetParams),
             "report_verify": self._schema(ReportVerifyParams),
             "decisions_get": self._schema(DecisionsGetParams),
+            "documents_list": {"type": "object", "properties": {}},
         }
         assert all(name in handlers for name in READONLY_TOOLS)
         return [{
@@ -355,6 +362,16 @@ class McpAdapter:
             "disclaimer": DISCLAIMER,
         }
 
+    def documents_list(self) -> dict:
+        """只读列出已入库文档摘要（方案 §11：MCP 只加只读 documents_list，不暴露抽取写入）。"""
+        rows = [document_summary(item) for item in self.documents.list()]
+        return {
+            "ok": True,
+            "documents": rows,
+            "count": len(rows),
+            "disclaimer": DISCLAIMER,
+        }
+
     @staticmethod
     def _is_network_tool(name: str) -> bool:
         return name in OPEN_WORLD_TOOLS
@@ -400,7 +417,8 @@ class McpAdapter:
         if name not in READONLY_TOOLS:
             raise ValueError(f"MCP 未暴露工具: {name}")
         extra = {"report_get": self.report_get, "report_verify": self.report_verify,
-                 "decisions_get": self.decisions_get}
+                 "decisions_get": self.decisions_get,
+                 "documents_list": self.documents_list}
         handler = extra.get(name) or getattr(self.tools, name)
         args = arguments or {}
         is_network = self._is_network_tool(name)

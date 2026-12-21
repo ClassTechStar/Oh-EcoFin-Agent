@@ -56,6 +56,13 @@ class DecisionStore:
             "SELECT id, symbol, verdict, thesis_digest, data_as_of, horizon_days,"
             " snapshot_path, created_at FROM decisions WHERE settled IS NULL")
 
+    def for_calendar(self, limit: int = 1000) -> list[dict]:
+        """结算日历数据源：已结算与未结算决策都参与（方案 §8 按 T+N 到期日归档）。"""
+        return self.db.query(
+            "SELECT id, symbol, verdict, data_as_of, horizon_days, settled,"
+            " settled_at, created_at FROM decisions ORDER BY id DESC LIMIT ?",
+            (int(limit),))
+
     def mark_settled(self, decision_id: int, settled_return: float,
                      reflection: str | None) -> None:
         self.db.execute(

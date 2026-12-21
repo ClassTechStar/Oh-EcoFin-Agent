@@ -176,6 +176,10 @@ class AuditService:
 
     def get(self, report_id: str) -> dict:
         data = self.store.get(report_id)
+        # 审计页区分两类引用（方案 §4.4）：数字来自工具 / 文本来自文档（页码）
+        for item in data["evidence"]:
+            item["kind"] = ("document" if str(item.get("source", "")).startswith("document:")
+                            else "tool")
         return {**data, **self.store.summary(report_id)}
 
     @staticmethod
@@ -199,4 +203,22 @@ class AuditService:
                     problems.append(f"块 {block_id} 缺少 sql_hash")
                 if not source.get("result_hash"):
                     problems.append(f"块 {block_id} 缺少 result_hash")
+            elif block.get("type") == "extraction":
+                problems.extend(AuditService._check_extraction(block, source))
+        return problems
+
+    @staticmethod
+    def _check_extraction(block: dict, source: dict) -> list[str]:
+        """抽取块只校验「定位可解析」与文档 sha，不校验「数字等于工具返回」（§4.4）。"""
+        block_id = block.get("id")
+        problems: list[str] = []
+        if not source.get("doc_sha256"):
+            problems.append(f"块 {block_id} 缺少文档 sha256")
+        if not source.get("result_hash"):
+            problems.append(f"块 {block_id} 缺少 result_hash")
+        for index, point in enumerate(block.get("points") or [], start=1):
+            if not point.get("quote"):
+                problems.append(f"块 {block_id} 要点 {index} 缺少 quote")
+            elif point.get("page") is None or point.get("char_start") is None:
+                problems.append(f"块 {block_id} 要点 {index} 定位不可解析")
         return problems
