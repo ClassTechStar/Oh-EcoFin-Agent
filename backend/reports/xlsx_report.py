@@ -179,6 +179,10 @@ def _source_text(block: dict) -> str:
     if source.get("type") == "sql":
         return (f"来源：SQL 只读查询 · sql_hash {source.get('sql_hash')}"
                 f" · result_hash {source.get('result_hash')}")
+    if source.get("type") == "extraction":
+        return (f"来源：文本证据 · 文档 {source.get('doc_name')}"
+                f" · sha256 {str(source.get('doc_sha256'))[:16]}…"
+                f" · result_hash {source.get('result_hash')}")
     return "来源：叙述文本（非统计证据）"
 
 
@@ -255,6 +259,12 @@ def render_xlsx(spec: dict, report_dir: Path) -> Path:
         elif block["type"] == "sql":
             row = _write_table(ws, row, block.get("columns") or [],
                                block.get("rows") or [], limit)
+        elif block["type"] == "extraction":
+            row = _write_table(
+                ws, row, ["类型", "要点", "数值", "单位", "原文引用", "页码"],
+                [[p.get("kind"), p.get("text"), p.get("value"), p.get("unit"),
+                  p.get("quote"), p.get("page")] for p in block.get("points") or []],
+                limit)
         else:
             table = (block.get("data") or {}).get("table") or {}
             row = _write_table(ws, row, table.get("columns") or [],

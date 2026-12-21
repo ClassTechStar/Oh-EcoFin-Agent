@@ -56,6 +56,49 @@ class SandboxRunRequest(BaseModel):
     dataset_ids: list[str] = Field(default_factory=list, max_length=5)
 
 
+class SqlAssistRequest(BaseModel):
+    """SQL 修正回路（方案 §11）：自然语言 → 规则校验 → 可选 AI 修正一次，只出候选不执行。"""
+
+    question: str = Field(..., min_length=1, max_length=2000)
+    dataset_id: str = Field("", max_length=64)
+    previous_sql: str = Field("", max_length=20000)
+    error: str = Field("", max_length=1000)
+
+
+def register_query_assist_route(router: APIRouter, ctx: AppContext,
+                                settings: Settings) -> None:
+    """SQL 修正回路（方案 §11）：规则校验先、AI 修正后（最多一次）、展示 diff。
+
+    只返回候选 SQL，绝不执行；用户确认 diff 后显式调用 POST /api/query。
+    """
+
+    @router.post("/api/query/assist")
+    async def query_assist(req: SqlAssistRequest):
+        from backend.query.fixer import rule_check, suggest_sql
+
+        table_map = ctx.datasets.table_map()
+        if req.dataset_id:
+            table_map = {name: info for name, info in table_map.items()
+                         if info["dataset_id"] == req.dataset_id}
+        max_rows = int(settings.datasets.query_max_rows)
+        if req.previous_sql:
+            problems = rule_check(req.previous_sql, list(table_map), max_rows)
+            if not problems:
+                return {"sql": req.previous_sql, "explanation": "上一次 SQL 已通过规则校验，无需修正",
+                        "valid": True, "problems": [], "diff": "", "rule_only": True,
+                        "executed": False, "disclaimer": DISCLAIMER}
+        if ctx.gateway is None:
+            raise HTTPException(status_code=503, detail={
+                "code": "llm_unavailable", "message": "LLM 网关未就绪",
+                "hint": "先在设置页配置模型并经 /api/llm/test 测试连接"})
+        result = await suggest_sql(
+            ctx.gateway, req.question, table_map, previous_sql=req.previous_sql,
+            error=req.error, max_rows=max_rows)
+        return {**result, "rule_only": False, "executed": False,
+                "note": "候选 SQL 尚未执行；确认 diff 后请显式调用 POST /api/query",
+                "disclaimer": DISCLAIMER}
+
+
 def wire_data(ctx: AppContext, settings: Settings) -> RouteTable:
     """装配数据域：不碰全局，只读取传入的依赖并返回路由表。"""
     router = APIRouter()
@@ -192,6 +235,8 @@ def wire_data(ctx: AppContext, settings: Settings) -> RouteTable:
     async def query_audit(limit: int = Query(50, ge=1, le=500)):
         rows = await asyncio.to_thread(ctx.query_audit.recent, limit)
         return {"audit": rows, "disclaimer": DISCLAIMER}
+
+    register_query_assist_route(router, ctx, settings)
 
     # ---------- P3 自由代码隔离沙箱 ----------
 

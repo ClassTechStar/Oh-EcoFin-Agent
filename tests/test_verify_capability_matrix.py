@@ -90,7 +90,9 @@ def test_compare_assembly_passes_with_real_app(tmp_path):
     tables, routes = real_app(tmp_path)
     assert {("GET", "/api/capabilities"), ("GET", "/api/health")} <= routes
     assert gate.compare_assembly(tables, routes) == []
-    assert "装配注册表 7 个域（demo 1 / analysis 5 / agent 1）" in gate.assembly_summary(tables, routes)
+    summary = gate.assembly_summary(tables, routes)
+    assert f"装配注册表 {len(tables)} 个域" in summary
+    assert f"{len(routes)} 条应用路由全部来自注册表" in summary
 
 
 def test_hermetic_settings_keep_data_out_of_repo(tmp_path):

@@ -39,6 +39,27 @@ class SessionStream:
     _buffer: deque[SSEEvent] = field(default_factory=deque)
     _subscribers: list[asyncio.Queue] = field(default_factory=list)
     persist_fn: Any = None  # callable(event, payload) → 异步落库（断线重连兜底）
+    _step_future: Any = None  # 逐步确认（方案 §6.1）：等待「继续 / 停止并出阶段小结」决定
+
+    def open_step(self) -> asyncio.Future:
+        """打开一次逐步确认挂起，返回等待决定的 Future。"""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:  # 同步上下文（测试直接构造挂起）兜底
+            loop = asyncio.new_event_loop()
+        self._step_future = loop.create_future()
+        return self._step_future
+
+    def decide_step(self, action: str) -> bool:
+        """注入决定（continue / stop）；没有挂起时返回 False。"""
+        future = self._step_future
+        if future is None or future.done():
+            return False
+        future.set_result(str(action or "continue"))
+        return True
+
+    def has_step(self) -> bool:
+        return self._step_future is not None and not self._step_future.done()
 
     def next_id(self) -> int:
         nid = self._next_id

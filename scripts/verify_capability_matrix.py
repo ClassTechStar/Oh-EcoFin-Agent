@@ -142,6 +142,7 @@ def hermetic_settings(tmp_dir: str):
     s.catalog.dir = str(Path(tmp_dir) / "catalog")
     s.datasets.dir = str(Path(tmp_dir) / "datasets")
     s.datasets.workspace_dir = str(Path(tmp_dir) / "workspaces")
+    s.documents.dir = str(Path(tmp_dir) / "documents")
     s.reports.dir = str(Path(tmp_dir) / "reports")
     s.sandbox.dir = str(Path(tmp_dir) / "sandbox")
     s.cassette_dir = str(Path(tmp_dir) / "cassettes")

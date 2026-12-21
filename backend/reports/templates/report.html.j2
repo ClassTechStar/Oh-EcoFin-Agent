@@ -37,6 +37,19 @@
   tr.citation-l4 { color: #8a939c; }
   tr.citation-l4 .citation-text { color: #8a939c; }
   .citation-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .quotes { display: flex; flex-direction: column; gap: 10px; }
+  .quote-card { border: 1px solid #e3e8ed; border-radius: 8px; padding: 10px 12px; background: #fafbfc; }
+  .quote-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .kind { border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; background: #eef1f4; color: #44515d; }
+  .kind-figure { background: #e7f3ee; color: #176b4d; }
+  .kind-risk { background: #fdeeed; color: #a03226; }
+  .point-text { font-weight: 600; }
+  .page { margin-left: auto; font-size: 11px; color: #7a8590; }
+  .quote {
+    margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid #4f7cac;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: #fff;
+  }
   .appendix { margin-top: 40px; page-break-before: always; }
   .appendix table { font-size: 10.5px; }
   .disclaimer { margin-top: 32px; padding: 12px 14px; border-radius: 8px; background: #f6f7f9; color: #5f6b76; font-size: 12px; }
@@ -91,6 +104,21 @@
   {% elif block.type == 'sql' %}
     {{ table(block.columns, block.rows, spec.max_table_rows) }}
     {% if block.truncated %}<p class="note">结果已按上限截断，共 {{ block.row_count }} 行。</p>{% endif %}
+  {% elif block.type == 'extraction' %}
+    <div class="quotes">
+      {% for p in block.points %}
+      <div class="quote-card">
+        <div class="quote-head">
+          <span class="kind kind-{{ p.kind }}">{{ p.kind }}</span>
+          <span class="point-text">{{ p.text }}</span>
+          <span class="page">第 {{ p.page }} 页</span>
+        </div>
+        <blockquote class="quote">{{ p.quote }}</blockquote>
+        {% if p.value is not none %}<p class="note">数值：{{ p.value }}{{ p.unit }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <p class="note">文本证据：来自文档「{{ block.doc_name }}」· sha256 {{ block.sha[:16] }}… · quote 逐字可回原文。</p>
   {% else %}
     {{ table(block.data.table.columns, block.data.table.rows, spec.max_table_rows) }}
     {% if block.chart_image and chart_images.get(block.id) %}
@@ -113,6 +141,9 @@
     {% if block.source.chart_spec_hash %}· chart_spec {{ block.source.chart_spec_hash }}{% endif %}
     {% elif block.source.type == 'sql' %}
     SQL 只读查询 · sql_hash {{ block.source.sql_hash }}
+    · result_hash {{ block.source.result_hash }}
+    {% elif block.source.type == 'extraction' %}
+    文本证据 · 文档 {{ block.source.doc_name }} · sha256 {{ block.source.doc_sha256[:16] }}…
     · result_hash {{ block.source.result_hash }}
     {% else %}
     叙述文本（非统计证据，数字审计见 M7）

@@ -14,8 +14,9 @@ from backend.app import AppContext, create_app
 from scripts.verify_capability_matrix import hermetic_settings
 
 DOMAIN_ORDER = [
-    ("core", DEMO), ("data", ANALYSIS), ("agent", "agent"),
-    ("trading", ANALYSIS), ("advisor", ANALYSIS), ("reports", ANALYSIS), ("audit", ANALYSIS),
+    ("core", DEMO), ("llm", DEMO), ("data", ANALYSIS), ("documents", ANALYSIS),
+    ("extraction", ANALYSIS), ("agent", "agent"), ("trading", ANALYSIS),
+    ("advisor", ANALYSIS), ("reports", ANALYSIS), ("audit", ANALYSIS),
 ]
 NO_KEY_DEPS = CoreDeps(
     load_key=lambda *args, **kwargs: "",
@@ -52,9 +53,11 @@ def test_mounted_domains_rejects_duplicate_names(tables):
 
 
 @pytest.mark.parametrize(("upto", "expected"), [
-    (DEMO, ["core"]),
-    (ANALYSIS, ["core", "data", "trading", "advisor", "reports", "audit"]),
-    ("agent", ["core", "data", "agent", "trading", "advisor", "reports", "audit"]),
+    (DEMO, ["core", "llm"]),
+    (ANALYSIS, ["core", "llm", "data", "documents", "extraction",
+                "trading", "advisor", "reports", "audit"]),
+    ("agent", ["core", "llm", "data", "documents", "extraction", "agent",
+               "trading", "advisor", "reports", "audit"]),
 ])
 def test_tables_up_to_filters_by_stage_and_keeps_order(tables, upto, expected):
     assert [table.name for table in tables_up_to(tables, upto)] == expected
@@ -82,8 +85,8 @@ def test_assembling_up_to_a_stage_mounts_exactly_its_tables(tables, upto):
 SLOTS = {
     "core": ["db", "adb", "calendar", "hub", "secret_store", "updater"],
     "data": ["data_provider", "snapshot", "precompute", "hithink_provider", "market", "sessions",
-             "decisions", "optimizer", "catalog", "datasets", "query", "analysis", "audit",
-             "reports", "sandbox", "data_tools"],
+             "decisions", "optimizer", "catalog", "datasets", "documents", "query", "analysis",
+             "audit", "reports", "sandbox", "data_tools"],
     "execution": ["signal_store", "broker", "exec_store", "router", "paper_open_equity",
                   "live_gateway", "registry", "run_store", "tool_store"],
 }

@@ -6,6 +6,23 @@
 > 平台：Windows 桌面端（pywebview）+ Android（Capacitor + Chaquopy 内嵌 Python 后端，**APK 独立运行无需电脑**）+ 浏览器，**一套前端三端可达**。
 > 当前版本：**v1.1.6**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.6)）。
 
+**六段式导航**（新用户按这六段读，30 秒找到要看的章节）：
+[快速开始](#快速开始双端安装包推荐) ·
+[工作流](#完整使用工作流) ·
+[配置](#模型与密钥绑定) ·
+[数据](#数据基座m1m3) ·
+[红线](#关键红线验收口径) ·
+[排障](#故障排查与诊断日志)
+
+| 段落 | 读什么 |
+|---|---|
+| **快速开始** | 下载双端安装包、填 API Key、三端启动方式 |
+| **工作流** | 配置 → 数据 → 对话 → 分析 → 报告 → 审计 的端到端旅程 |
+| **配置** | 模型与密钥绑定、厂商预设表（智谱/DeepSeek/Qwen/Moonshot/自定义）、测试连接与健康度检查表 |
+| **数据** | 标的目录、数据集快照、只读 SQL、文档入库（PDF/TXT/MD/HTML）与文本抽取块 |
+| **红线** | 四条铁律、合规边界、实盘双保险、证据账本与 G1–G5 |
+| **排障** | 启动失败、端口占用、缺密钥、诊断包导出与日志定位 |
+
 ## 快速开始：双端安装包（推荐）
 
 无需配置 Python/Node 环境，下载即用：
@@ -68,6 +85,21 @@ Windows 安装版可一键下载 → SHA-256 校验 → 静默覆盖安装 → �
 | **数据分析** | 数据集导入 → 描述/缺失/相关/趋势/分组/漏斗/A-B 七个确定性模块 → 可复现 ECharts 图表 → PNG/HTML 导出 |
 | **报告导出** | 分析/SQL/文本块 → 可复现 report spec → HTML/Word/Excel，图表与数字均带数据集 sha 和结果哈希 |
 | **可信审计** | 证据账本 + 数字抽取/比对 + G1–G5 闸门 + 重跑对比；缺证据报告直接阻断 |
+
+## 深度优化新增能力（v1.1.6+）
+
+| 能力 | 入口 | 要点 |
+|---|---|---|
+| **厂商预设 + 测试连接** | 设置页「模型与连接」；`GET /api/llm/presets` · `POST /api/llm/test` · `PUT /api/llm/config` | 智谱 / DeepSeek / Qwen / Moonshot / 自定义 OpenAI 兼容；换预设不改密钥名（`glm_key`/`deepseek_key` 兼容旧库）；测试连接返回模型名与延迟，失败给 `code/message/hint` |
+| **健康度检查表** | 设置页顶部；`GET /api/health/checks`；`python scripts/health.py` | 声明式 5 项（key.primary / snapshot.fresh / evidence.ledger / cost.headroom / mcp.available），每项一句话现状 + 一句话「怎么修」；CI 同表冒烟 |
+| **文档入库** | 「数据 → 文档」；`POST /api/documents` · `POST /api/documents/text`；Android 分享（`ACTION_SEND`/`SEND_MULTIPLE`）、桌面拖拽/粘贴 | PDF/TXT/MD/HTML → 不可变快照 + manifest + sha256；PDF 只走文本层，扫描件明确拒绝（不做 OCR） |
+| **文本抽取块** | 「数据 → 抽取预览」；`POST /api/extraction/{doc_id}/extract` · `POST /api/extraction/{doc_id}/approve` | LLM 严格 JSON → 规则校验（quote 逐字可定位、value 在 quote 内、去重、≤20、禁语）→ 预览（编辑/删除/重抽）→ 收录到报告草稿；零条不可收录 |
+| **报告 extraction 块** | 草稿生成报告；`POST /api/reports` | 新块类型 `extraction`；导出 HTML/Word/Excel 附「文档名 + 页 + sha」引用；审计区分「数字来自工具 / 文本来自文档」 |
+| **逐步确认 + 成本预览** | 对话页底部「逐步确认」开关；`POST /api/chat/step` · `GET /api/cost/preview` | 每轮工具结束后暂停，展示工具调用/来源摘要/成本累计；「继续」或「停止并出阶段小结」 |
+| **视图保活 + 错误边界** | 前端 `App.vue` / `main.ts` | 访问过的视图进 `<KeepAlive>`（Chat 由模块级会话 store 兜底）；渲染错误 / `window.onerror` / `unhandledrejection` → 兜底页（错误文本 + 重试 + 导出诊断包） |
+| **结算日历** | 「决策记忆 → 结算日历」；`GET /api/decisions/calendar` | 格 = 交易日，标 T+N 到期数；到期未结算 / 已结算盈亏着色；到期前一日顶部提醒；月度复盘完成率勋章默认关、不排行 |
+| **SQL 修正回路** | `POST /api/query/assist` | 规则先（只读单句 / 表白名单 / 行数上限）→ 可选 AI 修正一次 → 展示 unified diff；接口只出候选不执行，确认后走 `POST /api/query` |
+| **MCP 只读数据面** | `scripts/mcp_server.py` | 暴露 10 个只读工具（新增 `documents_list`）；抽取写入与任何密钥不暴露 |
 
 ## 数据基座（M1–M3）
 

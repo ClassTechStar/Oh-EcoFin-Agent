@@ -23,6 +23,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- 分享接收（方案 §5）：微信/浏览器等分享研报 → 同一「文档」导入页预填。
+                 MIME 白名单与 backend/datasets/documents.py 的 DOCUMENT_SUFFIXES 同源，
+                 由 scripts/verify_share_intent.py 校验一致；不收 */* 通配。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/markdown" />
+            </intent-filter>
+
         </activity>
 
         <provider

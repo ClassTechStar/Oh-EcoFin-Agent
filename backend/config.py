@@ -5,12 +5,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
 import yaml
 from pydantic import Field
 
+from backend.engine.presets import OVERRIDE_TIERS, ProviderPreset, get_preset
 from backend.platform import is_android
 
 if is_android():
@@ -29,9 +31,53 @@ else:
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_FILE = PROJECT_ROOT / "config.yaml"
+#: 设置页保存的厂商/端点覆盖（方案 §7.1）：优先级高于 config.yaml，低于环境变量。
+LLM_OVERRIDE_FILE = PROJECT_ROOT / "data" / "settings" / "llm.json"
+
+
+def load_llm_overrides(path: Path | None = None) -> dict:
+    """读取设置页保存的 tier 覆盖；文件缺失或损坏一律视为「无覆盖」。"""
+    target = Path(path or LLM_OVERRIDE_FILE)
+    if not target.is_file():
+        return {}
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def save_llm_overrides(payload: dict, path: Path | None = None) -> dict:
+    """落盘覆盖（调用方负责先做 normalize_overrides 校验）。"""
+    target = Path(path or LLM_OVERRIDE_FILE)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+                      encoding="utf-8")
+    return payload
+
+
+def merge_llm_overrides(data: dict, overrides: dict) -> dict:
+    """把覆盖并进待构造的 Settings 入参（只覆盖 preset/model/base_url，不动密钥名）。"""
+    llm = data.setdefault("llm", {})
+    for tier in OVERRIDE_TIERS:
+        item = (overrides or {}).get(tier)
+        if not isinstance(item, dict):
+            continue
+        for key in ("preset", "model", "base_url"):
+            value = str(item.get(key) or "").strip()
+            if value:
+                llm[f"{tier}_{key}"] = value
+    return data
+
+
+#: 代码默认模型（用于判断「用户是否显式覆盖」之外的展示名回落）。
+_DEFAULT_MODELS = {"primary": "glm-5.3-flash", "economy": "deepseek-flash"}
 
 
 class LLMConfig(BaseSettings):
+    #: tier → 厂商预设 id（方案 §7.1）：未显式覆盖 model/base_url 时由预设提供。
+    primary_preset: str = "zhipu"
+    economy_preset: str = "deepseek"
     primary_model: str = "glm-5.3-flash"
     economy_model: str = "deepseek-flash"
     primary_base_url: str = "https://open.bigmodel.cn/api/paas/v4"
@@ -40,6 +86,7 @@ class LLMConfig(BaseSettings):
     primary_display_name: str = "GLM-5.3-Flash"
     economy_display_name: str = "DeepSeek-V4.1-Flash"
     #: 密钥绑定：tier → 密钥名（对应 FINAGENT_* 环境变量 / keyring 字段 / 加密库字段）
+    #: 换预设不改密钥名，旧库与旧环境变量继续可用。
     primary_key_name: str = "glm_key"
     economy_key_name: str = "deepseek_key"
     timeout_seconds: int = 60
@@ -49,26 +96,49 @@ class LLMConfig(BaseSettings):
     debate_score_threshold: float = 0.5
     daily_cost_cap_cny: float = 20.0
 
+    def _explicit_fields(self) -> set[str]:
+        """显式设置过的字段名（config.yaml / 环境变量 / 构造参数）。
+
+        pydantic v2 用 ``model_fields_set``，Android 形态的 v1 兼容层只有 ``__fields_set__``。
+        """
+        fields = getattr(self, "model_fields_set", None)
+        if fields is None:
+            fields = getattr(self, "__fields_set__", ())
+        return set(fields or ())
+
+    def _tier_binding(self, tier: str) -> dict[str, str]:
+        """tier → 绑定：显式配置优先，其次取预设，最后回落到代码默认值。"""
+        explicit = self._explicit_fields()
+        preset: ProviderPreset | None = get_preset(getattr(self, f"{tier}_preset"))
+        model = getattr(self, f"{tier}_model")
+        base_url = getattr(self, f"{tier}_base_url")
+        display_name = getattr(self, f"{tier}_display_name")
+        if preset is not None and not preset.custom:
+            if f"{tier}_model" not in explicit and preset.models:
+                model = preset.models[0]
+            if f"{tier}_base_url" not in explicit and preset.base_url:
+                base_url = preset.base_url
+        # 换预设后未显式改展示名时，用模型 id 兜底，避免界面继续显示旧厂商名。
+        if f"{tier}_display_name" not in explicit and model != _DEFAULT_MODELS[tier]:
+            display_name = model
+        return {
+            "model": model,
+            "display_name": display_name,
+            "base_url": base_url,
+            "key_name": getattr(self, f"{tier}_key_name"),
+            "preset": preset.id if preset else "custom",
+            "preset_label": preset.label if preset else "自定义（OpenAI 兼容）",
+            "key_help_url": preset.key_help_url if preset else "",
+        }
+
     def bindings(self) -> dict[str, dict[str, str]]:
-        """tier → 模型绑定（model id / 展示名 / base_url / 密钥名）。
+        """tier → 模型绑定（model id / 展示名 / base_url / 密钥名 / 预设）。
 
         新增或调整模型关联只改这里（或在 config.yaml 覆盖对应字段），
         网关、密钥加载与 /api/llm/bindings 均从此派生。
         """
-        return {
-            "primary": {
-                "model": self.primary_model,
-                "display_name": self.primary_display_name,
-                "base_url": self.primary_base_url,
-                "key_name": self.primary_key_name,
-            },
-            "economy": {
-                "model": self.economy_model,
-                "display_name": self.economy_display_name,
-                "base_url": self.economy_base_url,
-                "key_name": self.economy_key_name,
-            },
-        }
+        return {tier: self._tier_binding(tier) for tier in ("primary", "economy")}
+
 
 
 class DataConfig(BaseSettings):
@@ -152,6 +222,17 @@ class DatasetConfig(BaseSettings):
     query_max_rows: int = 100_000
     query_timeout_seconds: int = 30
     profile_sample_rows: int = 5
+
+
+class DocumentsConfig(BaseSettings):
+    """文档入库（方案 §5/§11）：PDF/TXT/MD/HTML 不可变快照 + 按页定位。"""
+
+    dir: str = str(PROJECT_ROOT / "data" / "documents")
+    max_file_mb: int = 50
+    max_pages: int = 2000
+    max_chars: int = 2_000_000
+    #: 非 PDF 文档按段落分页时每页的字符上限
+    page_chars: int = 2000
 
 
 class AnalysisConfig(BaseSettings):
@@ -265,6 +346,7 @@ class Settings(BaseSettings):
     execution: ExecutionConfig = Field(default_factory=ExecutionConfig)
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)
     datasets: DatasetConfig = Field(default_factory=DatasetConfig)
+    documents: DocumentsConfig = Field(default_factory=DocumentsConfig)
     analysis: AnalysisConfig = Field(default_factory=AnalysisConfig)
     reports: ReportsConfig = Field(default_factory=ReportsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -301,6 +383,8 @@ def load_settings() -> Settings:
     # DEMO_MODE 环境变量快捷通道（答辩日 DEMO_MODE=1）
     if os.environ.get("DEMO_MODE", "").strip() in {"1", "true", "True"}:
         data.setdefault("app", {})["demo_mode"] = True
+    # 设置页保存的厂商/端点覆盖（方案 §7.1）：换模型/自建网关不必再改代码或 config.yaml
+    data = merge_llm_overrides(data, load_llm_overrides())
     merged = Settings(**data)
     # 环境变量优先：pydantic-settings 已处理 FINAGENT_ 前缀，
     # 这里仅覆盖根级标量（嵌套字段由 init_kwargs 传入时已具最高优先级）。

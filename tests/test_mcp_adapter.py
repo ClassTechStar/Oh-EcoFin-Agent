@@ -61,8 +61,8 @@ def test_tools_list_annotations_protocol_text_and_nine_tools(adapter):
     tools = adapter.list_tools()
     names = [item["name"] for item in tools]
     assert names == list(READONLY_TOOLS)
-    assert len(tools) == 9
-    assert {"report_get", "report_verify", "decisions_get"} <= set(names)
+    assert len(tools) == 10
+    assert {"report_get", "report_verify", "decisions_get", "documents_list"} <= set(names)
     for item in tools:
         assert item["annotations"] == {"readOnlyHint": True, "openWorldHint": False}
         assert PROTOCOL_TEXT in item["description"]
@@ -73,12 +73,25 @@ def test_tools_list_annotations_protocol_text_and_nine_tools(adapter):
 async def test_readonly_reflection_blocks_write_and_trading_tools(adapter):
     for forbidden in ("report_compose", "submit_paper_order", "get_paper_account",
                       "run_backtest", "submit_research_report", "portfolio_optimize",
-                      "run_sandbox_code", "save_key"):
+                      "run_sandbox_code", "save_key",
+                      "extract", "approve", "document_upload"):
         assert forbidden not in READONLY_TOOLS
         with pytest.raises(ValueError, match="MCP 未暴露工具"):
             await adapter.call(forbidden, {})
     assert not hasattr(adapter, "report_compose")
     assert callable(adapter.tools.report_compose)  # 写工具存在于后端但不可经 MCP 调用
+
+
+async def test_documents_list_exposes_summaries_only(adapter):
+    """方案 §11：MCP 只加只读 documents_list，不暴露正文与抽取写入。"""
+    adapter.documents.import_text("营收同比增长 9.2%", name="三季报.txt", source="paste")
+    result = await adapter.call("documents_list", {})
+    assert result["ok"] is True and result["count"] == 1
+    doc = result["documents"][0]
+    assert doc["doc_id"].startswith("doc_") and doc["pages"] >= 1
+    assert "text" not in doc and "pages_text" not in doc
+    assert result["provenance"]["provider"] == "document_store"
+    assert result["not_investment_advice"] is True
 
 
 async def test_compliant_outputs_have_disclaimer_as_of_and_provenance(adapter):

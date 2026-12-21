@@ -107,6 +107,22 @@ def _add_citations(doc, citations: list[dict]) -> None:
             grade_run.font.color.rgb = MUTED_RGB
 
 
+def _add_extraction(doc, block: dict) -> None:
+    """抽取块：引用卡 = 类型徽标 + 要点 + 原文引用 + 页码（方案 §9）。"""
+    for point in block.get("points") or []:
+        head = doc.add_paragraph()
+        run = head.add_run(
+            f"[{point.get('kind')}] {point.get('text')}（第 {point.get('page')} 页）")
+        run.bold = True
+        run.font.size = Pt(10)
+        _east_asia(run)
+        quote = doc.add_paragraph()
+        quote_run = quote.add_run(str(point.get("quote") or ""))
+        quote_run.font.size = Pt(9)
+        quote_run.font.color.rgb = RGBColor(0x44, 0x51, 0x5D)
+        _east_asia(quote_run)
+
+
 def _source_line(doc, block: dict) -> None:
     source = block.get("source") or {}
     if source.get("type") == "analysis":
@@ -120,6 +136,10 @@ def _source_line(doc, block: dict) -> None:
             text += f" · chart_spec {source.get('chart_spec_hash')}"
     elif source.get("type") == "sql":
         text = (f"SQL 只读查询 · sql_hash {source.get('sql_hash')}"
+                f" · result_hash {source.get('result_hash')}")
+    elif source.get("type") == "extraction":
+        text = (f"文本证据 · 文档 {source.get('doc_name')}"
+                f" · sha256 {str(source.get('doc_sha256'))[:16]}…"
                 f" · result_hash {source.get('result_hash')}")
     else:
         text = "叙述文本（非统计证据，数字审计见 M7）"
@@ -175,6 +195,8 @@ def render_docx(spec: dict, report_dir: Path) -> Path:
                     _east_asia(run)
         elif block["type"] == "sql":
             _add_table(doc, block.get("columns") or [], block.get("rows") or [], limit)
+        elif block["type"] == "extraction":
+            _add_extraction(doc, block)
         else:
             table = (block.get("data") or {}).get("table") or {}
             _add_table(doc, table.get("columns") or [], table.get("rows") or [], limit)

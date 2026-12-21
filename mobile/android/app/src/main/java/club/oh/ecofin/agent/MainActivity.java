@@ -1,5 +1,6 @@
 package club.oh.ecofin.agent;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
 
@@ -16,8 +17,19 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // 应用内自更新（GitHub Release 检查 → APK 下载 → 系统安装器）；须在 super.onCreate 之前注册
         registerPlugin(AppUpdatePlugin.class);
+        // 分享接收（方案 §5）：冷启动读 intent → 插件暂存，前端 getPending() 取走
+        registerPlugin(ShareIntentPlugin.class);
         startEmbeddedBackend();
         super.onCreate(savedInstanceState);
+        ShareIntentPlugin.receive(getApplicationContext(), getIntent());
+    }
+
+    /** 热启动：应用已在运行时从微信等分享过来 → 插件 notifyListeners("share")。 */
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        ShareIntentPlugin.receive(getApplicationContext(), intent);
     }
 
     /**

@@ -15,7 +15,10 @@ from backend.analysis.models import AnalysisError
 from backend.analysis.service import AnalysisService
 from backend.audit.service import AuditService
 from backend.config import Settings
+from backend.datasets.documents import DocumentService
 from backend.engine.prompts import DISCLAIMER
+from backend.extraction.store import points_digest
+from backend.extraction.validate import locate
 from backend.query.engine import QueryEngine, QueryExecutionError
 from backend.query.guard import SqlGuardError
 from backend.reports.models import (
@@ -51,12 +54,14 @@ def _safe_filename(text: str) -> str:
 
 class ReportService:
     def __init__(self, db, settings: Settings, analysis: AnalysisService,
-                 query: QueryEngine, audit: AuditService | None = None):
+                 query: QueryEngine, audit: AuditService | None = None,
+                 documents: DocumentService | None = None):
         self.settings = settings
         self.analysis = analysis
         self.query = query
         self.store = ReportStore(db)
         self.audit = audit or AuditService(db, settings)
+        self.documents = documents or DocumentService(db, settings)
         self.report_dir = Path(settings.reports.dir)
         self._warmup_charts()
 
@@ -93,8 +98,11 @@ class ReportService:
         blocks: list[dict] = []
         sources: list[dict] = []
         datasets: dict[str, dict] = {}
+        citation_start = len(request.citations)
         for index, block in enumerate(request.blocks, start=1):
-            rendered, source = self._render_block(block, f"b{index}", datasets)
+            rendered, source = self._render_block(
+                block, f"b{index}", datasets, citation_start)
+            citation_start += len(rendered.get("citations") or [])
             blocks.append(rendered)
             sources.append(source)
         spec = self._build_spec(request, report_id, created_at, blocks, sources, datasets)
@@ -104,19 +112,22 @@ class ReportService:
         spec["status"] = status
         return self._export_spec(spec, report_id, blocks, status)
 
-    # ---------- 块渲染（text / analysis / sql） ----------
+    # ---------- 块渲染（text / analysis / sql / extraction） ----------
 
-    def _render_block(self, block, block_id: str,
-                      datasets: dict[str, dict]) -> tuple[dict, dict]:
+    def _render_block(self, block, block_id: str, datasets: dict[str, dict],
+                      citation_start: int = 0) -> tuple[dict, dict]:
         """渲染单个块并收集其引用；datasets 为跨块的产物登记表（原地更新）。"""
         if block.type == "text":
             rendered, source = self._render_text_block(block, block_id)
         elif block.type == "analysis":
             rendered, source = self._render_analysis_block(block, block_id, datasets)
+        elif block.type == "extraction":
+            rendered, source = self._render_extraction_block(block, block_id, citation_start)
         else:
             rendered, source = self._render_sql_block(block, block_id, datasets)
         if block.citations:
-            rendered["citations"] = [c.model_dump(mode="json") for c in block.citations]
+            extra = [c.model_dump(mode="json") for c in block.citations]
+            rendered["citations"] = list(rendered.get("citations") or []) + extra
         return rendered, source
 
     @staticmethod
@@ -214,6 +225,75 @@ class ReportService:
             "chart": None, "chart_image": "", "source": source,
         }
         return rendered, source
+
+    def _render_extraction_block(self, block, block_id: str,
+                                 citation_start: int = 0) -> tuple[dict, dict]:
+        """抽取块（方案 §4）：逐点回原文重新定位，定位不到直接拒绝入库。"""
+        doc = self.documents.get(block.doc_id)
+        if doc is None:
+            raise ReportError(
+                f"抽取块 {block_id} 的文档不存在: {block.doc_id}",
+                code="document_not_found",
+                hint="先在「数据 → 文档」导入，再重新抽取")
+        if block.sha and block.sha != doc["sha256"]:
+            raise ReportError(
+                f"抽取块 {block_id} 的 sha 与文档快照不一致",
+                code="document_sha_mismatch", hint="文档已更新，请重新抽取后再收录")
+        pages = [page["text"] for page in self.documents.pages(block.doc_id)]
+        points = self._locate_points(block, block_id, pages)
+        title = block.title or f"文档要点：{doc['name']}"
+        result_hash = points_digest(points)
+        source = {
+            "type": "extraction", "doc_id": doc["doc_id"], "doc_name": doc["name"],
+            "doc_sha256": doc["sha256"], "page_count": int(doc["pages"]),
+            "result_hash": result_hash, "chart_spec_hash": "", "sql_hash": "",
+            "dataset_name": "", "dataset_version": None, "dataset_sha256": "",
+            "dataset_id": "", "block_id": block_id, "block_title": title,
+        }
+        rendered = {
+            "id": block_id, "type": "extraction", "title": title,
+            "doc_id": doc["doc_id"], "doc_name": doc["name"], "sha": doc["sha256"],
+            "points": points, "source": source, "warnings": [],
+            "chart": None, "chart_image": "",
+            "citations": self._extraction_citations(doc, points, citation_start),
+        }
+        return rendered, source
+
+    @staticmethod
+    def _locate_points(block, block_id: str, pages: list[str]) -> list[dict]:
+        points: list[dict] = []
+        for point in block.points:
+            locator = locate(pages, point.quote)
+            if locator is None:
+                raise ReportError(
+                    f"抽取块 {block_id} 的 quote 在原文中定位不到: {point.quote[:24]}",
+                    code="locator_unresolvable",
+                    hint="quote 必须逐字出现在原文；请重新抽取该点")
+            points.append({
+                "kind": point.kind, "text": point.text, "value": point.value,
+                "unit": point.unit, "quote": point.quote, **locator,
+            })
+        return points
+
+    @staticmethod
+    def _extraction_citations(doc: dict, points: list[dict],
+                              citation_start: int) -> list[dict]:
+        """按既有引用编号规则附「文档名 + 页/段 + sha」（方案 §4.1）。"""
+        citations = []
+        for index, point in enumerate(points, start=1):
+            citations.append({
+                "n": citation_start + index,
+                "tool": "document",
+                "args": f"{doc['name']} 第 {point['page']} 页",
+                "ts": doc.get("created_at", ""),
+                "excerpt": point["quote"],
+                "title": doc["name"],
+                "url": "",
+                "source": f"{doc['name']} · 第 {point['page']} 页",
+                "grade": "L1",
+                "grade_reason": "文档原文逐字定位（sha256 可回溯）",
+            })
+        return citations
 
     # ---------- 规格与审计 ----------
 

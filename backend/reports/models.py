@@ -162,8 +162,33 @@ class ReportTextBlock(ReportCitationBlock):
     text: str = Field(..., min_length=1, max_length=20000)
 
 
+class ExtractionPoint(BaseModel):
+    """抽取块里的一个要点：原文逐字 quote + 页码定位（方案 §4.2）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["figure", "fact", "risk", "guidance"]
+    text: str = Field(..., min_length=1, max_length=500)
+    value: float | None = None
+    unit: str = Field("", max_length=16)
+    quote: str = Field(..., min_length=1, max_length=500)
+    page: int = Field(..., ge=1)
+
+
+class ReportExtractionBlock(ReportCitationBlock):
+    """文本证据块（方案 §4）：doc_id + sha + points，导出时按引用编号附「文档名 + 页 + sha」。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["extraction"] = "extraction"
+    title: str = Field("", max_length=120)
+    doc_id: str = Field(..., min_length=1, max_length=64)
+    sha: str = Field("", max_length=64)
+    points: list[ExtractionPoint] = Field(..., min_length=1, max_length=20)
+
+
 ReportBlock = Annotated[
-    Union[ReportAnalysisBlock, ReportSqlBlock, ReportTextBlock],
+    Union[ReportAnalysisBlock, ReportSqlBlock, ReportTextBlock, ReportExtractionBlock],
     Field(discriminator="type"),
 ]
 

@@ -12,37 +12,24 @@ import MdTextField from '../components/MdTextField.vue'
 import MdEmptyState from '../components/MdEmptyState.vue'
 import MdIcon from '../components/MdIcon.vue'
 import MdProgress from '../components/MdProgress.vue'
+import MdSwitch from '../components/MdSwitch.vue'
 import ToolTimeline from '../components/ToolTimeline.vue'
 import ChartRenderer from '../components/ChartRenderer.vue'
 import AskUserCard from '../components/AskUserCard.vue'
 import ReportView from '../components/ReportView.vue'
 import DebateMetrics from '../components/DebateMetrics.vue'
 import DisclaimerFooter from '../components/DisclaimerFooter.vue'
-
-interface ToolCallItem {
-  id: string; name: string; status: string; args: string
-  result_digest?: string; ms?: number; cached?: boolean
-  error?: string; hint?: string
-  requires_confirmation?: boolean; side_effect?: string
-}
-interface ChartItem { id: string; kind: string; title: string; data: any }
-interface ChatMessage {
-  role: 'user' | 'assistant' | 'system'
-  text: string
-  thinking?: string
-  tools?: ToolCallItem[]
-  charts?: ChartItem[]
-  ask?: { qid: string; question: string; options: string[] }
-  report?: any
-  debateMetrics?: any
-  meta?: string
-  state?: string
-  budget?: any
-  plan?: string[]
-  selfCritique?: string
-  runId?: string
-  feedback?: 'up' | 'down'
-}
+import {
+  CHAT_SESSION_KEY,
+  activeOnEvent,
+  lastEventIdRef,
+  messages,
+  mode,
+  running,
+  sessionId,
+  streamRef,
+  type ChatMessage,
+} from '../composables/useChatState'
 
 const STATE_LABEL: Record<string, string> = {
   planning: '规划中',
@@ -58,13 +45,29 @@ function stateLabel(state?: string): string {
   return state ? (STATE_LABEL[state] || state) : ''
 }
 
-const messages = ref<ChatMessage[]>([])
 const input = ref('')
-const running = ref(false)
-const sessionId = ref('')
-const mode = ref('auto')
-const streamRef = ref<ChatMessage | null>(null)
 const listEl = ref<HTMLElement | null>(null)
+// 逐步确认（方案 §6.1，默认关）+ 成本预览（§6.2）
+const stepMode = ref(false)
+const stepSending = ref(false)
+const costPreview = ref<any>(null)
+
+async function loadCostPreview(): Promise<void> {
+  try { costPreview.value = await api.costPreview(mode.value) } catch { /* 后端未启动时静默 */ }
+}
+
+async function answerStep(m: ChatMessage, action: 'continue' | 'stop'): Promise<void> {
+  if (stepSending.value) return
+  stepSending.value = true
+  try {
+    await api.chatStep(sessionId.value, action)
+    m.stepPause = undefined
+  } catch (e: any) {
+    m.text += `\n\n⚠️ 逐步确认发送失败：${e?.message || e}`
+  } finally {
+    stepSending.value = false
+  }
+}
 
 const MODES = [
   { value: 'auto', label: '自动路由', icon: 'spark' },
@@ -73,12 +76,61 @@ const MODES = [
   { value: 'advisor', label: '智能投顾', icon: 'dashboard' },
 ]
 
-onMounted(async () => {
+/** SessionStore 兜底（方案 §6.3）：页面刷新后按已存会话恢复历史，而不是直接新开会话。 */
+function mapHistory(rows: any[]): ChatMessage[] {
+  const out: ChatMessage[] = []
+  for (const row of rows) {
+    const content = String(row?.content || '')
+    if (row?.role === 'user') {
+      out.push({ role: 'user', text: content })
+      continue
+    }
+    if (row?.role !== 'assistant') continue
+    try {
+      const parsed = JSON.parse(content)
+      if (parsed && typeof parsed === 'object') {
+        out.push({
+          role: 'assistant',
+          text: String(parsed.final_text ?? parsed.text ?? ''),
+          report: parsed.final_report || parsed.report,
+          debateMetrics: parsed.debate_metrics,
+          meta: parsed.meta,
+        })
+        continue
+      }
+    } catch { /* 非 JSON 历史：按纯文本展示 */ }
+    out.push({ role: 'assistant', text: content })
+  }
+  return out
+}
+
+async function restoreSession(): Promise<void> {
+  const saved = sessionStorage.getItem(CHAT_SESSION_KEY) || ''
+  if (saved) {
+    try {
+      const res = await api.messages(saved)
+      const restored = mapHistory(res.messages || [])
+      if (restored.length) {
+        sessionId.value = saved
+        messages.value = restored
+        return
+      }
+    } catch { /* 会话已失效：走新建 */ }
+  }
   try {
     const s = await api.createSession()
     sessionId.value = s.id
+    sessionStorage.setItem(CHAT_SESSION_KEY, s.id)
   } catch { /* ignore */ }
+}
+
+onMounted(async () => {
+  void loadCostPreview()
+  if (sessionId.value) return       // 模块级 store 已有会话：切视图回来直接继续
+  await restoreSession()
 })
+
+watch(mode, () => { void loadCostPreview() })
 
 watch(messages, () => {
   nextTick(() => { listEl.value?.scrollTo({ top: listEl.value.scrollHeight, behavior: 'smooth' }) })
@@ -132,6 +184,13 @@ function handleEvent(stream: ChatMessage, event: string, payload: any) {
     case 'run_state':
       stream.state = payload.state
       break
+    case 'step_pause':
+      stream.stepPause = payload
+      stream.state = 'waiting_user'
+      break
+    case 'step_resume':
+      stream.stepPause = undefined
+      break
     case 'plan':
       // planning 阶段的 1-3 步计划：时间线顶部展示"智能体打算做什么"
       stream.plan = (payload.steps || []).map((s: any) => String(s))
@@ -172,6 +231,8 @@ function handleEvent(stream: ChatMessage, event: string, payload: any) {
 
 async function recoverStream(stream: ChatMessage, getLastId: () => number,
                              onEvent: (event: string, payload: any) => void) {
+  // 方案 §6.4：SSE 断流给出显式提示「连接中断，重连中」，而不是静默
+  stream.text += '\n\n⚠️ 连接中断，重连中…'
   let attempts = 0
   while (running.value && sessionId.value && attempts < 3) {
     attempts++
@@ -191,26 +252,28 @@ async function send() {
   input.value = ''
   running.value = true
   streamRef.value = null
+  lastEventIdRef.value = 0
   messages.value.push({ role: 'user', text })
   const stream = ensureStream()
-  let lastEventId = 0
   const onEvent = (event: string, payload: any) => {
-    if (typeof payload?.id === 'number' && payload.id > lastEventId) {
-      lastEventId = payload.id
+    if (typeof payload?.id === 'number' && payload.id > lastEventIdRef.value) {
+      lastEventIdRef.value = payload.id
     }
     handleEvent(stream, event, payload)
   }
+  activeOnEvent.value = onEvent
 
   try {
-    await chatStream(text, sessionId.value, mode.value, onEvent)
+    await chatStream(text, sessionId.value, mode.value, onEvent, undefined, stepMode.value)
     // POST 流结束但没有终态：尝试用 Last-Event-ID 重放/续传
-    if (running.value) await recoverStream(stream, () => lastEventId, onEvent)
+    if (running.value) await recoverStream(stream, () => lastEventIdRef.value, onEvent)
   } catch (e: any) {
     stream.text += `\n\n⚠️ 连接中断: ${e?.message || e}`
-    await recoverStream(stream, () => lastEventId, onEvent)
+    await recoverStream(stream, () => lastEventIdRef.value, onEvent)
   } finally {
     running.value = false
     streamRef.value = null
+    activeOnEvent.value = null
   }
 }
 
@@ -315,6 +378,28 @@ function toggleVoice() {
           </details>
 
           <ToolTimeline v-if="m.tools?.length" :tools="m.tools" />
+          <!-- 逐步确认暂停卡（方案 §6.1）：本轮工具调用 + 来源摘要 + 成本累计 -->
+          <div v-if="m.stepPause" class="step-card md-card--outlined">
+            <div class="step-card__head">
+              <MdIcon name="info" :size="14" />
+              <strong>第 {{ m.stepPause.round }} / {{ m.stepPause.max_rounds }} 轮完成</strong>
+              <span class="muted num">
+                工具 {{ m.stepPause.tool_calls }} 次 · 累计 ¥{{ Number(m.stepPause.cost_cny).toFixed(2) }}
+              </span>
+            </div>
+            <div class="step-card__tools">
+              <span v-for="(t, ti) in m.stepPause.tools" :key="ti"
+                    :class="['step-tool', { 'step-tool--bad': !t.ok }]">
+                {{ t.name }}<em v-if="t.digest" class="num"> · {{ t.digest }}</em><em v-if="t.note"> · {{ t.note }}</em>
+              </span>
+            </div>
+            <div class="step-card__actions">
+              <MdButton variant="filled" hard small :disabled="stepSending"
+                        @click="answerStep(m, 'continue')">继续</MdButton>
+              <MdButton variant="outlined" small :disabled="stepSending"
+                        @click="answerStep(m, 'stop')">停止并出阶段小结</MdButton>
+            </div>
+          </div>
           <AskUserCard v-if="m.ask" :ask="m.ask" @choose="answerAsk" />
           <ChartRenderer v-for="c in m.charts" :key="c.id" :chart="c" />
           <ReportView v-if="m.report" :report="m.report" :debate-metrics="m.debateMetrics" />
@@ -351,6 +436,21 @@ function toggleVoice() {
       <div class="mode-row" role="tablist" aria-label="对话模式">
         <MdChip v-for="m in MODES" :key="m.value" :icon="m.icon" :selected="mode === m.value"
                 @click="mode = m.value">{{ m.label }}</MdChip>
+        <!-- 逐步确认开关（默认关）+ 成本预览（方案 §6.1 / §6.2） -->
+        <div class="mode-row__extra">
+          <label class="step-mode">
+            <MdSwitch v-model="stepMode" label="逐步确认模式" :disabled="running" />
+            <span>逐步确认</span>
+          </label>
+          <span v-if="costPreview"
+                :class="['cost-preview', { 'cost-preview--deep': costPreview.deep_mode }]">
+            预计 {{ costPreview.estimated_rounds }} 轮 · ≈¥{{ Number(costPreview.estimated_cny).toFixed(2) }}
+            <em v-if="costPreview.deep_mode">深度模式</em>
+            <span class="num">
+              · 今日 ¥{{ (costPreview.today_cents / 100).toFixed(2) }}/¥{{ (costPreview.cap_cents / 100).toFixed(2) }}
+            </span>
+          </span>
+        </div>
       </div>
 
       <div class="composer md-card--elevated">
@@ -469,7 +569,40 @@ function toggleVoice() {
 }
 
 .composer-zone { flex: 0 0 auto; padding: var(--space-2) var(--space-4) var(--space-1); }
-.mode-row { display: flex; gap: var(--space-2); max-width: 920px; margin: 0 auto var(--space-2); flex-wrap: wrap; }
+.mode-row {
+  display: flex; gap: var(--space-2); max-width: 920px; margin: 0 auto var(--space-2);
+  flex-wrap: wrap; align-items: center;
+}
+.mode-row__extra {
+  display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+  margin-left: auto;
+}
+.step-mode { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.step-mode :deep(.md-switch) { transform: scale(0.7); transform-origin: right center; }
+.cost-preview { font-size: 12px; color: var(--text-muted); }
+.cost-preview em {
+  font-style: normal; font-weight: 700; color: var(--md-error);
+  margin-left: 4px; padding: 0 6px; border-radius: var(--md-radius-full);
+  background: color-mix(in srgb, var(--md-error) 12%, transparent);
+}
+.cost-preview--deep { color: var(--text-secondary); }
+
+/* 逐步确认暂停卡 */
+.step-card {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3); border-radius: var(--md-radius-m);
+  border-left: 3px solid var(--md-primary);
+}
+.step-card__head { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.step-card__head .muted { color: var(--text-muted); font-size: 12px; margin-left: auto; }
+.step-card__tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.step-tool {
+  padding: 2px 8px; border-radius: var(--md-radius-full);
+  background: var(--md-surface-container); color: var(--text-secondary); font-size: 11px;
+}
+.step-tool--bad { color: var(--md-error); }
+.step-tool em { font-style: normal; color: var(--text-muted); }
+.step-card__actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .composer {
   max-width: 920px; margin: 0 auto;
   display: flex; align-items: flex-end; gap: var(--space-2);
