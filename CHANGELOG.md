@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **S5 协作链集成验证**：新增四路径端到端协作链测试（正常 Mock LLM、无密钥降级、AI 异常降级、越权钩子不能绕过权限）与前端运行聚合契约测试（Node SSR 实跑 trace 分组/过滤纯函数），校验单 trace 串联工具/信封/报告/审计/hooks 且经 logmask 脱敏，实盘默认关闭红线不变。
+  默认：仅新增测试与提取纯函数模块，无运行时默认变更；迁移：无数据迁移；回滚：删除测试或回退对应提交；平台：三端。
+
 - **技能提示词演化与 diff 审阅治理**：`skills/ohecofin/prompts/v1.md`（baseline）与 `v2_candidate.md`（candidate）带 YAML frontmatter 与不可删安全红线，`eval_cases.json` 30 条离线金样；`scripts/eval_skills.py` 输出准确率/引用覆盖率/估算 token 成本 JSON+Markdown 对照表与 unified diff（`--check` 可复现）；`scripts/manage_skill.py` 默认只生成审阅包，激活须 `--approve --reviewer --diff-sha256` 三重一致并过安全红线门禁，支持 `--rollback VERSION` 历史回滚。
   默认：active.json 初始指向 v1，评测与审阅均不自动合并候选，拒绝行为与通过均写审计；迁移：仅新增技能提示词、索引与评测产物文件，无数据库变更；回滚：`python scripts/manage_skill.py --rollback v1` 或回退对应提交；平台：三端。
 

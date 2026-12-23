@@ -625,9 +625,9 @@
       ],
       "security": "trace_id 正则限制 ^[A-Za-z0-9_-]{8,64}$ 防日志注入；payload_ref 只存内部引用/哈希摘要，敏感参数先脱敏再落信封；聚合导出接口只读且限制返回条数。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "75f74de75d91e4a42284f2046ac65b493fc2541f",
+      "test_record": "docs/reports/round2-s5-tests.json"
     },
     {
       "id": "R2-S5-T02",
@@ -662,9 +662,9 @@
       ],
       "security": "规则基线只读工具/快照输入不联网；LLM 复核输出视为不可信文本，不直接触发下单或改权重；无密钥路径不发起外部网络请求。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "14a1998aa2354c91a882317dc258f72ff84d8ab3",
+      "test_record": "docs/reports/round2-s5-tests.json"
     },
     {
       "id": "R2-S5-T03",
@@ -701,9 +701,9 @@
       ],
       "security": "钩子函数只从代码注册表解析（禁止 YAML/配置指定任意 import 路径执行）；传给钩子的 payload 深拷贝/只读映射防篡改工具参数；凭据不在钩子上下文中传递。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "5f51e4e71986cd0d7fd8dec51efe2501d2d2a1ea",
+      "test_record": "docs/reports/round2-s5-tests.json"
     },
     {
       "id": "R2-S5-T04",
@@ -741,9 +741,9 @@
       ],
       "security": "审阅门禁基于真实 SHA256 而非客户端布尔值；reviewer 非空且审计落盘；提示词文件路径限制在 skills/ohecofin/prompts 内防目录穿越；候选提示词不能覆盖系统安全红线（安全条款不可删检查）。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "505c269fe7bd12bb6926c8e3c57f2f1919a77807",
+      "test_record": "docs/reports/round2-s5-tests.json"
     },
     {
       "id": "R2-S5-T05",
@@ -777,9 +777,9 @@
       ],
       "security": "确认 trace/信封/钩子日志经 logmask 脱敏扫描不含 API Key 字样或密钥值；实盘默认关闭断言。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s5-tests.json"
     },
     {
       "id": "R2-S6-T01",

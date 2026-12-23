@@ -3,21 +3,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../sse'
 import { useToast } from '../toast'
+import { filterTraceGroups, groupRunsByTrace, type TraceGroup } from '../composables/useTraceGroups'
 import MdButton from '../components/MdButton.vue'
 import MdCard from '../components/MdCard.vue'
 import MdEmptyState from '../components/MdEmptyState.vue'
-
-interface TraceGroup {
-  traceId: string
-  label: string
-  runs: any[]
-  doneCount: number
-  failedCount: number
-  toolCalls: number
-  costCents: number
-  startedAt: string
-  exportable: boolean
-}
 
 const { show } = useToast()
 const runs = ref<any[]>([])
@@ -26,41 +15,9 @@ const traceQuery = ref('')
 const exportingTrace = ref('')
 const viewMode = ref<'trace' | 'flat'>('trace')
 
-const TRACE_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/
-
-const traceGroups = computed<TraceGroup[]>(() => {
-  const map = new Map<string, any[]>()
-  for (const r of runs.value) {
-    const tid = String(r.trace_id || '')
-    const key = tid || `legacy:${r.id}`
-    const arr = map.get(key) || []
-    arr.push(r)
-    map.set(key, arr)
-  }
-  const groups: TraceGroup[] = []
-  for (const [key, list] of map.entries()) {
-    const tid = String(list[0].trace_id || '')
-    groups.push({
-      traceId: tid || key,
-      label: tid || '（历史记录无 trace_id）',
-      runs: list,
-      doneCount: list.filter(r => r.state === 'done').length,
-      failedCount: list.filter(r => r.state === 'failed').length,
-      toolCalls: list.reduce((s, r) => s + (Number(r.tool_calls) || 0), 0),
-      costCents: list.reduce((s, r) => s + (Number(r.cost_cents) || 0), 0),
-      startedAt: String(list[0].started_at || ''),
-      exportable: TRACE_ID_PATTERN.test(tid),
-    })
-  }
-  return groups
-})
-
-const filteredGroups = computed<TraceGroup[]>(() => {
-  const q = traceQuery.value.trim().toLowerCase()
-  if (!q) return traceGroups.value
-  return traceGroups.value.filter(g =>
-    g.label.toLowerCase().includes(q) || g.runs.some(r => String(r.id).toLowerCase().includes(q)))
-})
+const traceGroups = computed<TraceGroup[]>(() => groupRunsByTrace(runs.value))
+const filteredGroups = computed<TraceGroup[]>(() =>
+  filterTraceGroups(traceGroups.value, traceQuery.value))
 
 const visibleRuns = computed(() => filteredGroups.value.flatMap(g => g.runs))
 

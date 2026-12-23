@@ -317,8 +317,9 @@ def test_trace_export_error_codes_and_aggregate_helper(tmp_path):
 
 def test_frontend_runs_panel_trace_aggregation_contract():
     vue = (ROOT / "frontend/src/components/RunsPanel.vue").read_text(encoding="utf-8")
+    ts = (ROOT / "frontend/src/composables/useTraceGroups.ts").read_text(encoding="utf-8")
     sse = (ROOT / "frontend/src/sse.ts").read_text(encoding="utf-8")
-    assert "traceGroups" in vue and "TRACE_ID_PATTERN" in vue
+    assert "traceGroups" in vue and "groupRunsByTrace" in vue and "TRACE_ID_PATTERN" in ts
     assert 'data-testid="trace-groups"' in vue and 'data-action="export-trace"' in vue
     assert "exportTrace" in vue and "导出 trace JSON" in vue and "按 trace 聚合" in vue
     assert "trace_id" in vue and "viewMode" in vue
