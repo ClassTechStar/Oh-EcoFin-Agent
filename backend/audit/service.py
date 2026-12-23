@@ -73,6 +73,13 @@ def _source_problems_for_block(block: dict, check_extraction) -> list[str]:
     return []
 
 
+def review_report_compliance(spec: dict) -> dict:
+    """报告收益表述合规复核入口（供审计 trace 元数据与外部合规检查调用，独立于 G1–G5 门禁）。"""
+    from backend.quant.compliance import scan_report_return_promises
+
+    return scan_report_return_promises(spec)
+
+
 class AuditService:
     def __init__(self, db, settings: Settings):
         self.store = AuditStore(db)

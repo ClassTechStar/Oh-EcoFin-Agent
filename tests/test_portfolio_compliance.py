@@ -153,3 +153,21 @@ def test_score_mapping_r1_to_r5():
     assert map_score_to_level(21) == "R4"
     assert map_score_to_level(22) == "R5"
     assert map_score_to_level(25) == "R5"
+
+
+def test_review_advice_needs_human_review_flags():
+    from backend.quant.compliance import review_advice
+
+    clean = review_advice({}, "R3", statement="历史波动较大，仅供教学演示")
+    assert clean["needs_human_review"] is False and clean["human_review_reasons"] == []
+
+    dirty = review_advice({"600519": 0.6}, "R3", statement="年化 20% 必达")
+    assert dirty["needs_human_review"] is True and len(dirty["human_review_reasons"]) >= 1
+    assert any(v["rule"] == "return_promise" for v in dirty["violations"])
+
+
+def test_return_promise_guarantee_margin_boundary_in_chain():
+    from backend.quant.compliance import check_return_promise
+
+    assert check_return_promise("客户需缴纳保证金以维持合约仓位") == []
+    assert check_return_promise("平台保证本金不亏") != []

@@ -128,8 +128,11 @@ async def _run_advisor_portfolio(ctx: AppContext, req: AdvisorPortfolioRequest) 
         result = {**result, "compliance_report": review, "status": review["status"]}
     else:
         result = {**result, "status": "attention",
-                  "compliance_report": {"status": "attention", "violations": [],
-                                        "disclaimer": DISCLAIMER}}
+                  "compliance_report": {
+                      "status": "attention", "violations": [],
+                      "needs_human_review": True,
+                      "human_review_reasons": ["组合优化未生成可行权重解，需人工调整标的池或约束后复核"],
+                      "disclaimer": DISCLAIMER}}
     return {**result, "disclaimer": DISCLAIMER,
             **({"rule_baselines": baselines} if baselines else {})}
 

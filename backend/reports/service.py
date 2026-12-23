@@ -56,6 +56,16 @@ def _safe_filename(text: str) -> str:
     return clean[:80] or "report"
 
 
+def _audit_blocked_message(spec: dict) -> str:
+    audit = spec.get("audit") or {}
+    base = f"报告数字未通过证据审计：{audit.get('claims_failed', 0)} 个数字缺证据"
+    rp = audit.get("return_promise_scan") or {}
+    if int(rp.get("hit_count") or 0) > 0:
+        prefix = f"报告收益表述合规审查阻断：命中 {rp['hit_count']} 处收益承诺类表述（需人工复核）"
+        return f"{prefix}；另 {base}" if int(audit.get("claims_failed") or 0) > 0 else prefix
+    return base
+
+
 class ReportService:
     def __init__(self, db, settings: Settings, analysis: AnalysisService,
                  query: QueryEngine, audit: AuditService | None = None,
@@ -428,8 +438,7 @@ class ReportService:
             self.store.save(report_id, spec["title"], spec["subtitle"],
                             "blocked", spec)
             raise ReportAuditError(
-                f"报告数字未通过证据审计：{spec['audit']['claims_failed']} 个数字缺证据",
-                report_id, spec["audit"])
+                _audit_blocked_message(spec), report_id, spec["audit"])
         try:
             html_path, docx_path, xlsx_path = self._render_formats(
                 report_dir, blocks, spec)

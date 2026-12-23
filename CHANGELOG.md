@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **收益表述正则增强与人工复核标志**：`compliance.py` 在保留原词表基础上补年化数字必达/保底、百分比保底、承诺保本、排除「保证金」的保证句式与只赚不亏等正则（有界量词防 ReDoS，单段截断 20000 字防回显攻击，`无风险利率` 学术参数不误伤）；`review_advice` 新增 `needs_human_review` 与 `human_review_reasons`（违规或杠杆/代客等敏感触发场景均附可解释原因）。报告生成接入独立收益表述扫描：命中时报告 `status` 与 `audit.status` 置 `blocked` 并抛 `audit_blocked`（G1–G5 门禁定义与五条结果保持不变），trace 元数据写入 `metadata.compliance_return_promise` 并落 `audit_events` 的 `RETURN_PROMISE` 事件。
+  默认：正常非承诺文本与组合生成行为不变；迁移：无数据库 schema 变更（复用 `audit_events` 表）；回滚：回退对应提交即可；平台：三端（本地确定性扫描，不调用外部模型）。
+
 - **社区 MCP 目录与外部 MCP 启动故障隔离**：README 新增社区 MCP 数据工具目录（逐项标明用途、只读或写入、是否需密钥、外部非内置属性）与多数据源支持表；新增 `backend/mcp/supervisor.py` 默认空配置的外部只读 MCP 客户端启动监督器（stdio 参数数组禁 shell、逐 server 超时与故障隔离、退避与重连次数封顶、全局并发上限、`readOnlyHint=false` 拦截、描述按不可信元数据截断且不拼系统提示，外部工具不混入本服务固定 10 个只读 MCP 工具）；`scripts/mcp_server.py` 启动自检只读白名单不变；新增只读状态接口 `GET /api/mcp/supervisor` 并在 `GET /api/mcp/connection` 响应附 `external_supervisor` 字段。
   默认：外部监督器默认空配置不启动任何外部子进程，本服务 MCP 服务端 10 个只读工具与拒绝写工具行为完全不变；迁移：无数据库变更与环境变量必填变更；回滚：回退对应提交即可；平台：三端（外部子进程客户端演示面向桌面/服务端 Python 环境）。
 
