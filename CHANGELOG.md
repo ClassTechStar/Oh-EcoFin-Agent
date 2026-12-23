@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **三层记忆来源标签与 Python hooks**：新增 `LayeredMemory`（session 只追加且摘要前后不变、active 按 token 预算裁剪并标 `session/memory/tool` 来源、跨会话 memory 只读注入带只读视图）、`pack_with_source` 与 `HookRegistry`（`on_tool_before/on_tool_after/on_run_end` 三个 callable 钩子时机，只读深冻结参数并过滤凭据键，禁止字符串 import 路径，钩子异常/超时隔离并记审计）。
+  默认：钩子默认空注册表不改变行为，发给模型的消息剥离内部标签保持 OpenAI 兼容；迁移：无数据迁移与新增接口；回滚：不传 hooks 或回退对应提交；平台：三端。
+
 - **四维规则基线→AI 复核与共识转 BL 观点**：新增 `rule_baseline.py` 确定性基本面/技术/行业/事件规则基线（每维分数可追溯到指标值、分档依据与证据 ID），基线先行再交模型复核补充；无密钥完整返回基线并标 `ai_review.executed=false`（needs your API key），AI 失败降级保留基线且不覆盖数字；四 Agent 协调共识与辩论共识可转 BL `P/Q/Ω` 供 `/api/advisor/portfolio`（新增可选 `rule_metrics`）与辩论/委员会链路使用。
   默认：不传 rule_metrics 时辩论与组合行为不变，AI 仅文本复核不改权重或下单；迁移：无数据迁移与接口路由新增；回滚：不传新参数或回退对应提交；平台：三端。
 

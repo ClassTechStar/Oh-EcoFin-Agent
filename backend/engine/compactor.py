@@ -341,6 +341,16 @@ COMPACTORS = {
 }
 
 
+def pack_with_source(tool_name: str, result: dict) -> dict:
+    """pack 的来源标签版本：返回带 source='tool' 的新字典，不修改原结果（第二轮 §10）。"""
+    packed = pack(tool_name, result)
+    out = dict(packed) if isinstance(packed, dict) else {"result": packed}
+    out["source"] = "tool"
+    out["source_tag"] = "tool"
+    out["origin_layer"] = "session"
+    return out
+
+
 def pack(tool_name: str, result: dict) -> dict:
     """进模型上下文前的统一压缩入口；未注册压缩器的工具原样返回（raw 档）。"""
     fn = COMPACTORS.get(tool_name)

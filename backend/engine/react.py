@@ -25,9 +25,16 @@ from dataclasses import dataclass, field
 
 from backend.engine.askuser import AskUserManager
 from backend.engine.compactor import pack as compact_result
-from backend.engine.context import fit_context
+from backend.engine.context import (
+    fit_context,
+    fit_tagged_context,
+    strip_internal_tags,
+    tag_context_sources,
+)
 from backend.engine.events import SessionStream, SourcesTracker, build_sources_payload
 from backend.engine.gateway import LLMGateway, RecoverableLLMError
+from backend.engine.hooks import HookRegistry
+from backend.engine.memory_layers import LayeredMemory
 from backend.engine.prompts import DISCLAIMER, SYSTEM_PROMPT
 from backend.engine.run_state import (
     TERMINAL_STATES,
@@ -162,7 +169,8 @@ class ReActEngine:
                  self_critique_enabled: bool = True,
                  research_store=None,
                  on_round=None,
-                 message_store=None):
+                 message_store=None,
+                 hooks: HookRegistry | None = None):
         self.gw = gateway
         self.registry = registry
         self.ask_manager = ask_manager
@@ -176,6 +184,8 @@ class ReActEngine:
         self._last_report: dict | None = None
         self._run_sources: dict[str, SourcesTracker] = {}
         self.message_store = message_store
+        self.hooks = hooks or HookRegistry()
+        self.last_active_context: dict | None = None
 
     # ---------- 主循环 ----------
 
@@ -277,6 +287,7 @@ class ReActEngine:
                     self.research_store.set_status(task.session_id, status)
                 except Exception:
                     logger.exception("研究会话状态落盘失败")
+            await self._hook_run_end(run, task, state)
 
     # ---------- ReAct 状态机 handler ----------
 
@@ -333,9 +344,10 @@ class ReActEngine:
     async def _call_model(self, state: _TurnState):
         """调用主模型；模型不可用/熔断等异常转为终态 payload。"""
         run, stream = state.run, state.stream
+        self._record_active_context(state)
         try:
             resp = await self.gw.chat(
-                state.messages, tools=self.registry.schemas(),
+                strip_internal_tags(state.messages), tools=self.registry.schemas(),
                 stream_cb=self._stream_cb(stream),
                 session_id=state.task.session_id, role=f"react:{state.task.mode}",
             )
@@ -754,14 +766,68 @@ class ReActEngine:
     def _assemble(self, task: ChatTask) -> list[dict]:
         messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
         if task.history_block:
-            messages.append({"role": "system", "content": task.history_block})
+            messages.append({"role": "system", "content": task.history_block, "layer": "memory"})
         # L2 进化注入：上次同类任务的过程教训（self_critique，与决策记忆同构）
         if task.last_self_critique:
             messages.append({"role": "system", "content":
                              f"上次同类任务的过程教训（self_critique）：{task.last_self_critique}"})
         messages.extend(task.history)
         messages.append({"role": "user", "content": task.user_message})
-        return messages
+        return tag_context_sources(messages)
+
+    def build_layered_memory(self, task: ChatTask) -> LayeredMemory:
+        """为一次任务构建三层记忆容器：session 来自对话史、memory 来自跨会话记忆注入块。"""
+        mem = LayeredMemory(session_id=task.session_id, token_budget=self.budget.context_tokens,
+                            keep_recent_messages=self.budget.keep_recent_messages)
+        mem.extend_session(strip_internal_tags(task.history or []))
+        if task.history_block:
+            mem.set_memory([{"id": "history_block", "text": task.history_block}])
+        return mem
+
+    def _record_active_context(self, state: _TurnState) -> None:
+        fit = fit_tagged_context(
+            state.messages, context_tokens=self.budget.context_tokens,
+            tool_result_tokens=self.budget.tool_result_tokens,
+            keep_recent_messages=self.budget.keep_recent_messages)
+        self.last_active_context = {
+            "run_id": state.run.run_id,
+            "trace_id": str(getattr(state.run, "trace_id", "") or ""),
+            "messages": fit.messages,
+            "context_tokens": fit.used_after,
+            "token_budget": self.budget.context_tokens,
+            "all_tagged": all(m.get("source") in ("session", "memory", "tool")
+                              for m in fit.messages),
+            "source_counts": {tag: sum(1 for m in fit.messages if m["source"] == tag)
+                              for tag in ("session", "memory", "tool")},
+        }
+
+    async def _emit_hooks_safe(self, event: str, payload: dict) -> None:
+        try:
+            await self.hooks.emit(event, payload)
+        except Exception:
+            logger.warning("hooks 执行被隔离（忽略异常）", exc_info=True)
+
+    async def _hook_tool_event(self, event: str, task: ChatTask, run, tool_name: str,
+                               raw_args: str, allowed: bool,
+                               result: dict | None = None) -> None:
+        payload = {
+            "event": event, "run_id": run.run_id, "trace_id": str(getattr(run, "trace_id", "") or ""),
+            "session_id": task.session_id, "tool_name": tool_name, "tool": tool_name,
+            "arguments": raw_args, "args_text": raw_args, "allowed_side_effects": bool(allowed),
+        }
+        if result is not None:
+            payload["result_ok"] = bool(result.get("ok"))
+            payload["result"] = {k: v for k, v in result.items() if k in ("ok", "summary", "result_hash", "error", "source", "symbol", "price")}
+        await self._emit_hooks_safe(event, payload)
+
+    async def _hook_run_end(self, run, task: ChatTask, state: _TurnState) -> None:
+        await self._emit_hooks_safe("on_run_end", {
+            "event": "on_run_end", "run_id": run.run_id,
+            "trace_id": str(getattr(run, "trace_id", "") or ""),
+            "session_id": task.session_id, "state": run.state.value,
+            "stop_reason": run.stop_reason, "rounds": run.rounds,
+            "tool_stats": dict(state.tool_stats), "cost_cents": state.usage["cost_cents"],
+        })
 
     def _stream_cb(self, stream: SessionStream):
         async def cb(channel: str, delta: str) -> None:
@@ -877,6 +943,7 @@ class ReActEngine:
             t0 = time.perf_counter()
             spec = self.registry.get(tc.name)
             allow = self._allow_side_effect(tc.name, task.user_message)
+            await self._hook_tool_event("on_tool_before", task, run, tc.name, tc.arguments, allow)
             self._emit(stream, "tool_call", {
                 "id": tc.id, "name": tc.name, "status": "start",
                 "args": tc.arguments,
@@ -917,6 +984,7 @@ class ReActEngine:
             if tc.name == "submit_research_report" and result.get("ok"):
                 self._last_report = result.get("report")
             self._annotate_sources(run.run_id, tc.name, result)
+            await self._hook_tool_event("on_tool_after", task, run, tc.name, tc.arguments, allow, result)
             compact = compact_result(tc.name, result)
             content = json.dumps(compact, ensure_ascii=False, default=str)
             tokens = estimate_tokens(content)
@@ -948,7 +1016,7 @@ class ReActEngine:
             results.extend(await asyncio.gather(*[run_one(tc) for tc in parallel]))
         for tc in serial:  # 搜索/写操作串行防限速与并发副作用
             results.append(await run_one(tc))
-        messages.extend(results)
+        messages.extend(tag_context_sources(results))
 
         if (tool_stats["tokens"] > self.budget.total_tool_tokens
                 and not tool_stats.get("budget_notified")):
