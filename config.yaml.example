@@ -76,6 +76,7 @@ documents:                  # 方案 §5/§11：PDF/TXT/MD/HTML 不可变快照�
   max_pages: 2000
   max_chars: 2000000
   page_chars: 2000          # 非 PDF 文档按段落分页的每页字符上限
+  ocr_enabled: false        # 可选 OCR 兜底（第二轮 §9.1）：默认关，需外部注入 OCR；low_end/Android 强制关
 
 analysis:
   timeout_seconds: 30

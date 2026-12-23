@@ -29,6 +29,49 @@ def _claim_id(report_id: str, block_id: str, index: int, claim: str,
     return "nc_" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
 
 
+def _analysis_source_problems(block: dict) -> list[str]:
+    source, bid = block.get("source") or {}, block.get("id")
+    out = []
+    if not source.get("result_hash"):
+        out.append(f"块 {bid} 缺少 result_hash")
+    if not source.get("dataset_sha256"):
+        out.append(f"块 {bid} 缺少数据集 sha256")
+    return out
+
+
+def _sql_source_problems(block: dict) -> list[str]:
+    source, bid = block.get("source") or {}, block.get("id")
+    out = []
+    if not source.get("sql_hash"):
+        out.append(f"块 {bid} 缺少 sql_hash")
+    if not source.get("result_hash"):
+        out.append(f"块 {bid} 缺少 result_hash")
+    return out
+
+
+def _portfolio_source_problems(block: dict) -> list[str]:
+    source, bid = block.get("source") or {}, block.get("id")
+    out = []
+    if not source.get("result_hash"):
+        out.append(f"组合块 {bid} 缺少 result_hash")
+    if not source.get("dataset_sha256"):
+        out.append(f"组合块 {bid} 缺少输入快照 sha256")
+    return out
+
+
+def _source_problems_for_block(block: dict, check_extraction) -> list[str]:
+    kind = block.get("type")
+    if kind == "analysis":
+        return _analysis_source_problems(block)
+    if kind == "sql":
+        return _sql_source_problems(block)
+    if kind == "extraction":
+        return check_extraction(block, block.get("source") or {})
+    if kind == "portfolio":
+        return _portfolio_source_problems(block)
+    return []
+
+
 class AuditService:
     def __init__(self, db, settings: Settings):
         self.store = AuditStore(db)
@@ -191,20 +234,7 @@ class AuditService:
     def _check_sources(spec: dict) -> list[str]:
         problems: list[str] = []
         for block in spec.get("blocks") or []:
-            source = block.get("source") or {}
-            block_id = block.get("id")
-            if block.get("type") == "analysis":
-                if not source.get("result_hash"):
-                    problems.append(f"块 {block_id} 缺少 result_hash")
-                if not source.get("dataset_sha256"):
-                    problems.append(f"块 {block_id} 缺少数据集 sha256")
-            elif block.get("type") == "sql":
-                if not source.get("sql_hash"):
-                    problems.append(f"块 {block_id} 缺少 sql_hash")
-                if not source.get("result_hash"):
-                    problems.append(f"块 {block_id} 缺少 result_hash")
-            elif block.get("type") == "extraction":
-                problems.extend(AuditService._check_extraction(block, source))
+            problems.extend(_source_problems_for_block(block, AuditService._check_extraction))
         return problems
 
     @staticmethod

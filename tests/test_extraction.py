@@ -272,18 +272,16 @@ def test_report_with_extraction_block_exports_with_citations(tmp_path):
     app = _app_with_doc(tmp_path)
     doc_id = _import_doc(app)
     doc = app.state.ctx.documents.get(doc_id)
+    # 前置条件（第二轮 §9.1）：先经账本显式确认（pending→confirmed）再组块；下游导出断言不变。
+    with TestClient(app) as client:
+        app.state.ctx.gateway = FakeGateway(GOOD_PAYLOAD)
+        extracted = client.post(f"/api/extraction/{doc_id}/extract").json()
+        ids = [row["id"] for row in extracted["points"]]
+        confirmed_block = client.post(
+            f"/api/extraction/{doc_id}/approve", json={"ids": ids}).json()["block"]
     request = {
         "title": "三季报要点报告",
-        "blocks": [{
-            "type": "extraction", "title": "文档要点", "doc_id": doc_id,
-            "sha": doc["sha256"],
-            "points": [
-                {"kind": "figure", "text": "营收同比增长 9.2%", "value": 9.2,
-                 "unit": "%", "quote": "营业收入同比增长9.2%", "page": 1},
-                {"kind": "risk", "text": "渠道库存偏高", "quote": "渠道库存偏高",
-                 "page": 2},
-            ],
-        }],
+        "blocks": [{**confirmed_block, "title": "文档要点"}],
     }
     spec = app.state.ctx.reports.compose(ReportComposeRequest.model_validate(request))
     assert spec["status"] == "ready"

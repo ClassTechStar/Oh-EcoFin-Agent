@@ -104,6 +104,7 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
         [
             "risk_questions", "advisor_assess", "advisor_portfolio",
             "advisor_goal", "advisor_statement", "advisor_saved_profile",
+            "advisor_portfolio_report",
         ],
         "/api/risk-questions",
     ),

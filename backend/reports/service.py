@@ -17,6 +17,7 @@ from backend.audit.service import AuditService
 from backend.config import Settings
 from backend.datasets.documents import DocumentService
 from backend.engine.prompts import DISCLAIMER
+from backend.extraction.items import ExtractionItemStore
 from backend.extraction.store import points_digest
 from backend.extraction.validate import locate
 from backend.query.engine import QueryEngine, QueryExecutionError
@@ -26,6 +27,7 @@ from backend.reports.models import (
     ReportComposeRequest,
     ReportError,
 )
+from backend.reports.portfolio_blocks import render_portfolio_block
 from backend.reports.store import ReportStore
 from backend.version import APP_VERSION
 
@@ -63,6 +65,7 @@ class ReportService:
         self.store = ReportStore(db)
         self.audit = audit or AuditService(db, settings)
         self.documents = documents or DocumentService(db, settings)
+        self.extraction_items = ExtractionItemStore(db)
         self.report_dir = Path(settings.reports.dir)
         self._warmup_charts()
 
@@ -124,6 +127,8 @@ class ReportService:
             rendered, source = self._render_analysis_block(block, block_id, datasets)
         elif block.type == "extraction":
             rendered, source = self._render_extraction_block(block, block_id, citation_start)
+        elif block.type == "portfolio":
+            rendered, source = render_portfolio_block(block, block_id)
         else:
             rendered, source = self._render_sql_block(block, block_id, datasets)
         if block.citations:
@@ -229,7 +234,7 @@ class ReportService:
 
     def _render_extraction_block(self, block, block_id: str,
                                  citation_start: int = 0) -> tuple[dict, dict]:
-        """抽取块（方案 §4）：逐点回原文重新定位，定位不到直接拒绝入库。"""
+        """抽取块（方案 §4 + 第二轮 §9.1）：逐点回原文定位且必须有 confirmed 账本记录。"""
         doc = self.documents.get(block.doc_id)
         if doc is None:
             raise ReportError(
@@ -241,7 +246,7 @@ class ReportService:
                 f"抽取块 {block_id} 的 sha 与文档快照不一致",
                 code="document_sha_mismatch", hint="文档已更新，请重新抽取后再收录")
         pages = [page["text"] for page in self.documents.pages(block.doc_id)]
-        points = self._locate_points(block, block_id, pages)
+        points = self._locate_confirmed_points(block, block_id, pages)
         title = block.title or f"文档要点：{doc['name']}"
         result_hash = points_digest(points)
         source = {
@@ -250,6 +255,7 @@ class ReportService:
             "result_hash": result_hash, "chart_spec_hash": "", "sql_hash": "",
             "dataset_name": "", "dataset_version": None, "dataset_sha256": "",
             "dataset_id": "", "block_id": block_id, "block_title": title,
+            "confirmation_gate": "confirmed_only",
         }
         rendered = {
             "id": block_id, "type": "extraction", "title": title,
@@ -260,19 +266,36 @@ class ReportService:
         }
         return rendered, source
 
-    @staticmethod
-    def _locate_points(block, block_id: str, pages: list[str]) -> list[dict]:
+    def _locate_confirmed_points(self, block, block_id: str,
+                                 pages: list[str]) -> list[dict]:
         points: list[dict] = []
         for point in block.points:
-            locator = locate(pages, point.quote)
-            if locator is None:
+            if locate(pages, point.quote) is None:
                 raise ReportError(
                     f"抽取块 {block_id} 的 quote 在原文中定位不到: {point.quote[:24]}",
                     code="locator_unresolvable",
                     hint="quote 必须逐字出现在原文；请重新抽取该点")
+            confirmed = self.extraction_items.find_confirmed(
+                block.doc_id, quote=point.quote, value=point.value, unit=point.unit,
+                item_id=point.item_id)
+            if confirmed is None:
+                raise ReportError(
+                    f"抽取块 {block_id} 含未确认（非 confirmed）要点: {point.quote[:24]}",
+                    code="unconfirmed_extraction",
+                    hint="报告 extraction 块只认 extraction_items 中 status='confirmed' 的记录；"
+                         "请先在抽取预览逐项确认或点击收录")
+            page_text = pages[int(confirmed["page"]) - 1] \
+                if 1 <= int(confirmed["page"]) <= len(pages) else ""
+            start = page_text.find(point.quote)
+            locator = ({"page": int(confirmed["page"]), "char_start": start,
+                        "char_end": start + len(point.quote)} if start >= 0
+                       else locate(pages, point.quote))
             points.append({
                 "kind": point.kind, "text": point.text, "value": point.value,
                 "unit": point.unit, "quote": point.quote, **locator,
+                "item_id": confirmed["id"], "source_method": confirmed["source_method"],
+                "status": "confirmed", "confirmed_by": confirmed["confirmed_by"],
+                "confirmed_at": confirmed["confirmed_at"],
             })
         return points
 

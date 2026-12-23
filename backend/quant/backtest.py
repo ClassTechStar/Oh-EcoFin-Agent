@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 
 from backend.quant.policy import policy_version_for
@@ -426,18 +427,22 @@ def walk_forward_strategy(df: pd.DataFrame, symbol: str, *, strategy: str,
                           param_grid: list[dict] | None = None,
                           max_folds: int = 4, train: int = 504, oos: int = 126,
                           step: int = 126, cash: float = INIT_CASH,
-                          slippage: float = SLIPPAGE_RATE) -> dict:
-    """策略无关的 walk-forward；折分、CI 与结果字段复用 walkforward.py。"""
-    from backend.quant.walkforward import (
-        bootstrap_sharpe_ci,
-        make_folds,
-    )
+                          slippage: float = SLIPPAGE_RATE,
+                          purge: int = 0, embargo: int = 0) -> dict:
+    """策略无关的 walk-forward；折分、CI 复用 walkforward.py，并附 PSR/DSR 增量字段。
+
+    默认 purge=0/embargo=0 保留历史小窗口调用兼容；传 purge/embargo 时在训练与样本外间留隔离带。
+    """
+    from backend.quant.sharpe_stats import summarize_sharpe_significance
+    from backend.quant.walkforward import bootstrap_sharpe_ci, make_folds
 
     normalize_params(strategy, {})  # 提前拒绝未知策略；参数错误由网格逐项报告。
-    folds = make_folds(df, train=train, oos=oos, step=step, max_folds=max_folds)
+    folds = make_folds(df, train=train, oos=oos, step=step, max_folds=max_folds,
+                       purge=purge, embargo=embargo)
     results = []
+    pooled_returns: list[float] = []
     for fold in folds:
-        best_params, is_sharpe, _ = grid_search(
+        best_params, is_sharpe, all_trials = grid_search(
             fold.train_df, symbol, grid=param_grid, strategy=strategy,
             cash=cash, slippage=slippage, raise_invalid=True,
         )
@@ -448,13 +453,18 @@ def walk_forward_strategy(df: pd.DataFrame, symbol: str, *, strategy: str,
         if not oos_result.get("ok"):
             raise ValueError(f"{symbol} 样本外回测失败: {oos_result.get('reason', '')}")
         oos_sharpe = oos_result["metrics"]["sharpe"]
-        ci = bootstrap_sharpe_ci(oos_result.get("daily_returns") or [])
+        daily = oos_result.get("daily_returns") or []
+        ci = bootstrap_sharpe_ci(daily)
         decay = oos_sharpe / max(is_sharpe, 1e-9)
+        n_trials = max(1, len(all_trials))
+        stats = summarize_sharpe_significance(daily, n_trials)
+        pooled_returns.extend(daily)
         results.append({
             "fold_id": fold.fold_id, "best_params": best_params,
             "is_sharpe": is_sharpe, "oos_sharpe": oos_sharpe,
             "oos_sharpe_ci": ci, "decay": round(decay, 3),
             "oos_return": oos_result["metrics"]["total_return"],
+            "psr": stats["psr"], "dsr": stats["dsr"], "n_trials": n_trials,
         })
 
     avg_decay = sum(r["decay"] for r in results) / len(results) if results else 0.0
@@ -462,10 +472,16 @@ def walk_forward_strategy(df: pd.DataFrame, symbol: str, *, strategy: str,
              if results else 0.0)
     ci_hi = (round(sum(r["oos_sharpe_ci"][1] for r in results) / len(results), 3)
              if results else 0.0)
+    n_trials = int(np.median([r["n_trials"] for r in results])) if results else 0
+    pooled = (summarize_sharpe_significance(pooled_returns, max(1, n_trials))
+              if results else {"psr": 0.0, "dsr": 0.0})
     return {
         "ok": bool(results), "symbol": symbol, "strategy": strategy,
         "folds": results, "avg_decay": round(avg_decay, 3),
         "n_folds": len(results), "oos_sharpe_ci": [ci_lo, ci_hi],
+        "psr": pooled["psr"], "dsr": pooled["dsr"], "n_trials": n_trials,
+        "purge_bars": int(purge), "embargo_bars": int(embargo),
+        "executed": bool(results),
         "interpretation": (
             f"样本外夏普相对样本内平均衰减至 {avg_decay:.0%}"
             f"（bootstrap 95% CI [{ci_lo}, {ci_hi}]）——样本内最优参数不能直接实盘"

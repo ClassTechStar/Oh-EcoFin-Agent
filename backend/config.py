@@ -233,6 +233,9 @@ class DocumentsConfig(BaseSettings):
     max_chars: int = 2_000_000
     #: 非 PDF 文档按段落分页时每页的字符上限
     page_chars: int = 2000
+    #: 可选 OCR 兜底（第二轮 §9.1）：默认关闭；仅使用外部注入 OCR 实现，不新增 OCR 依赖；
+    #: low_end 场景与 Android 平台强制关闭。
+    ocr_enabled: bool = False
 
 
 class AnalysisConfig(BaseSettings):

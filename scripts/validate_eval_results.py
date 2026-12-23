@@ -28,6 +28,39 @@ class ValidationError(ValueError):
     """可定位到文件/行的校验失败。"""
 
 
+def _is_int_not_bool(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _validate_execution_fields(meta: dict) -> None:
+    """§7 执行标签字段存在时的严格校验（旧 fixture 未声明时不强制，防误伤历史目录）。"""
+    if "executed" in meta:
+        if not isinstance(meta["executed"], bool):
+            raise ValidationError("meta.json.executed 必须为 bool")
+        if not str(meta.get("reason") or "").strip():
+            raise ValidationError("meta.json.executed 存在时 reason 不能为空")
+        if not _is_int_not_bool(meta.get("n_trials")) or int(meta["n_trials"]) < 1:
+            raise ValidationError("meta.json.n_trials 必须为 ≥1 的整数（真实试验次数）")
+        if not _is_int_not_bool(meta.get("embargo_bars")) or int(meta["embargo_bars"]) < 0:
+            raise ValidationError("meta.json.embargo_bars 必须为 ≥0 的整数")
+    items = meta.get("items")
+    if items is not None:
+        if not isinstance(items, list) or not items:
+            raise ValidationError("meta.json.items 必须是非空数组")
+        for index, item in enumerate(items):
+            if not isinstance(item, dict) or item.get("executed") is not True \
+                    or not str(item.get("reason") or "").strip():
+                raise ValidationError(f"meta.json.items[{index}] 必须 executed=true 且带 reason")
+    not_exec = meta.get("not_executed_items")
+    if not_exec is not None:
+        if not isinstance(not_exec, list):
+            raise ValidationError("meta.json.not_executed_items 必须是数组")
+        for index, item in enumerate(not_exec):
+            if not isinstance(item, dict) or item.get("executed") is not False \
+                    or not str(item.get("reason") or "").strip():
+                raise ValidationError(f"meta.json.not_executed_items[{index}] 必须 executed=false 且带原因")
+
+
 def _validate_meta(meta: dict) -> str:
     """校验 meta.json：mode 必填合法，protocol_version 必填（版本化门禁）。"""
     mode = str(meta.get("mode") or "").strip().lower()
@@ -35,6 +68,7 @@ def _validate_meta(meta: dict) -> str:
         raise ValidationError("meta.json.mode 必须为 mock 或 real")
     if not str(meta.get("protocol_version") or "").strip():
         raise ValidationError("meta.json 缺少 protocol_version（评测协议版本化门禁）")
+    _validate_execution_fields(meta)
     return mode
 
 

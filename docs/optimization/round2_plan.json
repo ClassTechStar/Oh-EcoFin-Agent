@@ -237,9 +237,9 @@
       ],
       "security": "禁止未来数据进入训练索引（截断检验断言 max(train_end) < min(test_start) 对时序前向切分成立）；纯本地计算不执行外部代码。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "8a46a41691d362cf971c9a25565a61e16c8c5d6c",
+      "test_record": "docs/reports/round2-s2-tests.json"
     },
     {
       "id": "R2-S2-T02",
@@ -270,9 +270,9 @@
       ],
       "security": "对 n<2、n_trials<1、方差非正/非有限输入显式校验或定义安全边界返回并测试，不产生 NaN 静默传播；不使用随机种子漂移。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "01bd947515a5b230650262bebd936bf499cda58e",
+      "test_record": "docs/reports/round2-s2-tests.json"
     },
     {
       "id": "R2-S2-T03",
@@ -309,9 +309,9 @@
       ],
       "security": "严格执行真实 n_trials 统计与 executed 标签防自欺；不得把 mock 数据结果描述为真实投资表现；meta.json 手写更新必须有生成代码同源支持。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "440dec894d81a17c931565133c47609dfc7b6156",
+      "test_record": "docs/reports/round2-s2-tests.json"
     },
     {
       "id": "R2-S2-T04",
@@ -353,9 +353,9 @@
       ],
       "security": "抓取脚本仅离线/显式运行并限制响应大小、禁用环境代理防 SSRF 环境干扰、校验 Content-Type/JSON 结构；文档与金样注明数据版权/来源与教学用途，不构成投资建议。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s2-tests.json"
     },
     {
       "id": "R2-S3-T01",
@@ -387,9 +387,9 @@
       ],
       "security": "价格矩阵仍过 _assert_prices；mode/risk_model 白名单校验拒绝任意类名反射；w_prev 权重长度/非负/和校验防 NaN 注入优化器；禁止引入未声明重型依赖。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "5cf299818169634765d6de545d1fea70bd916cfe",
+      "test_record": "docs/reports/round2-s3-tests.json"
     },
     {
       "id": "R2-S3-T02",
@@ -423,9 +423,9 @@
       ],
       "security": "辩论文本不直接作为代码执行，先经数值化信号映射并做置信度 [0,1] 截断；报告标签显式注明‘观点来自课堂辩论，非真实投研观点’，实盘开关不变。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "06f0db1085dd131990801139cb9631ba91304366",
+      "test_record": "docs/reports/round2-s3-tests.json"
     },
     {
       "id": "R2-S3-T03",
@@ -461,9 +461,9 @@
       ],
       "security": "图表标签与 tooltip 纯文本转义防 XSS；不为图表新增加 npm 依赖；大矩阵限制最大渲染单元防止低端设备卡死。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s3-tests.json"
     },
     {
       "id": "R2-S4-T01",

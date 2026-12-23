@@ -315,6 +315,46 @@ def deterministic_metrics(rows: list[dict]) -> dict:
     }
 
 
+def build_eval_execution_metadata(*, mode: str, configs: list[str], rows: list[dict],
+                                  embargo_bars: int | None = None) -> dict:
+    """生成 meta.json 的 §7 执行状态与协议字段（与 run_ablation 及存量产物同一份逻辑）。
+
+    - `executed` / `items` 只标**已经真实执行完毕的离线管线与确定性指标**（每条 executed=True）；
+    - 模型质量或 LLM 评判未真实跑过的部分单独放 `not_executed_items`（executed=False + reason），
+      绝不混进 `items` 冒充已执行；
+    - `n_trials` = 消融比较的策略配置数（len(configs)），`total_runs` = 全部重复运行样本数。
+    """
+    if mode not in ("mock", "real"):
+        raise ValueError(f"非法评测模式: {mode!r}")
+    if embargo_bars is None:
+        from backend.quant.walkforward import DEFAULT_EMBARGO_BARS
+
+        embargo_bars = int(DEFAULT_EMBARGO_BARS)
+    det = deterministic_metrics(rows)
+    reason = ("已落盘运行记录已离线计算 deterministic_metrics（确定性指标已执行）"
+              if mode == "mock" else "真实模型消融运行记录已离线计算 deterministic_metrics")
+    offline_reason = ("确定性管线与离线确定性指标已真实执行；mock 数值不代表模型真实表现"
+                      if mode == "mock" else "真实模型运行记录已执行并落盘，离线确定性指标已计算")
+    not_executed = []
+    if mode == "mock":
+        not_executed.append({
+            "name": "llm_judge_and_real_model_quality", "executed": False,
+            "reason": "implemented, NOT executed — needs your API key（mock 网关未调用真实模型评判）",
+        })
+    return {
+        "protocol_version": PROTOCOL_VERSION,
+        "deterministic_metrics": {**det, "executed": True, "reason": reason},
+        "executed": True, "reason": offline_reason,
+        "n_trials": len(list(configs)), "embargo_bars": int(embargo_bars),
+        "n_trials_meaning": "消融比较的策略配置数（len(configs)）；总重复运行次数见 total_runs/results",
+        "total_runs": len(rows),
+        "items": [{"config": str(c), "executed": True,
+                   "reason": "该配置对应离线记录已读取并完成确定性指标计算（非宣称重放模型）"}
+                  for c in configs],
+        "not_executed_items": not_executed,
+    }
+
+
 def _weighted_score(row: dict, weights: dict[str, float]) -> float:
     counts = row.get("grade_counts") or {}
     if isinstance(counts, dict) and counts:

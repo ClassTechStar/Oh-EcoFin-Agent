@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **证据账本状态机与降级链**：新增 `extraction_items`（pending/confirmed/rejected 与 text_layer/llm_json/ocr/manual 来源方法、置信度、确认人/时间），报告 extraction 块只认账本 confirmed（手工自报 status 不采信）；抽取支持文本层正则优先、LLM JSON 补充与可注入 OCR 可选兜底，预览页新增逐项确认/驳回/重开与字段修改重提。
+  默认：新抽取项一律 pending，报告只引用 confirmed，OCR 默认关闭（low_end/Android 强制关闭）；迁移：自动幂等建表并把存量 candidate_points 的 approved 迁移为 confirmed（保留原表不覆盖已有账本状态）；回滚：执行对应提交 git revert，历史账本表保留不影响旧代码；平台：三端。
+
 - **三端能力矩阵**（新增只读接口）：`GET /api/capabilities` 返回「浏览器 / Windows 桌面 / Android」六项能力的声明矩阵，以及各端在当前运行时下的实际能力（源码运行的桌面端会如实显示更新方式为「跳转 Release」）。
   默认：接口始终可用；迁移：无数据迁移；回滚：移除接口即可，暂无其他模块依赖；平台：三端。
 

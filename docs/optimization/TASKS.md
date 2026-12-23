@@ -586,31 +586,31 @@ S2 阶段（演示数据）可独立启动。
 - 方案：§6.1–§6.5、§17 | 验收：前端 input 触发重算且未保存不落库（DB 行数/哈希前后一致）；投顾页四项护栏信息可见且 XSS 输入按文本渲染；旧 API 用例全过；模块新增代码覆盖率≥基线且整体覆盖率≥83.12135665%；S1 全量 pytest 通过率 100% 并留存命令/耗时/用例数/覆盖率 JSON。
 
 #### R2-S2-T01 实现 PurgedKFold/PurgedGroupKFold/WalkForwardSplit 与 embargo
-- 状态：☐ 待执行 | 优先级：P0 | 预估：8h | 依赖：R2-S1-T03
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
 - 方案：§7 | 验收：test_purged.py ≥10 金样（目标≥16）覆盖重叠标签剔除、embargo 后缓冲不越界、不前向误删、time/rows/fraction 单位、多标的组不交叉泄漏、滚动窗训练只在测试前、train/test 索引无交集且为原始行位置、非法参数报错；sklearn.clone/get_params 兼容。
 
 #### R2-S2-T02 实现 PSR/DSR 解析公式与 CPCV 路径重建
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S2-T01
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
 - 方案：§7 | 验收：test_sharpe_stats.py 用解析公式独立复算/特殊值（n_trials=1 等价基准0、sr 越大概率越高、kurt 增大 PSR 下降、概率∈[0,1]）对拍；CPCV 测试验证组合数 C(N,K)、重建路径数 K/N*C(N,K)=C(N-1,K-1)、每路径每时间组恰好一次且时间有序、所有 (组合,组) 段恰用一次、p5 分位正确。
 
 #### R2-S2-T03 接入 walk-forward purge/embargo/DSR 与 meta.json executed 协议
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S2-T02
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
 - 方案：§7、§5 原则⑤ | 验收：qrun/回测评估与 walk_forward 输出含 DSR、PSR 与真实 n_trials；默认 purge=标签窗口、embargo=5 生效且首尾折无越界；meta.json 通过防混淆校验且每条/每配置离线结果 executed=true 并附 reason，未调模型的指标显式 executed=false；原 walkforward 既有断言全部通过。
 
 #### R2-S2-T04 落地公开时序金样、S2 文档/SKILL 初稿与模块门禁
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S2-T03
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
 - 方案：§7、§2.2#10-11,#15 | 验收：公开金样 CSV 与 SHA256/行数/日期跨度≥9.5年校验通过，金样结果 JSON 含 executed=true、reason、PSR、DSR、CI、n_trials、embargo_bars 且重跑数值一致；common-mistakes 恰好覆盖指定 8 条；SKILL 含 evaluation_times 与 splitter 选择；S2 全量 pytest 100% 通过、覆盖率≥基线。
 
 #### R2-S3-T01 实现优化器族、风险模型选项、6 类风险口径与组合诊断
-- 状态：☐ 待执行 | 优先级：P0 | 预估：8h | 依赖：R2-S2-T04
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s3-tests.json）
 - 方案：§8、§2.3#6,#9,#10、§2.4#1,#2,#11 | 验收：每个 mode ≥3 金样（共≥24 金样，参数化覆盖非法输入与退化边界另计）；约束前后 max_turnover 满足、权重非负和≈1（离散模式给 shares 与 cash_weight 并说明整手尾差）、single_cap/equity_cap 不回归、max_assets 生效、BL 观点方向改变配置、风险贡献和≈100%、滚动12月漂移矩阵维度正确；pypfopt 各接口签名在实机版本 1.5.6 核验通过。
 
 #### R2-S3-T02 实现优化器选择树、辩论观点转 BL 与报告诊断块
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S3-T01
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s3-tests.json）
 - 方案：§8、§2.3#3、§2.4#8,#10、§17 BL | 验收：选择树各分支金样覆盖并附非空理由；辩论多/空信号变化正确改变 Q 和观点方向且置信度驱动 Ω；API 传新参数返回完整诊断字段且旧默认调用响应键/合规状态不变；报告数据包含换手率前后数值、漂移矩阵与饼图占比。
 
 #### R2-S3-T03 投顾页优化器选择树与漂移/风险贡献可视化及 S3 门禁
-- 状态：☐ 待执行 | 优先级：P0 | 预估：8h | 依赖：R2-S3-T02
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s3-tests.json）
 - 方案：§8、§2.3#5,#12 | 验收：前端构建通过、首屏 JS+CSS gzip<300KB（实测留档）、UI 铁律门禁过；组件包含所有图表空态/加载态/错误态；每 mode≥3 金样与 S3 新增测试全过；整体覆盖率≥基线且新增模块覆盖率达标，S3 全量 pytest 100% 通过后进入 S4。
 
 #### R2-S4-T01 实现 extraction_items 状态机、降级链与 confirmed 报告门禁

@@ -163,7 +163,11 @@ class ReportTextBlock(ReportCitationBlock):
 
 
 class ExtractionPoint(BaseModel):
-    """抽取块里的一个要点：原文逐字 quote + 页码定位（方案 §4.2）。"""
+    """抽取块里的一个要点：原文逐字 quote + 页码定位（方案 §4.2）+ 账本溯源可选字段。
+
+    注意：status / item_id 等仅作提示，服务端仍强制回查 extraction_items 的 confirmed 记录，
+    客户端自报 ``status='confirmed'`` 不能绕过门禁。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -173,6 +177,11 @@ class ExtractionPoint(BaseModel):
     unit: str = Field("", max_length=16)
     quote: str = Field(..., min_length=1, max_length=500)
     page: int = Field(..., ge=1)
+    item_id: str = Field("", max_length=64)
+    source_method: str = Field("", max_length=16)
+    status: str = Field("", max_length=16)
+    confirmed_by: str = Field("", max_length=64)
+    confirmed_at: str = Field("", max_length=32)
 
 
 class ReportExtractionBlock(ReportCitationBlock):
@@ -187,8 +196,19 @@ class ReportExtractionBlock(ReportCitationBlock):
     points: list[ExtractionPoint] = Field(..., min_length=1, max_length=20)
 
 
+class ReportPortfolioBlock(ReportCitationBlock):
+    """组合优化诊断块（第二轮 §8）：服务端按权重/换手/漂移渲染图表与表格并入证据账本。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["portfolio"] = "portfolio"
+    title: str = Field("", max_length=120)
+    view: Literal["weights_pie", "drift_heatmap", "turnover_compare"]
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
 ReportBlock = Annotated[
-    Union[ReportAnalysisBlock, ReportSqlBlock, ReportTextBlock, ReportExtractionBlock],
+    Union[ReportAnalysisBlock, ReportSqlBlock, ReportTextBlock, ReportExtractionBlock, ReportPortfolioBlock],
     Field(discriminator="type"),
 ]
 

@@ -145,6 +145,10 @@
     {% elif block.source.type == 'extraction' %}
     文本证据 · 文档 {{ block.source.doc_name }} · sha256 {{ block.source.doc_sha256[:16] }}…
     · result_hash {{ block.source.result_hash }}
+    {% elif block.source.type == 'portfolio' %}
+    组合优化确定性计算 · 输入快照 sha256 {{ block.source.dataset_sha256[:16] }}…
+    · result_hash {{ block.source.result_hash }} · chart_spec {{ block.source.chart_spec_hash }}
+    {% if block.source.notice %}· {{ block.source.notice }}{% endif %}
     {% else %}
     叙述文本（非统计证据，数字审计见 M7）
     {% endif %}

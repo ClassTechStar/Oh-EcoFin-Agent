@@ -46,6 +46,19 @@ class AdvisorPortfolioRequest(BaseModel):
     level: str = "R3"
     industry: dict[str, str] = Field(default_factory=dict)
     statement: str = Field("", max_length=2000)
+    mode: str | None = Field(default=None, max_length=30)
+    auto_select: bool = False
+    risk_model: str = Field(default="ledoit_wolf", max_length=30)
+    w_prev: dict[str, float] | None = None
+    max_turnover: float | None = Field(default=None, ge=0, le=2)
+    max_assets: int | None = Field(default=None, ge=1, le=10)
+    portfolio_value: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
+    debate_consensus: dict | list | None = None
+    include_drift: bool = True
+
+
+class PortfolioReportRequest(AdvisorPortfolioRequest):
+    report_title: str = Field("组合优化诊断报告", min_length=1, max_length=120)
 
 
 class StatementCheckRequest(BaseModel):
@@ -78,6 +91,56 @@ async def _advisor_assess(ctx: AppContext, req: AdvisorAssessRequest) -> dict:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
+async def _run_advisor_portfolio(ctx: AppContext, req: AdvisorPortfolioRequest) -> dict:
+    try:
+        params = PortfolioParams(symbols=req.symbols, level=req.level)
+    except ValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if ctx.advisor is None:
+        raise HTTPException(status_code=503, detail="投顾服务未装配")
+    try:
+        result = await ctx.advisor.portfolio_optimize(
+            params.symbols, params.level, mode=req.mode, auto_select=req.auto_select,
+            risk_model=req.risk_model, w_prev=req.w_prev, max_turnover=req.max_turnover,
+            max_assets=req.max_assets, portfolio_value=req.portfolio_value,
+            debate_consensus=req.debate_consensus, include_drift=req.include_drift)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if result.get("ok"):
+        review = review_advice(result["weights"], params.level, industry=req.industry,
+                               statement=req.statement)
+        result = {**result, "compliance_report": review, "status": review["status"]}
+    else:
+        result = {**result, "status": "attention",
+                  "compliance_report": {"status": "attention", "violations": [],
+                                        "disclaimer": DISCLAIMER}}
+    return {**result, "disclaimer": DISCLAIMER}
+
+
+def register_portfolio_report_routes(router: APIRouter, ctx: AppContext) -> None:
+    """组合诊断报告导出路由（挂末尾保持原投顾端点顺序）。"""
+
+    @router.post("/api/advisor/portfolio/report")
+    async def advisor_portfolio_report(req: PortfolioReportRequest):
+        from backend.reports.models import ReportComposeRequest
+        from backend.reports.portfolio_blocks import build_portfolio_blocks
+
+        result = await _run_advisor_portfolio(ctx, req)
+        if not result.get("ok"):
+            raise HTTPException(status_code=400,
+                                detail=result.get("reason") or "组合未通过合规审查，不能生成报告")
+        try:
+            blocks = build_portfolio_blocks(result)
+            compose_req = ReportComposeRequest.model_validate({
+                "title": req.report_title, "blocks": blocks,
+            })
+            spec = await asyncio.to_thread(ctx.reports.compose, compose_req)
+        except Exception as e:
+            code = getattr(e, "code", "portfolio_report_error")
+            raise HTTPException(status_code=400, detail=f"{code}: {e}") from e
+        return {**spec, "portfolio_result": result, "disclaimer": DISCLAIMER}
+
+
 def register_advisor_capacity_routes(router: APIRouter, ctx: AppContext) -> None:
     """独立注册容量预览/保存查询路由，避免增加 wire_advisor 复杂度。"""
 
@@ -103,28 +166,7 @@ def wire_advisor(ctx: AppContext, settings: Settings) -> RouteTable:
 
     @router.post("/api/advisor/portfolio")
     async def advisor_portfolio(req: AdvisorPortfolioRequest):
-        try:
-            params = PortfolioParams(symbols=req.symbols, level=req.level)
-        except ValidationError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        if ctx.advisor is None:
-            raise HTTPException(status_code=503, detail="投顾服务未装配")
-        try:
-            result = await ctx.advisor.portfolio_optimize(params.symbols, params.level)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        if result.get("ok"):
-            review = review_advice(
-                result["weights"], params.level, industry=req.industry,
-                statement=req.statement)
-            result = {**result, "compliance_report": review,
-                      "status": review["status"]}
-        else:
-            result = {**result, "status": "attention",
-                      "compliance_report": {"status": "attention",
-                                            "violations": [],
-                                            "disclaimer": DISCLAIMER}}
-        return {**result, "disclaimer": DISCLAIMER}
+        return await _run_advisor_portfolio(ctx, req)
 
     @router.post("/api/advisor/goal")
     async def advisor_goal(request: Request):
@@ -170,4 +212,5 @@ def wire_advisor(ctx: AppContext, settings: Settings) -> RouteTable:
         return {"ok": True, **review}
 
     register_advisor_capacity_routes(router, ctx)
+    register_portfolio_report_routes(router, ctx)
     return RouteTable("advisor", router, stage=ANALYSIS)
