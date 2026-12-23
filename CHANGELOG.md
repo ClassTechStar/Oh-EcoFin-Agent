@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **数据健康与 qrun 三阶段工作流**：新增 `data_health.py` 与 `scripts/check_data_health.py` 五项红黄绿检查（缺失、价格跳变、量能相对中位数跳变、停牌疑似段、重复日期，阈值可调，已知坏数据总体红且非零退出）；根目录 `workflow.yaml` + `workflow.tickers.yaml`（标的池分离）与 `backend/quant/workflow.py` + `scripts/qrun.py` 一键跑完 dataset→train→trade→test，输出 `train/trade/test` 三目录产物、qlib 风格指标表与含 DSR/PSR/`n_trials`/`embargo_bars`/CI 的评估 JSON。
+  默认：qrun 默认用离线确定性行情，严格 YAML safe_load 与策略白名单，非 qrun 创建的非空输出目录拒绝覆盖（须显式 --force）；迁移：仅新增根目录两个 YAML 配置与脚本模块，无数据库变更；回滚：回退对应提交即可；平台：Windows/Linux/macOS 服务端与浏览器（Android 不注册 qrun 任务）。
+
 - **IC 衰减、方差降权、多策略并排与三级风控**：新增 `research_metrics.py` 连续 T+1..T+10 Rank IC 与线性插值半衰期（保留旧 `factors.ic_decay` 离散口径不动）、多模型预测截面方差 `1/(1+λ·归一方差)` 降权、双均线/动量/因子评分（可选注入 LightGBM）同区间可比指标表与事前/事中/事后三级风控表（含 T+N 交易日映射）；`backtest.py` 显式标注并校验 `execution_price='t1_open'` 并新增纯向量化权重回测。
   默认：三级风控与信号函数只输出演示指标与状态标志，绝不触发真实下单；迁移：无数据迁移；回滚：回退对应提交即可；平台：三端。
 

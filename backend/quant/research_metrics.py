@@ -208,6 +208,8 @@ def signal_factor_score(df: pd.DataFrame, *, lgbm_model: Any = None,
     """因子评分目标权重（动量 + 均线强弱 - 波动；可选注入 LightGBM 模型 predict，不引依赖）。"""
     _check_win("fast", int(fast), 1)
     _check_win("slow", int(slow), 2)
+    if int(fast) >= int(slow):
+        raise ValueError(f"factor_score fast({fast}) 必须小于 slow({slow})")
     lb = _check_win("lookback", int(lookback), 2)
     close = pd.to_numeric(df["close"], errors="coerce")
     ret1 = close.pct_change()
@@ -235,7 +237,8 @@ def _build_strategy_weights(df: pd.DataFrame, name: str, params: dict, lgbm_mode
     if name == "momentum":
         return signal_momentum(df, lookback=params.get("lookback", 20))
     if name == "factor_score":
-        return signal_factor_score(df, lgbm_model=lgbm_model)
+        return signal_factor_score(df, lgbm_model=lgbm_model, fast=params.get("fast", 5),
+                                   slow=params.get("slow", 20), lookback=params.get("lookback", 20))
     if name == "buy_hold":
         return pd.Series(1.0, index=df.index, name="target_weight")
     if name == "lightgbm":
