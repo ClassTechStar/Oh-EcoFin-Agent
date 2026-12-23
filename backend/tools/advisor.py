@@ -106,7 +106,7 @@ def score_answer(question: dict, choice_text: str) -> int:
 
 
 def score_answers(answers: list[dict]) -> tuple[int, str]:
-    """answers: [{qid, choice}] → (总分, level)。"""
+    """旧版 5 题（含 q5 财务状况）计分兼容入口：answers → (总分, level)。"""
     by_qid = {q["qid"]: q for q in RISK_QUESTIONS}
     total = 0
     for a in answers:
@@ -115,6 +115,38 @@ def score_answers(answers: list[dict]) -> tuple[int, str]:
             raise ValueError(f"未知题目: {a['qid']}")
         total += score_answer(q, str(a["choice"]))
     return total, map_score_to_level(total)
+
+
+#: 第二轮 §6.1：应急资金从意愿分移出。保留旧 RISK_QUESTIONS 供历史调用兼容，
+#: 新链路使用 5 道纯意愿题（q1–q4 沿用原维度，新增第 5 道非财务波动适应题），总分仍为 5–25。
+WILLINGNESS_QUESTIONS = [
+    *[{**q, "options": [dict(o) for o in q["options"]]} for q in RISK_QUESTIONS[:4]],
+    {
+        "qid": "w5", "dimension": "波动适应",
+        "question": "若持仓连续一个月浮亏且短期看不到回本，您最可能的做法是？",
+        "options": [
+            {"text": "寝食难安，立即全部退出风险资产", "score": 1},
+            {"text": "大幅减仓，只想尽快降低波动", "score": 2},
+            {"text": "减少部分仓位并观察基本面变化", "score": 3},
+            {"text": "按既定纪律持有并检查配置逻辑", "score": 4},
+            {"text": "充分理解波动来源后按纪律调整或逆向布局", "score": 5},
+        ],
+    },
+]
+WILLINGNESS_QIDS = frozenset(q["qid"] for q in WILLINGNESS_QUESTIONS)
+
+
+def score_willingness_answers(answers: list[dict]) -> int:
+    """新意愿链路：必须恰好作答 q1–q4、w5 五道意愿题，返回 5–25 分（不含应急题）。"""
+    by_qid = {q["qid"]: q for q in WILLINGNESS_QUESTIONS}
+    qids = [str(a.get("qid", "")) for a in answers]
+    if len(qids) != len(set(qids)):
+        raise ValueError("意愿答案存在重复题目")
+    if set(qids) != WILLINGNESS_QIDS:
+        missing = sorted(WILLINGNESS_QIDS - set(qids))
+        unknown = sorted(set(qids) - WILLINGNESS_QIDS)
+        raise ValueError(f"意愿题作答不完整或含非意愿题（缺 {missing}，多/未知 {unknown}；应急题不计意愿分）")
+    return sum(score_answer(by_qid[str(a["qid"])], str(a["choice"])) for a in answers)
 
 
 # ---------- 工具参数模型 ----------
