@@ -1,0 +1,13 @@
+{
+  "name": "ohecofin",
+  "version": "1.1.6",
+  "description": "Oh-EcoFin-Agent 教学演示工作规范技能（本地校验用，未上架公共市场）",
+  "skills": ["./SKILL.md"],
+  "commands": [],
+  "agents": [],
+  "hooks": {},
+  "marketplace": {
+    "listed": false,
+    "note": "未上架公共市场；仅随本仓库本地提供并可离线校验"
+  }
+}

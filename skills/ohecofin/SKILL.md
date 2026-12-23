@@ -1,12 +1,12 @@
 ---
 name: ohecofin
-description: Oh-EcoFin Agent 投研/投顾/量化评测工作规范：何时用 purged CV 与怎么构造 evaluation_times，（后续模块继续扩充优化器选择树、证据账本与检索规则）。
+description: Oh-EcoFin Agent 投研/投顾/量化评测工作规范：purged CV 与 evaluation_times、优化器选择树、证据账本 confirmed 规则、检索三模式与风险红线。
 ---
 
-# Oh-EcoFin Agent 工作规范（第二轮 S2 初稿，后续 §14 扩充完整版）
+# Oh-EcoFin Agent 工作规范（完整版，第二轮 §14）
 
-> 本文件是课堂投研智能体的工作规则；新增章节遵循对应模块已完成实现的事实，不写未落地功能。
-> 相关阅读：[按数据形态选择切分器](../../docs/choosing-a-splitter.md)、[常见错误 8 条](../../docs/common-mistakes.md)。
+> 本文件是课堂投研智能体的工作规则；只写当前代码与测试报告证实已落地的能力，不写未落地功能。
+> 相关阅读：[按数据形态选择切分器](../../docs/choosing-a-splitter.md)、[按约束选择优化器](../../docs/choosing-an-optimizer.md)、[常见错误 8 条](../../docs/common-mistakes.md)、[五层设计](../../docs/DESIGN.md)。
 
 ## 1. 何时使用 purged CV（以及何时不要只用普通 KFold）
 
@@ -57,3 +57,35 @@ g_cv = PurgedGroupKFold(n_splits=4, purge=5, embargo=2).set_evaluation_times(tim
 for tr_g, te_g in g_cv.split(Xp, groups=groups):
     assert set(groups[tr_g]).isdisjoint(set(groups[te_g]))
 ```
+
+## 4. 优化器选择树（8 种 mode，R1–R5 适当性优先）
+
+详见 [choosing-an-optimizer.md](../../docs/choosing-an-optimizer.md)。课堂速查：
+
+1. **先合规再优化**：R1 权益上限 0%、R2 10%、R3 35%、R4 45%、R5 50%；单票上限、行业集中度 ≤33%、收益表述与 `needs_human_review` 均为硬约束。
+2. **有硬约束先看约束**：已有 `w_prev` 且换手紧 → `min_turnover`；限制标的数 → `max_assets`；R1 防守 → 固定国债/货币或 `min_volatility`。
+3. **有观点或尾部风险再看测度**：课堂辩论/规则基线共识转 P/Q/Ω → `bl`（报告标「观点来自课堂辩论」）；关注极端损失 → `cvar`；不信任 μ̂ 或多资产高相关 → `hrp`/`herc`；无额外约束 → `max_sharpe` 与 `min_volatility` 对照。
+4. **必须讲清差异**：不同风险测度下「最优」权重差异巨大，这是反「优化器黑箱」的核心教材；不得只报单一模型权重。
+
+## 5. 证据账本与 confirmed 规则
+
+- 文档入库只走文本层（PDF 文本层优先，OCR 默认关闭且 `low_end`/Android 强制关闭），抽取值进入 `extraction_items` 表，状态机为 `pending → confirmed / rejected`、`rejected → pending`、`confirmed → pending`（**`rejected → confirmed` 非法**）。
+- 报告 `extraction` 块只认 `extraction_items` 中 `status='confirmed'` 的记录；客户端自报 `status` 不采信，未确认即抛 `unconfirmed_extraction`；`source["confirmation_gate"]="confirmed_only"`。
+- 报告数字受 G1–G5 审计：`G1_SOURCE` 哈希/数据集 sha、`G2_EVIDENCE` 结构化数值登记、`G3_NUMBERS` 文本数字匹配证据、`G4_CHART` 图表 spec_hash/result_hash、`G5_MANIFEST` 清单完整。收益承诺扫描与合规场景评级词扫描独立于 G1–G5，命中则整体 `status=blocked` 且禁止导出正式文件（含 PPTX）。
+
+## 6. 检索三模式与权威档案
+
+- `none` / `full_history` / `lexical_rag`（默认 `lexical_rag`，`top_k=4`，范围 1–20）。
+- `advisor_profiles` 中已保存的权威档案先附并打 `authoritative` 标签，永远排最前；不可信历史对话经 `sanitize_untrusted_text` 折叠换行并把 `【】` 替换为 `「」`，防伪造权威小节头。
+- 不注入未验证的单样本 reflection/lesson；模型不可信文本与外部 MCP 工具描述一律按不可信输入处理，不拼入系统提示。
+
+## 7. 执行标签、场景与风险红线
+
+- **诚实标签**：真实执行写「已实现已执行」，模型打分/真实外部调用写「已实现未执行」并注明 `needs your API key` 或外部条件；DEMO 与本地快照强制显示 `as_of` 与降级标识，真实回测不伪造。
+- **五场景**：`classroom`（大字/隐藏成本/固定种子）、`research`（证据预算/CPCV/DSR/IC/换手元数据）、`offline`（禁 LLM/本地只读）、`low_end`（OCR 关、真实折数封顶 2、120 点降采样与关动画）、`compliance`（禁评级词、输出仅描述）；`apply_profile` 必须作用于真实 `Settings` 字段而非仅元数据。
+- **红线**：`execution.live_enabled=False` 出厂默认，场景降载/钩子/外部 MCP 均不得绕过；本服务 MCP 固定 10 个只读工具、`OPEN_WORLD_TOOLS` 为空；本地模拟信号强制 `is_simulation=1` 且 `live_order_sent=0`；报告导出体积预算与流式 SHA256 不可跳过。
+
+## 8. 技能演化与治理
+
+- 提示词版本放 `skills/ohecofin/prompts/`，30 条离线金样在 `eval_cases.json`，`scripts/eval_skills.py --check` 复现 v1/v2 对照；`scripts/manage_skill.py` 默认只生成审阅包，激活须 `--approve --reviewer --diff-sha256` 一致且过安全红线，支持 `--rollback VERSION` 从归档恢复；审计写 `reviews/audit.jsonl`。
+- `paper/` 为只读研究产物，由 `paper/manifest.json` 固定 SHA256，不随库改动编辑；本地插件清单 `marketplace.json` 明确未上架公共市场。

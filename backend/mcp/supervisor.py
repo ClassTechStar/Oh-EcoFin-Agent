@@ -294,8 +294,9 @@ class ExternalMcpSupervisor:
         state.error = ""
         await self._close_client_quietly(state.client)
         state.client = None
-        client = self._make_client(spec)
+        client = None
         try:
+            client = self._make_client(spec)
             raw_tools = await asyncio.wait_for(
                 self._handshake(client, spec), timeout=spec.startup_timeout)
             tools, callable_names = _normalize_server_tools(spec, raw_tools)

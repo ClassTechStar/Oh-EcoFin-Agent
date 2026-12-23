@@ -32,6 +32,8 @@ scikit-learn==1.8.0
 Jinja2==3.1.6
 matplotlib==3.10.6
 python-docx==1.2.0
+python-pptx==1.0.2
+xlsxwriter==3.3.7
 
 # --- 文档入库（方案 §5：PDF 只走文本层，不做 OCR） ---
 pypdf==6.1.1

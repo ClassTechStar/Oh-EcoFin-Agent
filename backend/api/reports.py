@@ -17,7 +17,7 @@ from backend.api.routing import ANALYSIS, RouteTable
 from backend.engine.prompts import DISCLAIMER
 from backend.reports.drafts import DraftConflictError, ReportDraftStore
 from backend.reports.models import ReportAuditError, ReportComposeRequest, ReportError
-from backend.reports.service import MEDIA_TYPES
+from backend.reports.service import MEDIA_TYPES, _sha256_file
 
 
 class ReportDraftRequest(BaseModel):
@@ -64,15 +64,18 @@ def wire_reports(ctx: AppContext) -> RouteTable:
 
     @router.get("/api/reports/{report_id}/export/{fmt}")
     async def export_report(report_id: str,
-                            fmt: Literal["html", "docx", "xlsx"]):
+                            fmt: Literal["html", "docx", "xlsx", "pptx"]):
         try:
             path, filename = await asyncio.to_thread(
                 ctx.reports.export_path, report_id, fmt)
         except ReportError as e:
-            raise HTTPException(status_code=404, detail={
+            status = 404 if e.code in ("report_not_found", "export_not_found") else 400
+            raise HTTPException(status_code=status, detail={
                 "code": e.code, "message": str(e), "hint": e.hint}) from e
+        sha256 = await asyncio.to_thread(_sha256_file, path)
         return FileResponse(path, filename=filename,
-                            media_type=MEDIA_TYPES[fmt])
+                            media_type=MEDIA_TYPES[fmt],
+                            headers={"X-Report-Sha256": sha256, "X-Report-Format": fmt})
 
     @router.post("/api/reports/{report_id}/rerun")
     async def rerun_report(report_id: str):

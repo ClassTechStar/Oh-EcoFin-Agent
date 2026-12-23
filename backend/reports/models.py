@@ -203,7 +203,10 @@ class ReportPortfolioBlock(ReportCitationBlock):
 
     type: Literal["portfolio"] = "portfolio"
     title: str = Field("", max_length=120)
-    view: Literal["weights_pie", "drift_heatmap", "turnover_compare", "ic_decay", "risk_control"]
+    view: Literal[
+        "weights_pie", "drift_heatmap", "turnover_compare", "ic_decay", "risk_control",
+        "nav_comparison", "underwater", "monthly_heatmap", "risk_return",
+    ]
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -223,7 +226,7 @@ class ReportComposeRequest(BaseModel):
 
 
 class ReportFileInfo(BaseModel):
-    format: Literal["html", "docx", "xlsx"]
+    format: Literal["html", "docx", "xlsx", "pptx"]
     filename: str
     sha256: str
     bytes: int

@@ -269,3 +269,10 @@
 | N074 | Git 工作流及时按任务粒度提交 type(scope): description 与项目正文规范 | implemented_task | R2-S0-T01、R2-S15-T03 |
 | N075 | 全链路联调、兼容/性能统一基准实测达方案数值、构建打包启动无报错 | implemented_task | R2-S15-T01、R2-S15-T02 |
 | N076 | 可部署正式版+变更说明（位置/内容/目的）+测试报告（全用例/性能/兼容）可追溯 | implemented_task | R2-S15-T03 |
+
+## 6. 第二轮追溯闭环（S14-T04）
+
+- **源文档 SHA256 核验**：`c152c7871c990823c8b2779294785444bb5fa65eba1728a77e61cae174fa5ea2` 与方案原件一致（`round2_traceability.json::source_sha256_verified=true`）。
+- **处置闭环**：§2 参照表 142 行（127 `implemented_task` + 1 `preserved_existing` + 14 `excluded_by_spec`，C 级排除均有 §5/级别依据）、16 条跨项目模式、14 个接缝、76 条规范条目全部 100% 有处置；38 个原子任务均登记在 `round2_plan.json` 与 `TASKS.md`，每任务 4–8h 且依赖关系闭合，`unmapped_actionable=0`。
+- **门禁闭环**：`tools/prose_gate.py`、`scripts/verify_docs_links.py`、`scripts/sync_llms_docs.py --check`、`scripts/sync_api_docs.py --check`、`scripts/verify_doc_examples.py`、`scripts/build_results_package.py --check` 全绿；`.github/workflows/ci.yml` + `.github/workflows/docs.yml` 双工作流接入上述门禁（外部 codecov/CodeFactor 无账号未启用，如实说明）。
+- **诚实边界**：真实 LLM 模型打分、真实消融 A–E 组与 Tushare/同花顺真实联网均标注 `executed=false`（needs your API key 或外部条件），详见 `eval/results/package/RESULTS.md`。

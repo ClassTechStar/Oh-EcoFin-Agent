@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 报告中心（M5）：已生成报告的列表与 HTML/Word/Excel 下载。 */
+/** 报告中心（M5 + 第二轮 §13）：已生成报告的列表与 HTML/Word/Excel/PPTX 下载。 */
 import { onMounted, ref } from 'vue'
 import { api } from '../sse'
 import { useToast } from '../toast'
@@ -91,8 +91,13 @@ onMounted(refresh)
 
         <div v-if="item.files?.length" class="report-item__files">
           <MdButton v-for="file in item.files" :key="file.format" variant="outlined"
-                    icon="monitor" small @click="openFile(item.report_id, file.format)">
+                    icon="monitor" small :data-format="file.format" @click="openFile(item.report_id, file.format)">
             下载 {{ file.format.toUpperCase() }} · {{ (file.bytes / 1024).toFixed(1) }} KB
+          </MdButton>
+          <MdButton v-if="!item.files.some((f: any) => f.format === 'pptx')"
+                    variant="tonal" small icon="report" data-format="pptx" data-action="export-pptx"
+                    @click="openFile(item.report_id, 'pptx')">
+            导出 PPTX（首次按需生成）
           </MdButton>
           <MdButton variant="tonal" small icon="report"
                     :loading="detailLoading && openId === item.report_id"

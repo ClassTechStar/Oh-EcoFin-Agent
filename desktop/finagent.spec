@@ -36,6 +36,7 @@ a = Analysis(
         "uvicorn.protocols.websockets", "uvicorn.protocols.websockets.auto",
         "uvicorn.lifespan", "uvicorn.lifespan.on",
         "backend.app", "backend.config",
+        "backend.reports.pptx_report", "pptx",
         "pywebview.edgechromium",
     ],
     excludes=["tkinter", "matplotlib", "jupyter", "notebook", "torch"],

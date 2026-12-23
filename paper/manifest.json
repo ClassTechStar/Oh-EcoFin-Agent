@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "read_only": true,
+  "frozen_at": "2026-12-23T15:57:13.440079+00:00",
+  "note": "paper/ 为只读研究产物档案，SHA256 固定后不随库改动编辑；如需更新须新建带版本号文件并显式更新本清单。",
+  "files": {
+    "README.md": {
+      "sha256": "bc67f3dd1be4c99c5b582867ad581fb3d3acf90057f542404d5cd0e1b4417266",
+      "bytes": 1055
+    },
+    "ROUND2_ABLATION.md": {
+      "sha256": "0a624fb0c8c208bd846fd293186cf927a390faa5daf7815f2a721f9a462890bb",
+      "bytes": 2864
+    },
+    "ROUND2_CALIBRATION.md": {
+      "sha256": "8570f2c87211499b71058c0effdf8a21473fd420078b8840d70834c53e8e1e0b",
+      "bytes": 1539
+    }
+  }
+}

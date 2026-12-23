@@ -1,0 +1,417 @@
+# Oh EcoFin Agent — llms.txt
+
+> 教学演示用途，不构成投资建议；实盘默认关闭（`execution.live_enabled=False`）。版本：v1.1.6。
+> 架构铁律：LLM 只决定调用哪个确定性工具并解释结果；业务数字由确定性代码计算并留下哈希证据。
+
+## 仓库地图
+
+- `README.md` / `README.en.md`：中文主文档与英文六段式导航。
+- `AGENTS.md`：环境命令、门禁清单、提交与文档代码块规则、改数据必跑矩阵。
+- `SECURITY.md`：威胁模型、安全边界与私有漏洞报告渠道。
+- `docs/`：设计文档、决策树、教程、性能基准、模块测试记录与优化台账。
+- `skills/ohecofin/`：技能提示词、30 金样、审阅回滚与完整版 SKILL.md。
+- `paper/`：只读研究产物（manifest.json 固定 SHA256，不随库改动编辑）。
+- `eval/`：公开新闻情绪 100 条、检索 20 题、技能 30 金样与评测结果。
+- `scripts/` / `tools/`：CLI、门禁、基准、同步脚本与 prose_gate。
+
+## 核心模块（一句话职责）
+
+- `backend/app.py`：FastAPI 应用装配、ContextVar 与域路由表组装
+- `backend/config.py`：Settings 与所有配置组（含 quant、compliance、reports.pptx_max_bytes）
+- `backend/engine/presets.py`：5 家云厂商模型预设（唯一预设真源）
+- `backend/engine/react.py`：ReAct 状态机、工具副作用授权、SSE sources/done 事件
+- `backend/engine/debate.py`：多空辩论与四维规则基线→AI 复核共识
+- `backend/tools/registry.py`：工具注册表、白名单与只读/副作用元数据
+- `backend/data/degradation.py`：三档数据源降级链、LocalSnapshotStore 与每日数据时效
+- `backend/data/providers/`：AKShare / 东财 / 新浪 / Tushare / 离线卡带 Provider
+- `backend/analysis/sentiment.py`：金融情绪词典基线、去标识与双规则复核标注
+- `backend/analysis/weekly_demo.py`：周度演示卡四输入契约与美股/A股制度差异说明
+- `backend/quant/alpha158.py`：三组 158 条 Alpha158 风格因子与 AST 白名单解释器
+- `backend/quant/workflow.py`：qrun 一份 YAML 跑完 dataset→train→trade→test 与 DSR/PSR
+- `backend/quant/data_health.py`：五项红黄绿数据健康检查与阈值可调 CLI
+- `backend/quant/research_metrics.py`：IC 衰减半衰期、方差降权、多策略并排与三级风控
+- `backend/quant/backtest_charts.py`：回测四图纯函数（净值/水下回撤/月度复利热力/风险收益）
+- `backend/quant/strategy_recommend.py`：R1–R5 两策略推荐卡、同源回测与本地模拟信号消息中心
+- `backend/quant/compliance.py`：适当性/集中度/收益表述正则与人工复核标志
+- `backend/reports/service.py`：报告 compose、G1–G5 证据审计、按需 PPTX 导出与流式 SHA256
+- `backend/reports/pptx_report.py`：PPTX 纯文本框防公式注入导出与引用页脚
+- `backend/mcp/adapter.py`：固定 10 个只读 MCP 工具白名单与 OPEN_WORLD_TOOLS 空集合
+- `backend/mcp/supervisor.py`：默认空配置外部只读 MCP 客户端启动故障隔离监督器
+- `backend/trace.py`：trace_id、ACP 信封哈希与 logmask 脱敏聚合导出
+- `scripts/run_pytest_gate.py`：12 个确定性互斥分片与 Coverage.combine(keep=True) 无损合并
+- `scripts/verify_changelog.py`：CHANGELOG 四要素与版本口径门禁
+
+## 云厂商预设（来自 backend/engine/presets.py）
+
+| 预设 id | 展示名 | base_url | 模型清单 | 密钥获取入口 |
+|---|---|---|---|---|
+| `zhipu` | 智谱 GLM | https://open.bigmodel.cn/api/paas/v4 | `glm-5.3-flash` | https://open.bigmodel.cn/usercenter/apikeys |
+| `deepseek` | DeepSeek | https://api.deepseek.com/v1 | `deepseek-flash` | https://platform.deepseek.com/api_keys |
+| `qwen` | Qwen（百炼兼容模式） | https://dashscope.aliyuncs.com/compatible-mode/v1 | `qwen-turbo`, `qwen-plus` | https://bailian.console.aliyun.com/ |
+| `moonshot` | Moonshot | https://api.moonshot.cn/v1 | `moonshot-v1-8k` | https://platform.moonshot.cn/console/api-keys |
+| `custom` | 自定义（OpenAI 兼容） | —（自定义填写） | —（自定义填写） | —（自定义填写） |
+
+## 公开 API 摘要
+
+共 106 条路由（与 tests/golden/routes.json 完全一致）：
+- `advisor`（12 条）：POST /api/advisor/assess (advisor_assess)；POST /api/advisor/backtest-four-charts (advisor_backtest_four_charts)；POST /api/advisor/goal (advisor_goal)；POST /api/advisor/portfolio (advisor_portfolio)；POST /api/advisor/portfolio/report (advisor_portfolio_report)；GET /api/advisor/profile (advisor_saved_profile)；GET /api/advisor/signals (strategy_signal_history)；POST /api/advisor/signals/generate (signal_generate)；POST /api/advisor/signals/{signal_id}/read (strategy_signal_mark_read)；POST /api/advisor/statement (advisor_statement)；POST /api/advisor/strategy-backtest (strategy_backtest)；POST /api/advisor/strategy-recommend (strategy_recommend)
+- `analysis`（3 条）：GET /api/analysis/modules (analysis_modules)；POST /api/analysis/run (analysis_run)；POST /api/analysis/weekly-demo (weekly_demo_card)
+- `audit`（2 条）：GET /api/audit/reports (audit_reports)；GET /api/audit/reports/{report_id} (audit_report_detail)
+- `capabilities`（1 条）：GET /api/capabilities (capabilities)
+- `catalog`（4 条）：POST /api/catalog/import (catalog_import)；GET /api/catalog/instruments/{instrument_id} (catalog_instrument)；GET /api/catalog/search (catalog_search)；GET /api/catalog/stats (catalog_stats)
+- `chat`（4 条）：POST /api/chat (chat)；POST /api/chat/resume (resume)；POST /api/chat/step (chat_step)；GET /api/chat/stream (chat_stream)
+- `cost`（2 条）：GET /api/cost/preview (cost_preview)；GET /api/cost/summary (cost_summary)
+- `data`（1 条）：GET /api/data/source-degradation (data_source_degradation)
+- `datasets`（5 条）：GET /api/datasets (dataset_list)；POST /api/datasets (dataset_upload)；GET /api/datasets/{dataset_id} (dataset_detail)；GET /api/datasets/{dataset_id}/profile (dataset_profile)；GET /api/datasets/{dataset_id}/versions (dataset_versions)
+- `debate`（2 条）：GET /api/debate/{run_id} (debate_detail)；POST /api/debate/{run_id}/resume (debate_resume)
+- `decisions`（2 条）：GET /api/decisions/calendar (decisions_calendar)；GET /api/decisions/{symbol} (decision_history)
+- `diagnostics`（1 条）：GET /api/diagnostics (diagnostics)
+- `documents`（5 条）：GET /api/documents (document_list)；POST /api/documents (document_upload)；POST /api/documents/text (document_paste)；GET /api/documents/{doc_id} (document_detail)；GET /api/documents/{doc_id}/pages (document_pages)
+- `extraction`（7 条）：DELETE /api/extraction/candidates/{point_id} (delete_candidate)；PATCH /api/extraction/candidates/{point_id} (edit_candidate)；POST /api/extraction/candidates/{point_id}/reextract (reextract_candidate)；GET /api/extraction/limits (extraction_limits)；POST /api/extraction/{doc_id}/approve (approve)；GET /api/extraction/{doc_id}/candidates (list_candidates)；POST /api/extraction/{doc_id}/extract (extract)
+- `feedback`（2 条）：POST /api/feedback (submit_feedback)；GET /api/feedback/summary (feedback_summary)
+- `health`（2 条）：GET /api/health (health)；GET /api/health/checks (health_checks)
+- `live`（3 条）：POST /api/live/enable (live_enable)；POST /api/live/probe (live_probe)；GET /api/live/status (live_status)
+- `llm`（5 条）：GET /api/llm/bindings (llm_bindings)；GET /api/llm/config (llm_config)；PUT /api/llm/config (save_llm_config)；GET /api/llm/presets (llm_presets)；POST /api/llm/test (llm_test)
+- `mcp`（2 条）：GET /api/mcp/connection (mcp_connection)；GET /api/mcp/supervisor (mcp_supervisor_status)
+- `memory`（1 条）：GET /api/memory/attribution_stats (memory_attribution_stats)
+- `paper`（6 条）：GET /api/paper/account (paper_account)；GET /api/paper/orders (paper_orders)；POST /api/paper/orders (paper_order)；GET /api/paper/quote/{symbol} (paper_quote)；GET /api/paper/risk-events (paper_risk_events)；POST /api/paper/roll-day (paper_roll_day)
+- `query`（4 条）：POST /api/query (run_query)；POST /api/query/assist (query_assist)；GET /api/query/audit (query_audit)；GET /api/query/tables (query_tables)
+- `report-drafts`（2 条）：GET /api/report-drafts/{draft_id} (get_report_draft)；PUT /api/report-drafts/{draft_id} (save_report_draft)
+- `reports`（5 条）：GET /api/reports (list_reports)；POST /api/reports (compose_report)；GET /api/reports/{report_id} (get_report)；GET /api/reports/{report_id}/export/{fmt} (export_report)；POST /api/reports/{report_id}/rerun (rerun_report)
+- `researchjobs`（3 条）：POST /api/researchjobs (create_research_job)；DELETE /api/researchjobs/{job_id} (cancel_research_job)；GET /api/researchjobs/{job_id}/events (research_job_events)
+- `risk-questions`（1 条）：GET /api/risk-questions (risk_questions)
+- `runs`（2 条）：GET /api/runs (list_runs)；GET /api/runs/{run_id} (get_run)
+- `sandbox`（5 条）：POST /api/sandbox/run (sandbox_run)；GET /api/sandbox/runs (sandbox_runs)；GET /api/sandbox/runs/{run_id} (sandbox_run_detail)；GET /api/sandbox/runs/{run_id}/files/{name} (sandbox_run_file)；GET /api/sandbox/status (sandbox_status)
+- `sessions`（3 条）：GET /api/sessions (list_sessions)；POST /api/sessions (create_session)；GET /api/sessions/{sid}/messages (get_messages)
+- `settings`（2 条）：GET /api/settings/keys (secret_keys_status)；POST /api/settings/keys (secret_keys_save)
+- `signals`（2 条）：GET /api/signals/history (signal_history)；GET /api/signals/{symbol} (signal_preview)
+- `traces`（1 条）：GET /api/traces/{trace_id} (trace_export)
+- `update`（4 条）：POST /api/update/apply (update_apply)；GET /api/update/check (update_check)；POST /api/update/open (update_open)；GET /api/update/status (update_status)
+
+## 红线与执行标签
+
+- 无密钥可运行确定性规则基线；模型未执行项写 `executed=false` 与 `needs your API key`。
+- 报告 extraction 块只认 `confirmed` 抽取值；G1–G5 五闸门不因合规扫描改写。
+- 首屏 gzip < 307200 B；bench_core P95 < 2000 ms；PPTX 体积上限 5242880 B。
+- 新增/改名 API 必须先更新 `tests/golden/routes.json`、`tests/test_api_wiring.py::DOMAINS` 与 `docs/api.md`。
+
+
+## 常见错误与避坑（docs/common-mistakes.md）
+
+# 常见错误（量化回测与交叉验证 8 条）
+
+> 对应《深度优化方案（第二轮）》§7 / purgedcv 常见错误清单。每条给出错误做法、为什么错与可执行自检。
+> 本文所有 ```python 代码块均为**纯离线、确定性、无仓库外部文件依赖**的可执行示例（退出码 0），
+> 由 `tests/test_public_timeseries.py` 与 §14 的文档代码块 e2e 真实执行验证。
+
+## 1. 泄漏 join
+
+- **错误做法**：按时间合并宏观/公告/特征数据时用普通 `merge` 或 `direction="forward"`，把**尚未发布**的数据填到决策时点。
+- **正确做法**：只用决策时点之前已经公开的值（`pd.merge_asof(..., direction="backward", allow_exact_matches=False)`，或显式声明发布延迟）。禁止把收盘后/次日才公布的数据对齐到当日开盘。
+
+## 2. 用未来函数
+
+- **错误做法**：在特征中使用 `shift(-1)`、全样本标准化均值、未来窗口 `center=True` 等未来信息。
+- **正确做法**：特征只用 `≤t` 数据（`rolling`、`shift(+k)`）；用**截断不变性**检验：把序列截断到 t 日重算，t 日及以前的特征值必须与全序列完全一致。
+
+## 3. 标签重叠
+
+- **错误做法**：标签持有 h 天（如 `t → t+5`），却用普通 KFold 随机或紧贴切分，导致训练集标签区间覆盖测试区间。
+- **正确做法**：用 `PurgedKFold(purge=标签窗口, embargo=…)` 或显式 `t1` 标签结束时间剔除重叠训练样本，并在测试段后加 embargo。
+
+## 4. 多重检验
+
+- **错误做法**：试了 200 个参数组合挑出夏普最高的一组，直接报未经修正的夏普或 PSR。
+- **正确做法**：用 `deflated_sharpe` 传入**真实试验次数 `n_trials`**（及试验间 Sharpe 方差）做去泡沫修正；试验次数越多 DSR 应越低。
+
+## 5. 过拟合折数
+
+- **错误做法**：反复更换折数/窗口直到样本外曲线好看，或根据样本外表现回头挑选训练长度。
+- **正确做法**：事先固定折数、训练长度与滚动步长（如 2 年训练 / 6 月样本外 / 4 折），把折分规则写进配置或金样，不靠挑选折数调结果。
+
+## 6. 忽略交易成本
+
+- **错误做法**：按零费率、零滑点、零印花税计算高换手策略收益。
+- **正确做法**：显式建模佣金、最低收费、卖出印花税与滑点（项目 `backtest.py` 已内置 A 股规则），并在报告中同时展示换手与成本模型。
+
+## 7. 用样本内选参再报样本外
+
+- **错误做法**：看完全样本（含测试期）绩效选出最佳参数，再拿同一区间报“样本外”收益。
+- **正确做法**：参数只由训练窗决定，冻结后作用于紧随其后的样本外窗口；改变测试期数据不得改变已选出的参数。
+
+## 8. bootstrap 种子不固定
+
+- **错误做法**：每次运行 bootstrap CI 用未固定种子的全局随机数，导致同一数据每次跑出不同置信区间却宣称同一结果。
+- **正确做法**：显式 `np.random.default_rng(seed)`（本项目 `walkforward.bootstrap_sharpe_ci` 默认 `seed=42`），把种子写入结果元数据。
+
+---
+
+## 离线可执行自检（8 个代码块，逐块退出码 0）
+
+```python
+import numpy as np
+import pandas as pd
+
+# 1. 泄漏 join：backward + allow_exact_matches=False 只能取严格更早的公开数据
+events = pd.DataFrame({"pub_time": pd.date_range("2026-01-01 09:30", periods=3, freq="D"), "v": [1, 2, 3]})
+queries = pd.DataFrame({"t": pd.to_datetime(["2026-01-02 09:30", "2026-01-03 10:00"])})
+joined = pd.merge_asof(queries, events, left_on="t", right_on="pub_time",
+                       direction="backward", allow_exact_matches=False)
+assert joined.loc[0, "v"] == 1  # 恰在 09:30 时不能用同刻/未来公告
+```
+
+```python
+import numpy as np
+import pandas as pd
+
+# 2. 用未来函数：信号必须满足截断不变性，标签 future return 故意含未来因此不满足
+close = pd.Series(100 + np.cumsum(np.sin(np.arange(120) * 0.2)))
+signal = close.rolling(5).mean()
+full_label = close.shift(-3) / close - 1
+part_label = close.iloc[:80].shift(-3) / close.iloc[:80] - 1
+pd.testing.assert_series_equal(signal.iloc[:80], close.iloc[:80].rolling(5).mean())
+# 信号在截断前后完全不变（因果）；标签用 t+3 未来价，截断到第 80 根后第 77 行变 NaN
+assert np.isnan(part_label.iloc[77]) and not np.isnan(full_label.iloc[77])
+```
+
+```python
+import numpy as np
+from backend.quant.purged import PurgedKFold
+
+# 3. 标签重叠：purge=5 会剔除紧贴测试起点的训练重叠样本
+X = np.arange(60)
+plain_te, purged_te = [], []
+plain_overlap, purged_overlap = 0, 0
+for (tr0, te), (tr1, _) in zip(PurgedKFold(n_splits=4).split(X),
+                               PurgedKFold(n_splits=4, purge=5).split(X)):
+    for j in te:
+        for i in tr0:
+            if j <= i + 5 and i <= j + 5:
+                plain_overlap += 1
+        for i in tr1:
+            if j <= i + 5 and i <= j + 5:
+                purged_overlap += 1
+assert purged_overlap == 0 and plain_overlap > purged_overlap
+```
+
+```python
+from backend.quant.sharpe_stats import deflated_sharpe
+
+# 4. 多重检验：真实试验次数 n_trials 增大时 DSR 概率下降
+one = deflated_sharpe(0.06, 252, 1)
+many = deflated_sharpe(0.06, 252, 100)
+assert 0.0 <= many < one <= 1.0
+```
+
+```python
+import numpy as np
+from backend.quant.purged import WalkForwardSplit
+
+# 5. 过拟合折数：预先固定窗口规则，各折训练/测试长度一致而非逐折挑窗口
+folds = list(WalkForwardSplit(n_splits=4, train_size=60, test_size=20).split(np.arange(200)))
+assert len(folds) == 4
+assert {len(tr) for tr, _ in folds} == {60}
+assert {len(te) for _, te in folds} == {20}
+```
+
+```python
+# 6. 忽略交易成本：正换手+正费率下，含成本净收益必低于毛收益
+gross, turnover, fee_rate = 0.12, 3.5, 0.0015
+net_with_cost = gross - turnover * fee_rate
+net_zero_cost = gross - turnover * 0.0
+assert net_with_cost < net_zero_cost
+```
+
+```python
+import numpy as np
+
+# 7. 用样本内选参再报样本外：改变测试段数值不得改变训练段选出的参数
+train = np.array([0.01, -0.005, 0.02, 0.01, -0.002] * 30)
+test_a = np.random.default_rng(1).normal(0, 0.02, 100)
+test_b = np.random.default_rng(2).normal(0, 0.02, 100) + 0.05
+train_scores = {"mean": train.mean(), "median": float(np.median(train))}
+best_on_train = max(train_scores, key=train_scores.get)
+# 模型参数 best_on_train 只依赖 train_scores，与 test_a / test_b 无关
+assert best_on_train in ("mean", "median") and len(test_a) == len(test_b)
+```
+
+```python
+import numpy as np
+
+# 8. bootstrap 种子不固定：同 seed 两次抽样逐元素一致，不同 seed 几乎必然不同
+a = np.random.default_rng(42).integers(0, 1000, size=200)
+b = np.random.default_rng(42).integers(0, 1000, size=200)
+c = np.random.default_rng(7).integers(0, 1000, size=200)
+assert np.array_equal(a, b) and not np.array_equal(a, c)
+```
+
+## 切分器决策树（docs/choosing-a-splitter.md）
+
+# 按数据形态选择切分器（choosing-a-splitter）
+
+> 来源：《深度优化方案（第二轮）》§7 与 purgedcv `choosing-a-splitter.md` 思路。
+> 固定映射：**单标的 → PurgedKFold；多标的按时间分组 → PurgedGroupKFold；滚动上线 → WalkForward；要分布 → CPCV**。
+
+## 决策树
+
+```mermaid
+flowchart TD
+    Q{你的任务核心目标是什么?}
+    Q -->|多标的同一截面需同时切分| G[按时间分组 PurgedGroupKFold]
+    Q -->|只关心单标的序列验证| Q2{需要前向模拟滚动上线还是完整路径分布?}
+    Q2 -->|滚动上线/参数逐期重训| W[WalkForward / WalkForwardSplit]
+    Q2 -->|评估整条策略绩效的分布与尾部| C[要分布 CPCV cpcv_paths]
+    Q2 -->|单标的非重叠分类/因子验证| P[单标的 PurgedKFold]
+    G --> N[统一检查: 标签重叠 purge + 测试后 embargo]
+    W --> N
+    C --> N
+    P --> N
+```
+
+| 场景 | 数据形态 | 推荐切分器 / 函数 | 必配参数 |
+|---|---|---|---|
+| 单标的 | 一只标的的日频特征序列（行按时间升序） | `backend.quant.purged.PurgedKFold` | `purge=标签窗口`, `embargo=5` |
+| 多标的按时间分组 | 同一交易日多只股票截面，不能把同一天拆进两侧 | `backend.quant.purged.PurgedGroupKFold`（`groups` 传交易日/时间组 id） | `purge`, `embargo` |
+| 滚动上线 | 模拟每隔一段时间用历史窗重训参数、下一期样本外上线 | `WalkForward`（`walkforward.walk_forward`）或 `WalkForwardSplit` | 训练 2 年 / 样本外 6 月 / `purge=标签窗口` / `embargo=5` |
+| 要分布 | 需要多条 OOS 回测路径的夏普分布、均值与 5% 分位（而非单一数字） | `backend.quant.cpcv.cpcv_paths` / `reconstruct_paths` | `n_groups`, `n_test_groups`（如 6 选 2 → 15 组合 / 5 路径） |
+
+## `evaluation_times` 怎么构造
+
+1. **单位一致**：`evaluation_times` 是每行样本的决策时点（一维非递减）。若用 `pd.Timestamp` 数组，则显式标签结束时间 `t1` 也必须是同精度时间戳；若时间轴是整数行位置，`t1` 也必须是整数位置（混用会被拒绝，防止把时间戳当大整数搜索到末尾）。
+2. **交易日对齐**：日频策略用交易日时间索引（如 `df["date"]` 转为 `DatetimeIndex`），不要用自然日 `arange` 去对齐节假日跨度的时间戳。
+3. **标签窗口换算**：若标签是持有 h 个交易 bar 的收益，可用整数 `purge=h`（在 bar 位置轴上形成 `[i, i+h]` 区间）；若持仓结束时间不规则，直接用 `.set_label_end_times(t1)` 传每行真实结束时间。
+
+## 可执行自检（离线、无网络，退出码 0）
+
+```python
+import numpy as np
+import pandas as pd
+
+from backend.quant.cpcv import cpcv_paths
+from backend.quant.purged import PurgedGroupKFold, PurgedKFold, WalkForwardSplit
+
+evaluation_times = pd.date_range("2025-01-01", periods=120, freq="B").to_numpy()
+X = pd.DataFrame({"feat": np.arange(120, dtype=float)}, index=evaluation_times)
+
+# 单标的 -> PurgedKFold
+tr, te = next(PurgedKFold(n_splits=5, purge=5, embargo=5).split(X))
+assert not set(tr) & set(te)
+
+# 多标的按时间分组 -> PurgedGroupKFold（每交易日 2 只标的）
+times_panel = np.repeat(evaluation_times, 2)
+groups = np.repeat(np.arange(len(evaluation_times)), 2)
+Xp = pd.DataFrame({"feat": np.arange(len(times_panel))}, index=pd.DatetimeIndex(times_panel))
+for tr_g, te_g in PurgedGroupKFold(n_splits=4, purge=5, embargo=2).set_evaluation_times(times_panel).split(Xp, groups=groups):
+    assert set(groups[tr_g]).isdisjoint(set(groups[te_g]))
+
+# 滚动上线 -> WalkForwardSplit（前向训练严格早于测试）
+for tr_w, te_w in WalkForwardSplit(n_splits=3, train_size=40, test_size=15, purge=5, embargo=5).split(X):
+    assert tr_w.max() < te_w.min()
+
+# 要分布 -> CPCV（6 组选 2 -> 15 组合、5 条路径）
+dist = cpcv_paths(np.sin(np.arange(300) * 0.05) * 0.002, n_groups=6, n_test_groups=2)
+assert dist["n_paths"] == 5 and "p05_sharpe" in dist
+```
+
+## 技能工作规范（skills/ohecofin/SKILL.md）
+
+---
+name: ohecofin
+description: Oh-EcoFin Agent 投研/投顾/量化评测工作规范：purged CV 与 evaluation_times、优化器选择树、证据账本 confirmed 规则、检索三模式与风险红线。
+---
+
+# Oh-EcoFin Agent 工作规范（完整版，第二轮 §14）
+
+> 本文件是课堂投研智能体的工作规则；只写当前代码与测试报告证实已落地的能力，不写未落地功能。
+> 相关阅读：[按数据形态选择切分器](../../docs/choosing-a-splitter.md)、[按约束选择优化器](../../docs/choosing-an-optimizer.md)、[常见错误 8 条](../../docs/common-mistakes.md)、[五层设计](../../docs/DESIGN.md)。
+
+## 1. 何时使用 purged CV（以及何时不要只用普通 KFold）
+
+**使用 PurgedKFold / PurgedGroupKFold / CPCV 的场景**：
+- 标签是**跨多个 bar 的收益或持有期结果**（例如 T+1..T+5 持有收益）：相邻样本的标签窗口彼此重叠，普通 KFold 会让训练标签覆盖测试标签。
+- **多标的截面因子/信号**：同一交易日多只股票共享宏观与市场冲击，必须按时间组切（`PurgedGroupKFold`），不能让同一天一半进训练一半进测试。
+- **调参试验次数很多**（参数网格 ≥2 组）：报告样本外结果时必须同时给出 `n_trials`、PSR、DSR 与 bootstrap CI；试验次数 `n_trials` 必须是真实试验/参数配置数，禁止写 1 回避多重检验惩罚。
+- **需要路径级分布而非单一夏普数字**：用 CPCV 看 OOS Sharpe 分布与 5% 分位，不用最漂亮的一条折代表策略。
+
+**何时用 WalkForward**：模拟真实滚动上线、每隔固定周期只用过去数据重训参数并验证下一期样本外。项目 `walkforward.py` 默认 `purge=标签窗口(5 bars)`、`embargo=5`（训练窗与样本外之间留 10 根隔离带），`n_trials` 为每折真实参数网格配置数。
+
+## 2. 怎么构造 `evaluation_times`（硬规则）
+
+1. `evaluation_times` 是**每一行样本的决策时点**（长度 = 行数 n），必须**按时间非递减排序**；乱序输入会被切分器直接拒绝。
+2. 若 `evaluation_times` 是时间戳，显式标签结束时间 `t1` 也必须是时间戳；若时间轴是整数行位置，`t1` 用整数位置。**两者域不一致会报错而不是静默强转**（防止把时间戳纳秒值搜进整数位置轴）。
+3. `t1`（标签结束时刻）不得早于样本自身决策时刻 `t_i`；标签窗口为负属于建模错误，直接修正 `t1` 而不是截断掩盖。
+4. 多标的面板数据：每一行用其交易日时间戳作为 `evaluation_times` / `groups`，使同一交易日全部标的共享同一组号。
+
+## 3. 可执行示例（离线运行，退出码 0）
+
+```python
+import numpy as np
+import pandas as pd
+
+from backend.quant.purged import PurgedGroupKFold, PurgedKFold
+
+evaluation_times = pd.date_range("2026-01-05", periods=80, freq="B").to_numpy()
+# 标签在 5 个交易 bar 后结束：由每行位置找到对应时间戳作为 t1
+t1 = evaluation_times[ np.minimum(np.arange(len(evaluation_times)) + 5, len(evaluation_times) - 1) ]
+
+cv = PurgedKFold(n_splits=4, purge=5, embargo=5)
+cv.set_evaluation_times(evaluation_times).set_label_end_times(t1)
+X = pd.DataFrame({"x": np.arange(80, dtype=float)}, index=evaluation_times)
+folds = list(cv.split(X))
+assert len(folds) == 4
+for train_idx, test_idx in folds:
+    assert not set(train_idx.tolist()) & set(test_idx.tolist())
+    for j in test_idx:
+        # 保留的训练样本标签区间不得与测试样本 j 的标签区间重叠
+        for i in train_idx:
+            assert not (evaluation_times[i] <= t1[j] and evaluation_times[j] <= t1[i])
+
+# 多标的：每个交易日 2 只标的共享同一个时间组
+groups = np.repeat(np.arange(len(evaluation_times)), 2)
+times_panel = np.repeat(evaluation_times, 2)
+Xp = pd.DataFrame({"x": np.arange(len(times_panel), dtype=float)}, index=pd.DatetimeIndex(times_panel))
+g_cv = PurgedGroupKFold(n_splits=4, purge=5, embargo=2).set_evaluation_times(times_panel)
+for tr_g, te_g in g_cv.split(Xp, groups=groups):
+    assert set(groups[tr_g]).isdisjoint(set(groups[te_g]))
+```
+
+## 4. 优化器选择树（8 种 mode，R1–R5 适当性优先）
+
+详见 [choosing-an-optimizer.md](../../docs/choosing-an-optimizer.md)。课堂速查：
+
+1. **先合规再优化**：R1 权益上限 0%、R2 10%、R3 35%、R4 45%、R5 50%；单票上限、行业集中度 ≤33%、收益表述与 `needs_human_review` 均为硬约束。
+2. **有硬约束先看约束**：已有 `w_prev` 且换手紧 → `min_turnover`；限制标的数 → `max_assets`；R1 防守 → 固定国债/货币或 `min_volatility`。
+3. **有观点或尾部风险再看测度**：课堂辩论/规则基线共识转 P/Q/Ω → `bl`（报告标「观点来自课堂辩论」）；关注极端损失 → `cvar`；不信任 μ̂ 或多资产高相关 → `hrp`/`herc`；无额外约束 → `max_sharpe` 与 `min_volatility` 对照。
+4. **必须讲清差异**：不同风险测度下「最优」权重差异巨大，这是反「优化器黑箱」的核心教材；不得只报单一模型权重。
+
+## 5. 证据账本与 confirmed 规则
+
+- 文档入库只走文本层（PDF 文本层优先，OCR 默认关闭且 `low_end`/Android 强制关闭），抽取值进入 `extraction_items` 表，状态机为 `pending → confirmed / rejected`、`rejected → pending`、`confirmed → pending`（**`rejected → confirmed` 非法**）。
+- 报告 `extraction` 块只认 `extraction_items` 中 `status='confirmed'` 的记录；客户端自报 `status` 不采信，未确认即抛 `unconfirmed_extraction`；`source["confirmation_gate"]="confirmed_only"`。
+- 报告数字受 G1–G5 审计：`G1_SOURCE` 哈希/数据集 sha、`G2_EVIDENCE` 结构化数值登记、`G3_NUMBERS` 文本数字匹配证据、`G4_CHART` 图表 spec_hash/result_hash、`G5_MANIFEST` 清单完整。收益承诺扫描与合规场景评级词扫描独立于 G1–G5，命中则整体 `status=blocked` 且禁止导出正式文件（含 PPTX）。
+
+## 6. 检索三模式与权威档案
+
+- `none` / `full_history` / `lexical_rag`（默认 `lexical_rag`，`top_k=4`，范围 1–20）。
+- `advisor_profiles` 中已保存的权威档案先附并打 `authoritative` 标签，永远排最前；不可信历史对话经 `sanitize_untrusted_text` 折叠换行并把 `【】` 替换为 `「」`，防伪造权威小节头。
+- 不注入未验证的单样本 reflection/lesson；模型不可信文本与外部 MCP 工具描述一律按不可信输入处理，不拼入系统提示。
+
+## 7. 执行标签、场景与风险红线
+
+- **诚实标签**：真实执行写「已实现已执行」，模型打分/真实外部调用写「已实现未执行」并注明 `needs your API key` 或外部条件；DEMO 与本地快照强制显示 `as_of` 与降级标识，真实回测不伪造。
+- **五场景**：`classroom`（大字/隐藏成本/固定种子）、`research`（证据预算/CPCV/DSR/IC/换手元数据）、`offline`（禁 LLM/本地只读）、`low_end`（OCR 关、真实折数封顶 2、120 点降采样与关动画）、`compliance`（禁评级词、输出仅描述）；`apply_profile` 必须作用于真实 `Settings` 字段而非仅元数据。
+- **红线**：`execution.live_enabled=False` 出厂默认，场景降载/钩子/外部 MCP 均不得绕过；本服务 MCP 固定 10 个只读工具、`OPEN_WORLD_TOOLS` 为空；本地模拟信号强制 `is_simulation=1` 且 `live_order_sent=0`；报告导出体积预算与流式 SHA256 不可跳过。
+
+## 8. 技能演化与治理
+
+- 提示词版本放 `skills/ohecofin/prompts/`，30 条离线金样在 `eval_cases.json`，`scripts/eval_skills.py --check` 复现 v1/v2 对照；`scripts/manage_skill.py` 默认只生成审阅包，激活须 `--approve --reviewer --diff-sha256` 一致且过安全红线，支持 `--rollback VERSION` 从归档恢复；审计写 `reviews/audit.jsonl`。
+- `paper/` 为只读研究产物，由 `paper/manifest.json` 固定 SHA256，不随库改动编辑；本地插件清单 `marketplace.json` 明确未上架公共市场。
+
+## 合规词表（代码常量）
+
+- 收益承诺词：保证收益、保本保息、稳赚不赔、稳赚、无风险、必涨、必赚、承诺收益、确定收益、包赚、零风险、绝对收益；另含年化数字必达/保底与保证(?!金) 正则变体。
+- 合规场景禁用评级词：强烈推荐、买入评级、卖出评级、增持评级、减持评级、推荐买入、建议买入、建议卖出、目标价、超配、低配、跑赢大市。
+
+## 安全边界
+
+详见 SECURITY.md；外部 MCP 描述/历史文本均按不可信输入处理，不直接拼入系统提示。

@@ -674,35 +674,35 @@ S2 阶段（演示数据）可独立启动。
 - 方案：§12 MCP、§2.11#5、§2.9#10 | 验收：READONLY_TOOLS 仍为原 10 个只读工具且 MCP 写操作测试继续拒绝；注入 server A 启动异常/超时后 server B 工具可正常列出与调用、应用启动成功；超时参数有上限不可无限挂起；README MCP 表明确只读/需密钥属性；S7 全量 pytest 100% 通过、覆盖率≥基线。
 
 #### R2-S8-T01 增强收益表述规则、人工复核标志与合规链联动
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S7-T03
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s8-tests.json）
 - 方案：§13 合规、§2.5#4、§2.6#2 | 验收：test_compliance_returns.py 新增≥6 个收益承诺命中用例（保证收益/稳赚/无风险收益/年化15%必达/年化 12.5% 保底/承诺保本等）及非承诺对照用例；needs_human_review 在有/无违规时准确切换并附原因；既有 test_portfolio_compliance.py/test_api_advisor.py 原断言不改通过。
 
 #### R2-S8-T02 实现两策略推荐卡、回测指标与本地信号消息中心
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S8-T01
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s8-tests.json）
 - 方案：§13 策略卡、§2.12#1–4 | 验收：每个 R 等级返回两条合法策略且理由非空；金额>0、日期区间合法校验与金额缩放净值正确；四项指标与回测同源；生成信号后历史查询可见、分页上限生效、已读状态持久化；全链路仅模拟信号不发真实券商订单。
 
 #### R2-S8-T03 实现回测四图、报告图表嵌入与 PPTX 导出含 sha/预算
-- 状态：☐ 待执行 | 优先级：P0 | 预估：8h | 依赖：R2-S8-T02
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s8-tests.json）
 - 方案：§13 四图/PPTX/五步、§2.11#10、§2.4#7,#10、§17 PPTX | 验收：四图数学金样精确（回撤非正、月度收益复利口径、热力图年×月形状正确），四图 e2e 前端契约与后端接口通过；PPTX 可被 python-pptx 重新打开、页数/标题/免责声明/引用齐全、导出响应 sha256 与文件实际 SHA 一致、含权重饼图/漂移图数据；超 pptx_max_bytes 拒绝并返回明确错误码；HTML/DOCX/XLSX 导出回归全过；CVaR 前沿数据可生成；requirements lock 与许可证扫描全过。
 
 #### R2-S8-T04 完成 S8 前端冒烟与合规审查链 e2e 及模块门禁
-- 状态：☐ 待执行 | 优先级：P0 | 预估：5h | 依赖：R2-S8-T03
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s8-tests.json）
 - 方案：§13、§15 合规审查 | 验收：S8 全量 pytest 100% 通过、总覆盖率≥基线、新增报告/合规模块覆盖率达模块阈值；PPTX 大小预算与 APK 预算配置合法；前端 bundle<300KB gzip、UI 铁律零违规；S8 记录文件完整可追溯。
 
 #### R2-S14-T01 编写 AGENTS/llms/SECURITY/README.en 与模型/工具目录
-- 状态：☐ 待执行 | 优先级：P1 | 预估：6h | 依赖：R2-S8-T04
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§14、§2.2#6,#7、§2.11#2、§2.10#11,#12、§2.1#11 | 验收：四份根文档+英文 README 存在且互相链接可达；llms.txt/llms-full.txt 经 sync_llms_docs.py --check 字节一致；Cloud LLM 表行数与 presets.py 预设数一致；README.en 恰六个主章节且内容与中文版口径一致；安全文档不把平台边界写成绝对安全承诺。
 
 #### R2-S14-T02 完成 DESIGN/架构图/教程决策树/FAQ/SECURITY 周边与 paper 只读库
-- 状态：☐ 待执行 | 优先级：P1 | 预估：6h | 依赖：R2-S14-T01
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§14、§2.3#14、§2.5#5,#7、§2.6#10、§2.7#6,#7、§2.9#2,#3,#5、§2.10#8、§2.11#12、§2.2#13,#16 | 验收：两棵决策树 Mermaid 语法块完整且覆盖所有分支；architecture.html 无外部 script/link 依赖可离线打开；paper/manifest.json 中每个产物 SHA256 与实际文件一致且测试拒绝篡改；marketplace JSON 格式字段齐全且 source/plugin 路径实际存在；所有新增文档互链零断链。
 
 #### R2-S14-T03 完善 SKILL、公开 API 钉子、文档代码块 e2e 与研究成果包
-- 状态：☐ 待执行 | 优先级：P1 | 预估：8h | 依赖：R2-S14-T02
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§14、§2.2#5,#8,#9,#12、§2.10#9、§2.1#14 | 验收：公开 API 路由表与 docs/api.md 和 README 摘要逐格一致，新增一条临时路由在测试中能被钉子检出；所有标记可执行的 Python 块在新进程内 0 退出码且无网络调用；notebook JSON 合法且按顺序 exec 全部代码单元成功；RESULTS.md 每行明确‘已实现已执行’或‘已实现未执行’，已执行数字均指向 package/raw 中真实文件且 SHA 匹配，未执行项写 API key/外部条件原因。
 
 #### R2-S14-T04 实现 prose_gate、链接/纸库门禁并接入 CI 双工作流
-- 状态：☐ 待执行 | 优先级：P1 | 预估：6h | 依赖：R2-S14-T03
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§14、§2.2#7,#14、§16 §14、§2.6#7 | 验收：prose_gate 对真实仓库 0 退出码，篡改测试（改错一个数字、放入夸大禁词、改 paper 文件、改断链接）均能检出；traceability 测试断言 142 条参照行无遗漏、C 级排除有 §5/级别依据、所有 implemented 映射任务 ID 在 round2_plan.json 存在；CI YAML safe_load 通过且 docs workflow 独立触发；S14 全量 pytest 100% 通过、覆盖率≥基线。
 
 #### R2-S15-T01 执行第二轮全链路联调与五场景适配验收

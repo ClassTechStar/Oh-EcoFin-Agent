@@ -36,6 +36,7 @@ MEDIA_TYPES = {
     "html": "text/html; charset=utf-8",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 
 
@@ -52,17 +53,25 @@ def _sha256_file(path: Path) -> str:
 
 
 def _safe_filename(text: str) -> str:
-    clean = re.sub(r'[\\/:*?"<>|]+', "_", text).strip()
-    return clean[:80] or "report"
+    """导出文件名白字符净化：剥离控制字符/换行/路径分隔符/引号，折叠连续点并去首尾点空格。"""
+    clean = re.sub(r"[\x00-\x1f\x7f\\/:*?\"<>|]+", "_", str(text or ""))
+    clean = re.sub(r"\.{2,}", ".", clean).strip(" .")
+    return clean[:80].rstrip(" .") or "report"
 
 
 def _audit_blocked_message(spec: dict) -> str:
     audit = spec.get("audit") or {}
     base = f"报告数字未通过证据审计：{audit.get('claims_failed', 0)} 个数字缺证据"
+    parts = []
     rp = audit.get("return_promise_scan") or {}
     if int(rp.get("hit_count") or 0) > 0:
-        prefix = f"报告收益表述合规审查阻断：命中 {rp['hit_count']} 处收益承诺类表述（需人工复核）"
-        return f"{prefix}；另 {base}" if int(audit.get("claims_failed") or 0) > 0 else prefix
+        parts.append(f"报告收益表述合规审查阻断：命中 {rp['hit_count']} 处收益承诺类表述（需人工复核）")
+    rt = audit.get("rating_terms_scan") or {}
+    if int(rt.get("hit_count") or 0) > 0:
+        parts.append(f"合规场景评级词汇阻断：命中 {rt['hit_count']} 处禁用荐股评级词（需人工复核）")
+    if parts:
+        extra = "；".join(parts)
+        return f"{extra}；另 {base}" if int(audit.get("claims_failed") or 0) > 0 else extra
     return base
 
 
@@ -369,6 +378,9 @@ class ReportService:
             "max_table_rows": int(self.settings.reports.max_table_rows),
             "disclaimer": DISCLAIMER,
         }
+        if bool(getattr(self.settings.reports, "forbid_rating_terms", False)):
+            # 合规场景标志不进 spec_hash 载荷，仅驱动独立合规扫描与 trace 元数据
+            spec["compliance_scenario"] = {"forbid_rating_terms": True}
         hash_payload = {
             "title": spec["title"],
             "subtitle": spec["subtitle"],
@@ -489,6 +501,10 @@ class ReportService:
         }
 
     def rerun(self, report_id: str) -> dict:
+        if bool(getattr(self.settings.reports, "immutable", False)):
+            raise ReportError(
+                "research 场景已开启报告不可变（reports.immutable=True），禁止重跑覆盖",
+                code="report_immutable", hint="如需对照请新建会话生成新报告，而非覆盖既有审计快照")
         payload = self.store.get(report_id)
         if payload is None:
             raise ReportError(f"报告不存在: {report_id}", code="report_not_found")
@@ -584,6 +600,8 @@ class ReportService:
         payload = self.store.get(report_id)
         if payload is None:
             raise ReportError(f"报告不存在: {report_id}", code="report_not_found")
+        if fmt == "pptx":
+            return self._pptx_export_path(report_id, payload)
         row = next((f for f in payload["files"] if f["format"] == fmt), None)
         if row is None:
             raise ReportError(f"报告没有 {fmt} 导出", code="export_not_found")
@@ -594,3 +612,47 @@ class ReportService:
             raise ReportError("报告文件路径非法", code="export_not_found")
         filename = f"{_safe_filename(payload['title'])}.{fmt}"
         return path, filename
+
+    def _pptx_export_path(self, report_id: str, payload: dict) -> tuple[Path, str]:
+        """按需懒生成 PPTX（不影响 compose 的 html/docx/xlsx 三格式契约），严格校验体积预算与目录边界。"""
+        import os
+
+        if payload.get("status") != "ready":
+            raise ReportError(
+                f"报告当前状态为 {payload.get('status') or 'unknown'}（审计未通过/非 ready），禁止导出 PPTX",
+                code="report_blocked_export", hint="请修正审计/合规问题并重新生成通过审计的报告")
+
+        budget = max(1, int(getattr(self.settings.reports, "pptx_max_bytes", 5242880)))
+        report_dir = (self.report_dir / report_id).resolve()
+        if not report_dir.is_relative_to(self.report_dir.resolve()):
+            raise ReportError("报告目录路径非法", code="export_path_invalid")
+
+        cached_row = next((f for f in payload.get("files", []) if f["format"] == "pptx"), None)
+        if cached_row is not None:
+            cached_path = Path(cached_row["path"])
+            if cached_path.is_file() and cached_path.resolve().is_relative_to(self.report_dir.resolve()):
+                if cached_path.stat().st_size <= budget:
+                    return cached_path, f"{_safe_filename(payload['title'])}.pptx"
+
+        from backend.reports.pptx_report import render_pptx
+
+        report_dir.mkdir(parents=True, exist_ok=True)
+        tmp_out = report_dir / f".{report_id}.pptx.part"
+        render_pptx({**(payload.get("spec") or {}), "title": payload["title"],
+                     "subtitle": payload.get("subtitle") or ""}, report_dir, tmp_out)
+        size = tmp_out.stat().st_size if tmp_out.is_file() else 0
+        if size <= 0 or size > budget:
+            tmp_out.unlink(missing_ok=True)
+            raise ReportError(
+                f"PPTX 文件体积 {size} 字节超出 pptx_max_bytes 预算 {budget} 字节",
+                code="pptx_budget_exceeded",
+                hint="减少报告块数/图表数量，或在 reports.pptx_max_bytes 调高预算后重试")
+
+        final_path = (report_dir / "report.pptx").resolve()
+        if not final_path.is_relative_to(self.report_dir.resolve()):
+            tmp_out.unlink(missing_ok=True)
+            raise ReportError("PPTX 目标路径越界", code="export_path_invalid")
+        os.replace(tmp_out, final_path)
+        digest = _sha256_file(final_path)
+        self.store.add_file(report_id, "pptx", "report.pptx", str(final_path), digest, size)
+        return final_path, f"{_safe_filename(payload['title'])}.pptx"

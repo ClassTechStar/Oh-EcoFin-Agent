@@ -7,6 +7,16 @@
 > 当前版本：**v1.1.6**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.6)）。
 > 版本口径：`backend/version.py` 的 `APP_VERSION` 是唯一发布版本源，Python 包元数据、`backend.__version__`、报告 manifest 的 `software`、MCP `serverInfo` 与前端 `package.json` 均与其一致；第二轮优化在该基线上开发，未发布新 Release 前安装包链接仍指向已发布的 v1.1.6。
 
+### 五项具体免责声明（置顶）
+
+1. **无持牌资质**：本项目为高校课程教学演示软件，**不是持牌证券投资咨询机构**，不提供任何证券买卖建议、目标价或代客理财服务。
+2. **适当性边界**：R1–R5 风险测评与意愿/容量护栏仅用于课堂讨论，不构成对任何真实投资者风险承受能力或产品适配性的认定。
+3. **审计留痕**：报告数字须经 G1–G5 证据闸门与 trace 留痕核验；未通过审计的报告禁止导出正式文件，演示结果不得作为真实投研底稿。
+4. **授权行情**：公开接口、本地快照与 DEMO 数据可能延迟或缺失；仅使用您有权访问的数据源，DEMO 与快照不冒充实时行情，真实回测不伪造。
+5. **本地监管**：不同国家/地区对证券咨询、数据出境、算法推荐与软件分发的监管要求不同，部署与对外使用前的合规责任由使用者按其所在地法律自行确认。
+
+> **架构铁律（InvestRight 口径）**：**LLM 只决定调用哪个确定性工具并解释结果**；业务数字全部由确定性代码计算，附数据集 `sha256` / `result_hash` / `chart spec_hash` 并接受 G1–G5 审计，模型输出绝不直接成为交易指令。
+
 **六段式导航**（新用户按这六段读，30 秒找到要看的章节）：
 [快速开始](#快速开始双端安装包推荐) ·
 [工作流](#完整使用工作流) ·
@@ -84,8 +94,39 @@ Windows 安装版可一键下载 → SHA-256 校验 → 静默覆盖安装 → �
 | **智能投顾** | 对话式风险测评（5 题 ask_user 挂起）→ Markowitz 优化（Ledoit-Wolf）→ 确定性合规审查链 → 有效前沿图 |
 | **量化分析** | Backtrader 双均线回测（A 股四规则完整建模）+ Walk-forward 滚动验证 + 多因子 IC 验证 |
 | **数据分析** | 数据集导入 → 描述/缺失/相关/趋势/分组/漏斗/A-B 七个确定性模块 → 可复现 ECharts 图表 → PNG/HTML 导出 |
-| **报告导出** | 分析/SQL/文本块 → 可复现 report spec → HTML/Word/Excel，图表与数字均带数据集 sha 和结果哈希 |
-| **可信审计** | 证据账本 + 数字抽取/比对 + G1–G5 闸门 + 重跑对比；缺证据报告直接阻断 |
+| **报告导出** | 分析/SQL/文本/组合块 → 可复现 report spec → HTML/Word/Excel/PPTX（sha256 一致、PPTX 体积预算），图表与数字均带数据集 sha 和结果哈希 |
+| **可信审计** | 证据账本 + 数字抽取/比对 + G1–G5 闸门 + 重跑对比；缺证据报告与收益承诺违规均阻断 |
+
+### 五层框架（数据源 → 数据工程 → 模型/LLM → 任务 → 应用）
+
+```mermaid
+flowchart LR
+  subgraph L1["① 数据源"]
+    S1["公开行情 / 财经新闻<br/>AKShare·东财·同花顺·Tushare"]
+    S2["本地文档 / 不可变快照<br/>Parquet·JSON·SQLite"]
+    S3["DEMO 冻结卡带<br/>零密钥课堂演示"]
+  end
+  subgraph L2["② 数据工程"]
+    E1["标的目录 / 质检 / 降级链<br/>在线→快照→DEMO"]
+    E2["文本层抽取 / 证据账本 confirmed<br/>purged CV / 场景切分"]
+  end
+  subgraph L3["③ 模型 / LLM"]
+    M1["云厂商预设 5 家<br/>确定性规则基线先行"]
+    M2["规则→AI 复核 / ReAct 工具选择<br/>LLM 只选工具并解释"]
+  end
+  subgraph L4["④ 任务"]
+    T1["投研对话 · 多空辩论 · 情绪基准"]
+    T2["投顾测评 · 优化器族 · 合规四项"]
+    T3["Alpha158 · IC 衰减 · qrun 工作流"]
+  end
+  subgraph L5["⑤ 应用"]
+    A1["Vue 3 三端工作台<br/>浏览器 / pywebview / Android"]
+    A2["报告 HTML/Word/Excel/PPTX<br/>G1–G5 · trace 审计导出"]
+  end
+  L1 --> L2 --> L3 --> L4 --> L5
+```
+
+> 可编辑架构图：[docs/architecture.mmd](docs/architecture.mmd) · 离线 HTML 预览：[docs/architecture.html](docs/architecture.html) · 设计说明：[docs/DESIGN.md](docs/DESIGN.md)
 
 ## 深度优化新增能力（v1.1.6+）
 
@@ -164,6 +205,7 @@ Windows 安装版可一键下载 → SHA-256 校验 → 静默覆盖安装 → �
 | `@modelcontextprotocol/server-brave-search`（官方参考实现） | 网页检索补充新闻/公开资料 | 只读 | **需要 Brave Search API Key** | 社区参考外部服务，**非内置**；搜索文本同样属于不可信外部输入，需防提示注入 |
 
 > 提示：任何外部 MCP 工具的描述与返回内容都可能包含提示注入文本，必须按**不可信输入**处理，不能直接拼进系统提示充当指令。
+> 本地技能清单 [marketplace.json](marketplace.json) 与 [skills/ohecofin/.claude-plugin/plugin.json](skills/ohecofin/.claude-plugin/plugin.json) 仅用于本地格式校验，**未上架公共市场**，不含远程脚本自动执行或外部命令下载。
 
 #### 多数据源支持表（对照 FinRL 数据源表形式）
 
@@ -295,6 +337,29 @@ HITHINK_FINANCE_API_KEY=<your-api-key>
 |---|---|---|---|---|
 | `primary` | GLM-5.3-Flash | `glm-5.3-flash` | `https://open.bigmodel.cn/api/paas/v4` | `glm_key` |
 | `economy` | DeepSeek-V4.1-Flash | `deepseek-flash` | `https://api.deepseek.com/v1` | `deepseek_key` |
+
+### Cloud LLM Providers（由 `backend/engine/presets.py` 自动生成，行数与预设数一致）
+
+<!-- cloud-llm-providers:start -->
+| 预设 id | 展示名 | base_url | 模型清单 | 密钥获取入口 |
+|---|---|---|---|---|
+| `zhipu` | 智谱 GLM | https://open.bigmodel.cn/api/paas/v4 | `glm-5.3-flash` | https://open.bigmodel.cn/usercenter/apikeys |
+| `deepseek` | DeepSeek | https://api.deepseek.com/v1 | `deepseek-flash` | https://platform.deepseek.com/api_keys |
+| `qwen` | Qwen（百炼兼容模式） | https://dashscope.aliyuncs.com/compatible-mode/v1 | `qwen-turbo`, `qwen-plus` | https://bailian.console.aliyun.com/ |
+| `moonshot` | Moonshot | https://api.moonshot.cn/v1 | `moonshot-v1-8k` | https://platform.moonshot.cn/console/api-keys |
+| `custom` | 自定义（OpenAI 兼容） | —（自定义填写） | —（自定义填写） | —（自定义填写） |
+<!-- cloud-llm-providers:end -->
+
+### Open-Source Base Model 参考表（仅选型参考，未接入、未执行本地推理）
+
+| 模型家族 | 参考规格 | 许可/部署提示 | 本项目状态 |
+|---|---|---|---|
+| Qwen2.5 / Qwen3 系列 | 7B–32B Instruct | 需自行核对模型许可与显存 | 仅参考，**未接入、未评测** |
+| GLM-4 / GLM-4.5 系列开源权重 | 9B–32B Chat | 需自行核对商用条款 | 仅参考，**未接入、未评测** |
+| DeepSeek-R1-Distill 系列 | 7B–14B | 蒸馏权重，推理资源要求高 | 仅参考，**未接入、未评测** |
+| Llama 3.1 Instruct | 8B | 许可含使用限制条款 | 仅参考，**未接入、未评测** |
+
+> 上表不构成本项目已支持本地模型推理的承诺；当前仅通过 OpenAI 兼容云 API 接入上方可用的 5 家预设，无密钥环境走确定性规则基线与 DEMO。
 
 > DeepSeek 侧 `DeepSeek-V4.1-Flash` 的 API 模型 id 是 `deepseek-flash`
 > （`GET https://api.deepseek.com/models` 可查）；请求必须用 id，展示名仅用于界面与说明。
@@ -535,3 +600,116 @@ CHANGELOG.md  版本变更记录（含行为变更的升级提示；「未发布
 ## License
 
 见 [LICENSE](LICENSE)。
+
+<!-- public-api-summary:start -->
+### 公开 API 摘要（由 `scripts/sync_api_docs.py` 从 `tests/golden/routes.json` 生成，共 106 条）
+
+| 方法 | 路径 | Handler | 域 |
+|---|---|---|---|
+| POST | `/api/advisor/assess` | `advisor_assess` | advisor |
+| POST | `/api/advisor/backtest-four-charts` | `advisor_backtest_four_charts` | advisor |
+| POST | `/api/advisor/goal` | `advisor_goal` | advisor |
+| POST | `/api/advisor/portfolio` | `advisor_portfolio` | advisor |
+| POST | `/api/advisor/portfolio/report` | `advisor_portfolio_report` | advisor |
+| GET | `/api/advisor/profile` | `advisor_saved_profile` | advisor |
+| GET | `/api/advisor/signals` | `strategy_signal_history` | advisor |
+| POST | `/api/advisor/signals/generate` | `signal_generate` | advisor |
+| POST | `/api/advisor/signals/{signal_id}/read` | `strategy_signal_mark_read` | advisor |
+| POST | `/api/advisor/statement` | `advisor_statement` | advisor |
+| POST | `/api/advisor/strategy-backtest` | `strategy_backtest` | advisor |
+| POST | `/api/advisor/strategy-recommend` | `strategy_recommend` | advisor |
+| GET | `/api/analysis/modules` | `analysis_modules` | analysis |
+| POST | `/api/analysis/run` | `analysis_run` | analysis |
+| POST | `/api/analysis/weekly-demo` | `weekly_demo_card` | analysis |
+| GET | `/api/audit/reports` | `audit_reports` | audit |
+| GET | `/api/audit/reports/{report_id}` | `audit_report_detail` | audit |
+| GET | `/api/capabilities` | `capabilities` | capabilities |
+| POST | `/api/catalog/import` | `catalog_import` | catalog |
+| GET | `/api/catalog/instruments/{instrument_id}` | `catalog_instrument` | catalog |
+| GET | `/api/catalog/search` | `catalog_search` | catalog |
+| GET | `/api/catalog/stats` | `catalog_stats` | catalog |
+| POST | `/api/chat` | `chat` | chat |
+| POST | `/api/chat/resume` | `resume` | chat |
+| POST | `/api/chat/step` | `chat_step` | chat |
+| GET | `/api/chat/stream` | `chat_stream` | chat |
+| GET | `/api/cost/preview` | `cost_preview` | cost |
+| GET | `/api/cost/summary` | `cost_summary` | cost |
+| GET | `/api/data/source-degradation` | `data_source_degradation` | data |
+| GET | `/api/datasets` | `dataset_list` | datasets |
+| POST | `/api/datasets` | `dataset_upload` | datasets |
+| GET | `/api/datasets/{dataset_id}` | `dataset_detail` | datasets |
+| GET | `/api/datasets/{dataset_id}/profile` | `dataset_profile` | datasets |
+| GET | `/api/datasets/{dataset_id}/versions` | `dataset_versions` | datasets |
+| GET | `/api/debate/{run_id}` | `debate_detail` | debate |
+| POST | `/api/debate/{run_id}/resume` | `debate_resume` | debate |
+| GET | `/api/decisions/calendar` | `decisions_calendar` | decisions |
+| GET | `/api/decisions/{symbol}` | `decision_history` | decisions |
+| GET | `/api/diagnostics` | `diagnostics` | diagnostics |
+| GET | `/api/documents` | `document_list` | documents |
+| POST | `/api/documents` | `document_upload` | documents |
+| POST | `/api/documents/text` | `document_paste` | documents |
+| GET | `/api/documents/{doc_id}` | `document_detail` | documents |
+| GET | `/api/documents/{doc_id}/pages` | `document_pages` | documents |
+| DELETE | `/api/extraction/candidates/{point_id}` | `delete_candidate` | extraction |
+| PATCH | `/api/extraction/candidates/{point_id}` | `edit_candidate` | extraction |
+| POST | `/api/extraction/candidates/{point_id}/reextract` | `reextract_candidate` | extraction |
+| GET | `/api/extraction/limits` | `extraction_limits` | extraction |
+| POST | `/api/extraction/{doc_id}/approve` | `approve` | extraction |
+| GET | `/api/extraction/{doc_id}/candidates` | `list_candidates` | extraction |
+| POST | `/api/extraction/{doc_id}/extract` | `extract` | extraction |
+| POST | `/api/feedback` | `submit_feedback` | feedback |
+| GET | `/api/feedback/summary` | `feedback_summary` | feedback |
+| GET | `/api/health` | `health` | health |
+| GET | `/api/health/checks` | `health_checks` | health |
+| POST | `/api/live/enable` | `live_enable` | live |
+| POST | `/api/live/probe` | `live_probe` | live |
+| GET | `/api/live/status` | `live_status` | live |
+| GET | `/api/llm/bindings` | `llm_bindings` | llm |
+| GET | `/api/llm/config` | `llm_config` | llm |
+| PUT | `/api/llm/config` | `save_llm_config` | llm |
+| GET | `/api/llm/presets` | `llm_presets` | llm |
+| POST | `/api/llm/test` | `llm_test` | llm |
+| GET | `/api/mcp/connection` | `mcp_connection` | mcp |
+| GET | `/api/mcp/supervisor` | `mcp_supervisor_status` | mcp |
+| GET | `/api/memory/attribution_stats` | `memory_attribution_stats` | memory |
+| GET | `/api/paper/account` | `paper_account` | paper |
+| GET | `/api/paper/orders` | `paper_orders` | paper |
+| POST | `/api/paper/orders` | `paper_order` | paper |
+| GET | `/api/paper/quote/{symbol}` | `paper_quote` | paper |
+| GET | `/api/paper/risk-events` | `paper_risk_events` | paper |
+| POST | `/api/paper/roll-day` | `paper_roll_day` | paper |
+| POST | `/api/query` | `run_query` | query |
+| POST | `/api/query/assist` | `query_assist` | query |
+| GET | `/api/query/audit` | `query_audit` | query |
+| GET | `/api/query/tables` | `query_tables` | query |
+| GET | `/api/report-drafts/{draft_id}` | `get_report_draft` | report-drafts |
+| PUT | `/api/report-drafts/{draft_id}` | `save_report_draft` | report-drafts |
+| GET | `/api/reports` | `list_reports` | reports |
+| POST | `/api/reports` | `compose_report` | reports |
+| GET | `/api/reports/{report_id}` | `get_report` | reports |
+| GET | `/api/reports/{report_id}/export/{fmt}` | `export_report` | reports |
+| POST | `/api/reports/{report_id}/rerun` | `rerun_report` | reports |
+| POST | `/api/researchjobs` | `create_research_job` | researchjobs |
+| DELETE | `/api/researchjobs/{job_id}` | `cancel_research_job` | researchjobs |
+| GET | `/api/researchjobs/{job_id}/events` | `research_job_events` | researchjobs |
+| GET | `/api/risk-questions` | `risk_questions` | risk-questions |
+| GET | `/api/runs` | `list_runs` | runs |
+| GET | `/api/runs/{run_id}` | `get_run` | runs |
+| POST | `/api/sandbox/run` | `sandbox_run` | sandbox |
+| GET | `/api/sandbox/runs` | `sandbox_runs` | sandbox |
+| GET | `/api/sandbox/runs/{run_id}` | `sandbox_run_detail` | sandbox |
+| GET | `/api/sandbox/runs/{run_id}/files/{name}` | `sandbox_run_file` | sandbox |
+| GET | `/api/sandbox/status` | `sandbox_status` | sandbox |
+| GET | `/api/sessions` | `list_sessions` | sessions |
+| POST | `/api/sessions` | `create_session` | sessions |
+| GET | `/api/sessions/{sid}/messages` | `get_messages` | sessions |
+| GET | `/api/settings/keys` | `secret_keys_status` | settings |
+| POST | `/api/settings/keys` | `secret_keys_save` | settings |
+| GET | `/api/signals/history` | `signal_history` | signals |
+| GET | `/api/signals/{symbol}` | `signal_preview` | signals |
+| GET | `/api/traces/{trace_id}` | `trace_export` | traces |
+| POST | `/api/update/apply` | `update_apply` | update |
+| GET | `/api/update/check` | `update_check` | update |
+| POST | `/api/update/open` | `update_open` | update |
+| GET | `/api/update/status` | `update_status` | update |
+<!-- public-api-summary:end -->

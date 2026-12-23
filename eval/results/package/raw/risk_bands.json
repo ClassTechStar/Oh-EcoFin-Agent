@@ -1,0 +1,101 @@
+{
+  "methodology": "Beta(2.5,2.5) 模拟 5 道纯意愿题潜在倾向并按等宽五档映射为 1–5 分（总分 5–25），按 20000 份模拟总分的精确 1/3、2/3 经验分位数切分保守/平衡/激进三带",
+  "source": "方案 §6.2；InvestRight RESULTS.md:10-42 / risk_bands.json 思路",
+  "distribution_notice": "Beta 参考人群是分位校准工具，不是真实投资者分布，不得外推为人口统计事实。",
+  "n_samples": 20000,
+  "seed": 42,
+  "distribution": {
+    "family": "Beta",
+    "alpha": 2.5,
+    "beta": 2.5
+  },
+  "item_mapping": "u∈[0,1) → floor(5u)+1 ∈ {1,2,3,4,5}，5 题求和范围 [5,25]",
+  "target_split": [
+    0.33,
+    0.67
+  ],
+  "quantile_probabilities": [
+    0.3333333333333333,
+    0.6666666666666666
+  ],
+  "quantile_method": "numpy.quantile(method='linear')",
+  "cutoffs": {
+    "conservative_upper": 14.0,
+    "balanced_upper": 16.0
+  },
+  "band_rules": {
+    "保守": "score < cutoffs.conservative_upper",
+    "平衡": "cutoffs.conservative_upper <= score < cutoffs.balanced_upper",
+    "激进": "score >= cutoffs.balanced_upper"
+  },
+  "discrete_tie_note": "5 道 1–5 分题的总分为离散整数，在精确分位数恰为整数（如 14.0/16.0）时存在同分点质量，无法被整数阈值等分成三个精确 33.33%；本文件保留真实分位切点并如实记录离散落带占比。",
+  "achieved_shares": {
+    "保守": 0.26645,
+    "平衡": 0.3134,
+    "激进": 0.42015
+  },
+  "legacy_mapping_shares": {
+    "R1": 0.00245,
+    "R2": 0.1434,
+    "R3": 0.70695,
+    "R4": 0.1454,
+    "R5": 0.0018
+  },
+  "concentration_summary": {
+    "old_peak_band": "R3",
+    "old_max_share": 0.70695,
+    "new_peak_band": "激进",
+    "new_max_share": 0.42015,
+    "peak_share_drop_percentage_points": 28.68
+  },
+  "distribution_comparison": [
+    {
+      "bucket": "R1",
+      "series": "legacy_R1_to_R5",
+      "share": 0.00245,
+      "count": 49
+    },
+    {
+      "bucket": "R2",
+      "series": "legacy_R1_to_R5",
+      "share": 0.1434,
+      "count": 2868
+    },
+    {
+      "bucket": "R3",
+      "series": "legacy_R1_to_R5",
+      "share": 0.70695,
+      "count": 14139
+    },
+    {
+      "bucket": "R4",
+      "series": "legacy_R1_to_R5",
+      "share": 0.1454,
+      "count": 2908
+    },
+    {
+      "bucket": "R5",
+      "series": "legacy_R1_to_R5",
+      "share": 0.0018,
+      "count": 36
+    },
+    {
+      "bucket": "保守",
+      "series": "calibrated_willingness_band",
+      "share": 0.26645,
+      "count": 5329
+    },
+    {
+      "bucket": "平衡",
+      "series": "calibrated_willingness_band",
+      "share": 0.3134,
+      "count": 6268
+    },
+    {
+      "bucket": "激进",
+      "series": "calibrated_willingness_band",
+      "share": 0.42015,
+      "count": 8403
+    }
+  ]
+}

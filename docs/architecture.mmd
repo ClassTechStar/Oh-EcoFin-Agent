@@ -1,0 +1,25 @@
+%% Oh EcoFin Agent 五层框架（第二轮 §14，与 README/DESIGN.md 同源）
+flowchart LR
+  subgraph L1["① 数据源"]
+    S1["公开行情 / 财经新闻<br/>AKShare·东财·同花顺·Tushare"]
+    S2["本地文档 / 不可变快照<br/>Parquet·JSON·SQLite"]
+    S3["DEMO 冻结卡带<br/>零密钥课堂演示"]
+  end
+  subgraph L2["② 数据工程"]
+    E1["目录 / 质检 / 三档降级链<br/>在线→快照→DEMO"]
+    E2["文本层抽取 / 证据账本 confirmed<br/>purged CV / Alpha158 / qrun"]
+  end
+  subgraph L3["③ 模型 / LLM"]
+    M1["云厂商 5 预设<br/>确定性规则基线先行"]
+    M2["ReAct 工具选择 / ACP 信封<br/>LLM 只选工具并解释"]
+  end
+  subgraph L4["④ 任务"]
+    T1["投研辩论 · 情绪基准 · 周度卡"]
+    T2["投顾测评 · 8 种优化器 · 合规四项"]
+    T3["报告 compose · G1–G5 · PPTX 导出"]
+  end
+  subgraph L5["⑤ 应用"]
+    A1["Vue 3 三端工作台<br/>浏览器 / pywebview / Android"]
+    A2["MCP 只读 10 工具 · CLI 门禁"]
+  end
+  L1 --> L2 --> L3 --> L4 --> L5

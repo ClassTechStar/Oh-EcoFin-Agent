@@ -1,0 +1,21 @@
+{
+  "name": "oh-ecofin-local-marketplace",
+  "owner": {
+    "name": "Oh EcoFin Agent Classroom"
+  },
+  "metadata": {
+    "description": "本地可校验的技能插件清单（仅课堂演示，未上架公共市场，不含远程脚本或自动下载命令）",
+    "version": "1.1.6",
+    "listed": false,
+    "source_control": "local repository only"
+  },
+  "plugins": [
+    {
+      "name": "ohecofin",
+      "source": "./skills/ohecofin",
+      "description": "Oh-EcoFin-Agent 投研/投顾/量化评测工作规范、30 条执行金样与审阅回滚治理",
+      "category": "education",
+      "read_only": true
+    }
+  ]
+}

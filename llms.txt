@@ -1,0 +1,96 @@
+# Oh EcoFin Agent — llms.txt
+
+> 教学演示用途，不构成投资建议；实盘默认关闭（`execution.live_enabled=False`）。版本：v1.1.6。
+> 架构铁律：LLM 只决定调用哪个确定性工具并解释结果；业务数字由确定性代码计算并留下哈希证据。
+
+## 仓库地图
+
+- `README.md` / `README.en.md`：中文主文档与英文六段式导航。
+- `AGENTS.md`：环境命令、门禁清单、提交与文档代码块规则、改数据必跑矩阵。
+- `SECURITY.md`：威胁模型、安全边界与私有漏洞报告渠道。
+- `docs/`：设计文档、决策树、教程、性能基准、模块测试记录与优化台账。
+- `skills/ohecofin/`：技能提示词、30 金样、审阅回滚与完整版 SKILL.md。
+- `paper/`：只读研究产物（manifest.json 固定 SHA256，不随库改动编辑）。
+- `eval/`：公开新闻情绪 100 条、检索 20 题、技能 30 金样与评测结果。
+- `scripts/` / `tools/`：CLI、门禁、基准、同步脚本与 prose_gate。
+
+## 核心模块（一句话职责）
+
+- `backend/app.py`：FastAPI 应用装配、ContextVar 与域路由表组装
+- `backend/config.py`：Settings 与所有配置组（含 quant、compliance、reports.pptx_max_bytes）
+- `backend/engine/presets.py`：5 家云厂商模型预设（唯一预设真源）
+- `backend/engine/react.py`：ReAct 状态机、工具副作用授权、SSE sources/done 事件
+- `backend/engine/debate.py`：多空辩论与四维规则基线→AI 复核共识
+- `backend/tools/registry.py`：工具注册表、白名单与只读/副作用元数据
+- `backend/data/degradation.py`：三档数据源降级链、LocalSnapshotStore 与每日数据时效
+- `backend/data/providers/`：AKShare / 东财 / 新浪 / Tushare / 离线卡带 Provider
+- `backend/analysis/sentiment.py`：金融情绪词典基线、去标识与双规则复核标注
+- `backend/analysis/weekly_demo.py`：周度演示卡四输入契约与美股/A股制度差异说明
+- `backend/quant/alpha158.py`：三组 158 条 Alpha158 风格因子与 AST 白名单解释器
+- `backend/quant/workflow.py`：qrun 一份 YAML 跑完 dataset→train→trade→test 与 DSR/PSR
+- `backend/quant/data_health.py`：五项红黄绿数据健康检查与阈值可调 CLI
+- `backend/quant/research_metrics.py`：IC 衰减半衰期、方差降权、多策略并排与三级风控
+- `backend/quant/backtest_charts.py`：回测四图纯函数（净值/水下回撤/月度复利热力/风险收益）
+- `backend/quant/strategy_recommend.py`：R1–R5 两策略推荐卡、同源回测与本地模拟信号消息中心
+- `backend/quant/compliance.py`：适当性/集中度/收益表述正则与人工复核标志
+- `backend/reports/service.py`：报告 compose、G1–G5 证据审计、按需 PPTX 导出与流式 SHA256
+- `backend/reports/pptx_report.py`：PPTX 纯文本框防公式注入导出与引用页脚
+- `backend/mcp/adapter.py`：固定 10 个只读 MCP 工具白名单与 OPEN_WORLD_TOOLS 空集合
+- `backend/mcp/supervisor.py`：默认空配置外部只读 MCP 客户端启动故障隔离监督器
+- `backend/trace.py`：trace_id、ACP 信封哈希与 logmask 脱敏聚合导出
+- `scripts/run_pytest_gate.py`：12 个确定性互斥分片与 Coverage.combine(keep=True) 无损合并
+- `scripts/verify_changelog.py`：CHANGELOG 四要素与版本口径门禁
+
+## 云厂商预设（来自 backend/engine/presets.py）
+
+| 预设 id | 展示名 | base_url | 模型清单 | 密钥获取入口 |
+|---|---|---|---|---|
+| `zhipu` | 智谱 GLM | https://open.bigmodel.cn/api/paas/v4 | `glm-5.3-flash` | https://open.bigmodel.cn/usercenter/apikeys |
+| `deepseek` | DeepSeek | https://api.deepseek.com/v1 | `deepseek-flash` | https://platform.deepseek.com/api_keys |
+| `qwen` | Qwen（百炼兼容模式） | https://dashscope.aliyuncs.com/compatible-mode/v1 | `qwen-turbo`, `qwen-plus` | https://bailian.console.aliyun.com/ |
+| `moonshot` | Moonshot | https://api.moonshot.cn/v1 | `moonshot-v1-8k` | https://platform.moonshot.cn/console/api-keys |
+| `custom` | 自定义（OpenAI 兼容） | —（自定义填写） | —（自定义填写） | —（自定义填写） |
+
+## 公开 API 摘要
+
+共 106 条路由（与 tests/golden/routes.json 完全一致）：
+- `advisor`（12 条）：POST /api/advisor/assess (advisor_assess)；POST /api/advisor/backtest-four-charts (advisor_backtest_four_charts)；POST /api/advisor/goal (advisor_goal)；POST /api/advisor/portfolio (advisor_portfolio)；POST /api/advisor/portfolio/report (advisor_portfolio_report)；GET /api/advisor/profile (advisor_saved_profile)；GET /api/advisor/signals (strategy_signal_history)；POST /api/advisor/signals/generate (signal_generate)；POST /api/advisor/signals/{signal_id}/read (strategy_signal_mark_read)；POST /api/advisor/statement (advisor_statement)；POST /api/advisor/strategy-backtest (strategy_backtest)；POST /api/advisor/strategy-recommend (strategy_recommend)
+- `analysis`（3 条）：GET /api/analysis/modules (analysis_modules)；POST /api/analysis/run (analysis_run)；POST /api/analysis/weekly-demo (weekly_demo_card)
+- `audit`（2 条）：GET /api/audit/reports (audit_reports)；GET /api/audit/reports/{report_id} (audit_report_detail)
+- `capabilities`（1 条）：GET /api/capabilities (capabilities)
+- `catalog`（4 条）：POST /api/catalog/import (catalog_import)；GET /api/catalog/instruments/{instrument_id} (catalog_instrument)；GET /api/catalog/search (catalog_search)；GET /api/catalog/stats (catalog_stats)
+- `chat`（4 条）：POST /api/chat (chat)；POST /api/chat/resume (resume)；POST /api/chat/step (chat_step)；GET /api/chat/stream (chat_stream)
+- `cost`（2 条）：GET /api/cost/preview (cost_preview)；GET /api/cost/summary (cost_summary)
+- `data`（1 条）：GET /api/data/source-degradation (data_source_degradation)
+- `datasets`（5 条）：GET /api/datasets (dataset_list)；POST /api/datasets (dataset_upload)；GET /api/datasets/{dataset_id} (dataset_detail)；GET /api/datasets/{dataset_id}/profile (dataset_profile)；GET /api/datasets/{dataset_id}/versions (dataset_versions)
+- `debate`（2 条）：GET /api/debate/{run_id} (debate_detail)；POST /api/debate/{run_id}/resume (debate_resume)
+- `decisions`（2 条）：GET /api/decisions/calendar (decisions_calendar)；GET /api/decisions/{symbol} (decision_history)
+- `diagnostics`（1 条）：GET /api/diagnostics (diagnostics)
+- `documents`（5 条）：GET /api/documents (document_list)；POST /api/documents (document_upload)；POST /api/documents/text (document_paste)；GET /api/documents/{doc_id} (document_detail)；GET /api/documents/{doc_id}/pages (document_pages)
+- `extraction`（7 条）：DELETE /api/extraction/candidates/{point_id} (delete_candidate)；PATCH /api/extraction/candidates/{point_id} (edit_candidate)；POST /api/extraction/candidates/{point_id}/reextract (reextract_candidate)；GET /api/extraction/limits (extraction_limits)；POST /api/extraction/{doc_id}/approve (approve)；GET /api/extraction/{doc_id}/candidates (list_candidates)；POST /api/extraction/{doc_id}/extract (extract)
+- `feedback`（2 条）：POST /api/feedback (submit_feedback)；GET /api/feedback/summary (feedback_summary)
+- `health`（2 条）：GET /api/health (health)；GET /api/health/checks (health_checks)
+- `live`（3 条）：POST /api/live/enable (live_enable)；POST /api/live/probe (live_probe)；GET /api/live/status (live_status)
+- `llm`（5 条）：GET /api/llm/bindings (llm_bindings)；GET /api/llm/config (llm_config)；PUT /api/llm/config (save_llm_config)；GET /api/llm/presets (llm_presets)；POST /api/llm/test (llm_test)
+- `mcp`（2 条）：GET /api/mcp/connection (mcp_connection)；GET /api/mcp/supervisor (mcp_supervisor_status)
+- `memory`（1 条）：GET /api/memory/attribution_stats (memory_attribution_stats)
+- `paper`（6 条）：GET /api/paper/account (paper_account)；GET /api/paper/orders (paper_orders)；POST /api/paper/orders (paper_order)；GET /api/paper/quote/{symbol} (paper_quote)；GET /api/paper/risk-events (paper_risk_events)；POST /api/paper/roll-day (paper_roll_day)
+- `query`（4 条）：POST /api/query (run_query)；POST /api/query/assist (query_assist)；GET /api/query/audit (query_audit)；GET /api/query/tables (query_tables)
+- `report-drafts`（2 条）：GET /api/report-drafts/{draft_id} (get_report_draft)；PUT /api/report-drafts/{draft_id} (save_report_draft)
+- `reports`（5 条）：GET /api/reports (list_reports)；POST /api/reports (compose_report)；GET /api/reports/{report_id} (get_report)；GET /api/reports/{report_id}/export/{fmt} (export_report)；POST /api/reports/{report_id}/rerun (rerun_report)
+- `researchjobs`（3 条）：POST /api/researchjobs (create_research_job)；DELETE /api/researchjobs/{job_id} (cancel_research_job)；GET /api/researchjobs/{job_id}/events (research_job_events)
+- `risk-questions`（1 条）：GET /api/risk-questions (risk_questions)
+- `runs`（2 条）：GET /api/runs (list_runs)；GET /api/runs/{run_id} (get_run)
+- `sandbox`（5 条）：POST /api/sandbox/run (sandbox_run)；GET /api/sandbox/runs (sandbox_runs)；GET /api/sandbox/runs/{run_id} (sandbox_run_detail)；GET /api/sandbox/runs/{run_id}/files/{name} (sandbox_run_file)；GET /api/sandbox/status (sandbox_status)
+- `sessions`（3 条）：GET /api/sessions (list_sessions)；POST /api/sessions (create_session)；GET /api/sessions/{sid}/messages (get_messages)
+- `settings`（2 条）：GET /api/settings/keys (secret_keys_status)；POST /api/settings/keys (secret_keys_save)
+- `signals`（2 条）：GET /api/signals/history (signal_history)；GET /api/signals/{symbol} (signal_preview)
+- `traces`（1 条）：GET /api/traces/{trace_id} (trace_export)
+- `update`（4 条）：POST /api/update/apply (update_apply)；GET /api/update/check (update_check)；POST /api/update/open (update_open)；GET /api/update/status (update_status)
+
+## 红线与执行标签
+
+- 无密钥可运行确定性规则基线；模型未执行项写 `executed=false` 与 `needs your API key`。
+- 报告 extraction 块只认 `confirmed` 抽取值；G1–G5 五闸门不因合规扫描改写。
+- 首屏 gzip < 307200 B；bench_core P95 < 2000 ms；PPTX 体积上限 5242880 B。
+- 新增/改名 API 必须先更新 `tests/golden/routes.json`、`tests/test_api_wiring.py::DOMAINS` 与 `docs/api.md`。

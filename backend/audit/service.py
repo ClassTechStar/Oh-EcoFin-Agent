@@ -80,6 +80,28 @@ def review_report_compliance(spec: dict) -> dict:
     return scan_report_return_promises(spec)
 
 
+def review_report_rating_terms(spec: dict) -> dict:
+    """合规场景评级词汇扫描：仅当 spec.compliance_scenario.forbid_rating_terms 为 True 时启用。"""
+    from backend.scenarios import check_compliance_text
+
+    enabled = bool((spec.get("compliance_scenario") or {}).get("forbid_rating_terms"))
+    if not enabled:
+        return {"executed": False, "enabled": False, "hit_count": 0, "violations": []}
+    found: list[dict] = []
+    segments = [("报告标题", str(spec.get("title") or "")), ("报告副标题", str(spec.get("subtitle") or ""))]
+    for b in spec.get("blocks") or []:
+        if isinstance(b, dict):
+            segments.append((f"块 {b.get('id', '')} 标题", str(b.get("title") or "")))
+            if b.get("type") == "text":
+                segments.append((f"文本块 {b.get('id', '')} 正文", str(b.get("text") or "")[:20000]))
+    for loc, content in segments:
+        for term in check_compliance_text(content, profile="compliance"):
+            found.append({"location": loc, "term": term[:40], "rule": "rating_terms", "severity": "block"})
+    return {"executed": True, "enabled": True, "hit_count": len(found), "violations": found[:100],
+            "needs_human_review": bool(found),
+            "note": "合规场景启用中：禁止买入评级/强烈推荐等荐股评级词，输出仅作客观描述。"}
+
+
 class AuditService:
     def __init__(self, db, settings: Settings):
         self.store = AuditStore(db)

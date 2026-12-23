@@ -11,6 +11,10 @@ import MdEmptyState from '../components/MdEmptyState.vue'
 import MdIcon from '../components/MdIcon.vue'
 import GoalPlanner from '../components/GoalPlanner.vue'
 import OptimizerDiagnostics from '../components/OptimizerDiagnostics.vue'
+import StrategyRecommendCards from '../components/StrategyRecommendCards.vue'
+import BacktestFourCharts from '../components/BacktestFourCharts.vue'
+import AdvisorFiveSteps from '../components/AdvisorFiveSteps.vue'
+import { ASSESSED_STORAGE_KEY, shouldAutoOpenRiskWizard } from '../composables/useAdvisorOnboarding'
 
 const { show } = useToast()
 
@@ -18,6 +22,9 @@ const questions = ref<any[]>([])
 const answers = ref<Record<string, string>>({})
 const assessment = ref<any>(null)
 const assessing = ref(false)
+const wizardOpen = ref(false)
+const wizardAutoOpen = ref(false)
+const wizardBannerText = ref('')
 const liveError = ref('')
 const capForm = reactive<Record<string, string>>({
   emergency_months: '6', monthly_income: '', monthly_expense: '', planned_investment: ''
@@ -149,6 +156,16 @@ async function loadQuestions() {
     questions.value = r.willingness_questions || r.questions || []
     capacityFieldsMeta.value = r.capacity_fields || []
     const saved = await api.advisorSavedProfile().catch(() => null)
+    let localFlag: string | null = null
+    try { localFlag = localStorage.getItem(ASSESSED_STORAGE_KEY) } catch { localFlag = null }
+    const hasSaved = Boolean(saved?.saved || saved?.record)
+    if (shouldAutoOpenRiskWizard(hasSaved, localFlag, Boolean(assessment.value))) {
+      wizardOpen.value = true
+      wizardAutoOpen.value = true
+      wizardBannerText.value = '首次进入投顾页未检测到风险评估记录，已自动展开测评向导（适配“注册即测评”课堂流程）'
+    } else {
+      wizardOpen.value = true
+    }
     const inputs = saved?.record?.assessment?.capacity_inputs
     if (inputs) {
       for (const key of Object.keys(capForm)) {
@@ -172,6 +189,8 @@ async function submitAssessment() {
     })
     assessment.value = r
     level.value = r.recommended_level || r.level
+    wizardAutoOpen.value = false
+    try { localStorage.setItem(ASSESSED_STORAGE_KEY, '1') } catch { /* 隐私模式下仅保留内存状态 */ }
     show(`已保存测评并采用 ${level.value}（容量 ${r.capacity_band}）`, 'success')
   } catch (e) {
     show(`测评保存失败：${errText(e)}`, 'error')
@@ -213,6 +232,11 @@ async function exportPortfolioReport(opts: Record<string, any>) {
   } finally { reportLoading.value = false }
 }
 
+function openPortfolioPptx() {
+  if (!portfolioReport.value?.report_id) return
+  window.open(api.reportFileUrl(portfolioReport.value.report_id, 'pptx'), '_blank')
+}
+
 async function checkStatement() {
   if (!statement.value.trim()) return
   checkingStatement.value = true
@@ -231,9 +255,15 @@ onBeforeUnmount(() => { if (liveTimer) clearTimeout(liveTimer) })
 
 <template>
   <div class="advisor">
+    <div class="wizard-toolbar" data-testid="risk-wizard-toolbar">
+      <MdButton variant="tonal" small icon="shield" data-action="toggle-risk-wizard" @click="wizardOpen = !wizardOpen">
+        {{ wizardOpen ? '收起测评向导' : '展开测评向导（5 题风险评估）' }}
+      </MdButton>
+      <span v-if="wizardAutoOpen" class="wizard-auto-text" data-testid="risk-wizard-auto-banner">{{ wizardBannerText }}</span>
+    </div>
     <div class="grid">
       <!-- 风险测评 -->
-      <MdCard variant="outlined" class="panel panel--wide">
+      <MdCard v-show="wizardOpen" variant="outlined" class="panel panel--wide" data-testid="risk-wizard-panel">
         <div class="panel__head">
           <div>
             <h3 class="panel__title">适当性测评与容量护栏</h3>
@@ -431,10 +461,29 @@ onBeforeUnmount(() => { if (liveTimer) clearTimeout(liveTimer) })
                           @run="runOptimizer" @export-report="exportPortfolioReport" />
 
     <GoalPlanner />
+
+    <StrategyRecommendCards :initial-level="level" />
+
+    <div v-if="portfolioReport?.report_id" class="pptx-export-bar" data-testid="advisor-pptx-export">
+      <span>组合报告已生成（审计 {{ portfolioReport.audit?.status }}，含权重饼图与权重漂移数据）：</span>
+      <MdButton variant="tonal" small icon="report" data-action="advisor-download-pptx"
+                @click="openPortfolioPptx">下载 PPTX（带 SHA256 响应头）</MdButton>
+    </div>
+
+    <AdvisorFiveSteps />
+    <BacktestFourCharts />
   </div>
 </template>
 
 <style scoped>
+.pptx-export-bar {
+  display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-4);
+  padding: 10px 14px; border-radius: var(--md-radius-m); font-size: 12px;
+  background: var(--md-surface-container-low); border: 1px solid var(--border-subtle);
+}
+.wizard-toolbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.wizard-auto-text { font-size: 12px; color: var(--md-primary); font-weight: 600; }
+
 .advisor {
   flex: 1; overflow-y: auto; overscroll-behavior: none;
   padding: var(--space-4);

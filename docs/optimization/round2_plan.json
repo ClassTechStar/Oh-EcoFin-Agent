@@ -1089,9 +1089,9 @@
       ],
       "security": "合规扫描在本地确定性执行；提示信息不回显超长攻击文本（截断）；不得因人工复核标志改变实盘双保险默认值。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "cf840090374d1fa545126ebb13ea86c97acfa729",
+      "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
       "id": "R2-S8-T02",
@@ -1128,9 +1128,9 @@
       ],
       "security": "SQL 参数化分页防注入与无限拉取；区间最大跨度限制防长回测 DoS；任何信号标记‘教学模拟，非交易指令’且不经 execution router。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "576b15c75c7a2d2bfd4cb574e4d57a8d4dff2a7f",
+      "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
       "id": "R2-S8-T03",
@@ -1178,9 +1178,9 @@
       ],
       "security": "python-pptx 是方案明确要求的依赖；导出文本写入 PPTX 纯文本框防公式注入，XLSX 原有公式注入防护不回归；报告文件路径仍在 reports.dir 内；matplotlib 临时文件安全清理（小批次避免宿主限制）。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "fe6f2453cf53c8337754740017fdf7e88679afbd",
+      "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
       "id": "R2-S8-T04",
@@ -1215,9 +1215,9 @@
       ],
       "security": "下载接口校验 report_id 格式防路径穿越；Content-Disposition 文件名白字符；导出 sha 计算以流式读取防大文件内存峰值。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
       "id": "R2-S14-T01",
@@ -1256,9 +1256,9 @@
       ],
       "security": "英文/中文文档均不写入真实密钥或内网地址；SECURITY 漏洞报告说明引导私下渠道而非公开贴 exploit 生产细节。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "b977bad7b1d59994916ea5afe856bb4df3d84c96",
+      "test_record": "docs/reports/round2-s14-tests.json"
     },
     {
       "id": "R2-S14-T02",
@@ -1305,9 +1305,9 @@
       ],
       "security": "marketplace 配置不含远程脚本自动执行或外部命令下载；paper 只读由哈希门禁与仓库说明双重约束；架构图 HTML 不使用外部 CDN 防隐私外泄与离线失败。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "34e28be7154b9a5596a3614f424353520ea110c9",
+      "test_record": "docs/reports/round2-s14-tests.json"
     },
     {
       "id": "R2-S14-T03",
@@ -1355,9 +1355,9 @@
       ],
       "security": "文档代码块在隔离临时目录运行、限制单块超时（≤30s）、默认清空 API Key 环境变量且断网演示；notebook 不执行 shell magic/外部命令；公开 API 测试不暴露内部管理敏感接口给未鉴权外部。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "4ae3ed41d8f42c014925bef3ee1832f93788bf1d",
+      "test_record": "docs/reports/round2-s14-tests.json"
     },
     {
       "id": "R2-S14-T04",
@@ -1397,9 +1397,9 @@
       ],
       "security": "禁词规则需避免把合规教学反例（如收益承诺扫描示例）误判，采用行内明确标记的引用/代码块豁免并写测试防滥用豁免；prose_gate 只读文件不自动改文档。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s14-tests.json"
     },
     {
       "id": "R2-S15-T01",
