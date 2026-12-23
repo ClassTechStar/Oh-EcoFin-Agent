@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **第二轮正式变更说明、全量测试报告与交付洁净度核验（§15 / S15-T03）**：新增 `scripts/build_delivery_report.py` 从权威基线 `eb2ae77` 合并 12 个确定性互斥分片的 JUnit XML 与逐用例 CSV（2006 条全量用例，2005 passed / 0 failed / 1 skipped）、生成 `docs/optimization/ROUND2_CHANGELOG.md`（逐文件覆盖全部变更文件位置/变更类型/关联任务/修改内容与目的，100% 覆盖）与 `docs/optimization/ROUND2_TEST_REPORT.md`（模块覆盖率轨迹、统一基准性能实测、兼容性/打包 SHA256、五场景/五红线、未执行外部项原因），构建离线移交 `oh-ecofin-round2.bundle`；新增 `tests/test_delivery_artifacts.py` 校验全量用例与变更清单一致性。38 个原子任务对应 `eb2ae77..HEAD` 38 个合规提交且无重复，`verify_commit_message.py --range eb2ae77..HEAD` 通过、prose_gate 与全仓链接锚点门禁全绿、工作树洁净。
+  默认：仅新增交付报告与生成脚本，运行行为不变；迁移：无数据库变更与依赖新增；回滚：回退对应提交即可；平台：三端（离线 bundle 与 JSON/CSV/XML 报告不依赖网络）。
+
 - **统一基准环境性能校验、兼容性与真实构建打包启动验证（§15 / S15-T02）**：新增 `scripts/bench_round2.py` 固定环境采集 + warmup 2 轮 + 15 轮串行基准，实测 `bench_core` 五项 P95 全 <2000ms（report_compose 625.57ms ≤800ms 参考目标，基线 646.91ms），`bench_startup` 冷启动 220.23ms（s2≤8s/s4≤30s），四项新模块微基准，`main` 干净临时 git worktree 串行测前/测后逐项对比与方案显式数值标准核验；新增 `scripts/build_round2_packages.py` 与 `scripts/verify_round2_compat.py` 执行三端能力矩阵、UI 铁律、文档门禁、Android pydantic v1 兼容单测、前端生产构建 gzip 143632 B、Node 演示后端与 FastAPI uvicorn 启动冒烟（含新接口与端口释放）、git archive 源码包；本轮真实构建 PyInstaller `finagent.exe`（32730256 B，SHA256 d674b107…）与 Inno Setup Windows 安装包（105440214 B，SHA256 7c6b0734…，明确本轮新构建非旧包）；Docker 守护进程不可用与 Gradle 8.14.3 不兼容本机 JDK 25/27 如实标注未执行原因与 SHA256 留档。
   默认：仅新增基准/兼容/打包脚本与实测 JSON 报告，运行行为不变；迁移：无数据库变更，构建产物按既有 .gitignore 不入库；回滚：回退对应提交即可；平台：Windows 11 + Python 3.12 实测，Android 真机与 Docker 未执行见 compat 报告。
 

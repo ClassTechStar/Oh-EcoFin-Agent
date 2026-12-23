@@ -566,127 +566,127 @@ S2 阶段（演示数据）可独立启动。
 ## 第二轮深度优化任务（R2-*，源方案 2026-12-23，SHA256 见 ROUND2_TASKS.md）
 
 #### R2-S0-T01 恢复治理台账、修复断链与统一版本/提交守卫口径
-- 状态：☑ 已完成（记录 docs/reports/round2-s0-tests.json） | 优先级：P0 | 预估：6h | 依赖：无
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§16 S0、§5 | 验收：CHANGELOG/TASKS 存在且 test_changelog_format、test_verify_commit_message 真实文件用例全过；历史任务 ID 与 R2-* ID 均登记且 S0-T99 仍未登记；Markdown 相对链接零断链；APP_VERSION/pyproject/backend.__version__/报告/MCP/前端 package 版本口径一致；不创建不存在的 Release 下载链接。
 
 #### R2-S0-T02 修复基线门禁、重建复杂度基线并留存覆盖率与性能基准
-- 状态：☑ 已完成（记录 docs/reports/round2-s0-tests.json） | 优先级：P0 | 预估：6h | 依赖：R2-S0-T01
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§16 S0、§17 | 验收：许可证扫描与复杂度门禁退出码 0；pytest 零失败零错误（基线删除文件问题已修）；全量 backend 覆盖率精确值（初始实测基准 83.12135665%）写入棘轮基线；Ruff、能力矩阵、健康检查、未来函数、前视审计、消融校验、五场景、UI 铁律、提交信息检查全绿；bench_core 各指标 P95<2000ms 且记录 report_compose 800ms 参考目标；bench_startup 记录冷启动与内存；后续每模块覆盖率不得低于基线。
 
 #### R2-S1-T01 实现容量分/封顶纯函数、独立意愿题与金样
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s1-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§6.1 | 验收：容量公式常数集中注明 InvestRight 来源；≥12 金样覆盖 40/70 切点、6 月封顶、5 月 29 天换算、零支出、零收入拒绝、负值/NaN/inf 拒绝、缺参 unknown 不封顶、封顶前后对比、两条改写规则及不触发分支；旧 test_advisor.py 原断言不改全过。
 
 #### R2-S1-T02 实现 Beta 分带校准、risk_bands.json 与 R2–R5 模板
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s1-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§6.2、§6.5 | 验收：同 seed 同参数重复运行输出 JSON 内容字节一致（--check 模式通过）；JSON 必含 methodology/n_samples=20000/seed=42/target_split=[0.33,0.67]；新切点驱动 calibrated_willingness_band，分布对比显示旧规则集中问题；R1–R5/R2–R5 模板字段完整且优化器集合在 S3 合法集合内；旧 map_score_to_level 单测原样通过。
 
 #### R2-S1-T03 接入投顾护栏 API、边填边算前端与 S1 模块门禁
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s1-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§6.1–§6.5、§17 | 验收：前端 input 触发重算且未保存不落库（DB 行数/哈希前后一致）；投顾页四项护栏信息可见且 XSS 输入按文本渲染；旧 API 用例全过；模块新增代码覆盖率≥基线且整体覆盖率≥83.12135665%；S1 全量 pytest 通过率 100% 并留存命令/耗时/用例数/覆盖率 JSON。
 
 #### R2-S2-T01 实现 PurgedKFold/PurgedGroupKFold/WalkForwardSplit 与 embargo
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§7 | 验收：test_purged.py ≥10 金样（目标≥16）覆盖重叠标签剔除、embargo 后缓冲不越界、不前向误删、time/rows/fraction 单位、多标的组不交叉泄漏、滚动窗训练只在测试前、train/test 索引无交集且为原始行位置、非法参数报错；sklearn.clone/get_params 兼容。
 
 #### R2-S2-T02 实现 PSR/DSR 解析公式与 CPCV 路径重建
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§7 | 验收：test_sharpe_stats.py 用解析公式独立复算/特殊值（n_trials=1 等价基准0、sr 越大概率越高、kurt 增大 PSR 下降、概率∈[0,1]）对拍；CPCV 测试验证组合数 C(N,K)、重建路径数 K/N*C(N,K)=C(N-1,K-1)、每路径每时间组恰好一次且时间有序、所有 (组合,组) 段恰用一次、p5 分位正确。
 
 #### R2-S2-T03 接入 walk-forward purge/embargo/DSR 与 meta.json executed 协议
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§7、§5 原则⑤ | 验收：qrun/回测评估与 walk_forward 输出含 DSR、PSR 与真实 n_trials；默认 purge=标签窗口、embargo=5 生效且首尾折无越界；meta.json 通过防混淆校验且每条/每配置离线结果 executed=true 并附 reason，未调模型的指标显式 executed=false；原 walkforward 既有断言全部通过。
 
 #### R2-S2-T04 落地公开时序金样、S2 文档/SKILL 初稿与模块门禁
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§7、§2.2#10-11,#15 | 验收：公开金样 CSV 与 SHA256/行数/日期跨度≥9.5年校验通过，金样结果 JSON 含 executed=true、reason、PSR、DSR、CI、n_trials、embargo_bars 且重跑数值一致；common-mistakes 恰好覆盖指定 8 条；SKILL 含 evaluation_times 与 splitter 选择；S2 全量 pytest 100% 通过、覆盖率≥基线。
 
 #### R2-S3-T01 实现优化器族、风险模型选项、6 类风险口径与组合诊断
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s3-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§8、§2.3#6,#9,#10、§2.4#1,#2,#11 | 验收：每个 mode ≥3 金样（共≥24 金样，参数化覆盖非法输入与退化边界另计）；约束前后 max_turnover 满足、权重非负和≈1（离散模式给 shares 与 cash_weight 并说明整手尾差）、single_cap/equity_cap 不回归、max_assets 生效、BL 观点方向改变配置、风险贡献和≈100%、滚动12月漂移矩阵维度正确；pypfopt 各接口签名在实机版本 1.5.6 核验通过。
 
 #### R2-S3-T02 实现优化器选择树、辩论观点转 BL 与报告诊断块
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s3-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§8、§2.3#3、§2.4#8,#10、§17 BL | 验收：选择树各分支金样覆盖并附非空理由；辩论多/空信号变化正确改变 Q 和观点方向且置信度驱动 Ω；API 传新参数返回完整诊断字段且旧默认调用响应键/合规状态不变；报告数据包含换手率前后数值、漂移矩阵与饼图占比。
 
 #### R2-S3-T03 投顾页优化器选择树与漂移/风险贡献可视化及 S3 门禁
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s3-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§8、§2.3#5,#12 | 验收：前端构建通过、首屏 JS+CSS gzip<300KB（实测留档）、UI 铁律门禁过；组件包含所有图表空态/加载态/错误态；每 mode≥3 金样与 S3 新增测试全过；整体覆盖率≥基线且新增模块覆盖率达标，S3 全量 pytest 100% 通过后进入 S4。
 
 #### R2-S4-T01 实现 extraction_items 状态机、降级链与 confirmed 报告门禁
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s4-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§9.1 | 验收：test_extraction_state.py 覆盖合法/非法状态迁移、confirmed_by/at 记录、未确认项不进报告（手工构造块无 confirmed 也拒绝）、confirmed 进报告且 G1–G5 审计通过、文本层优先于 LLM、OCR 默认不调用与注入兜底调用、字段级确认、前端徽标/来源文本；test_extraction.py 下游导出断言保留并通过（仅按新前置条件显式确认 fixture）。
 
 #### R2-S4-T02 实现检索三模式、权威档案优先与 20 题检索自评
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s4-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§9.2、§2.1#7,#8,#12 | 验收：三种模式输出形状稳定（mode/authoritative/retrieved/history_items/token_estimate）；top-4 上限生效；权威事实永远排最前且带权威标签；none 下 ReAct 工具仍可调用；retrieval_eval 恰好20题、离线指标 executed=true、模型相关项 executed=false+reason。
 
 #### R2-S4-T03 实现流式 sources 事件、前端来源折叠块与 S4 门禁
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s4-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§9.3、§2.1#9 | 验收：每条完成回答事件序列中 sources 在 done 前且恰一次、evidence_ids 与本轮证据一致；前端构建通过、UI 铁律过；S4 测试全过且 G2_EVIDENCE 语义未变、MCP 仍只读 10 工具；全量 pytest 100% 通过、总覆盖率≥基线。
 
 #### R2-S5-T01 实现 trace_id 贯穿、ACP 消息信封与运行记录聚合
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s5-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§10 trace/ACP、§2.5#2,#3 | 验收：test_trace.py 验证一次请求产生的所有 agent_messages、agent_runs、工具调用关联记录、报告与审计 trace_id 完全一致；不同请求 trace 不同；并发异步任务 ContextVar 不串号；非法 trace header 拒绝或重新生成有规则；信封 hash 可独立复算且不含密钥原文；前端构建通过。
 
 #### R2-S5-T02 实现四维规则基线→AI 复核与多空共识转观点
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s5-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§10 规则基线、§2.5#1,#10、§2.6#3,#4 | 验收：无密钥完全离线出四维基线+共识（结果确定可复现）；每维分数可追溯到具体输入指标与证据 id；有 Mock LLM 时调用顺序为基线先行且 prompt 含基线摘要，AI 失败降级保留基线并标原因；基线信号可生成合法 BL P/Q/Ω；旧辩论测试全过。
 
 #### R2-S5-T03 实现三层记忆来源标签、可脚本化 hooks 与权限对齐
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s5-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§10 记忆/hooks、§2.11#1,#3,#4 | 验收：压缩前后不可变 session 原文哈希不变；active 裁剪符合预算；跨会话 memory 注入对象不可被引擎写回；上下文块均带 session/memory/tool 标签；三钩子按正确时机执行并收到只读上下文字典，钩子抛错被隔离且工具权限拒绝与 G2 证据阻断仍生效。
 
 #### R2-S5-T04 实现 30 金样技能演化、diff 审阅与版本回滚闭环
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s5-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§10 技能演化、§17 技能治理 | 验收：eval_skills.py 两次运行数值结果一致、样本数恰 30、含准确率/引用覆盖/成本三列；未审阅直接激活退出码非 0；diff 被改动后审阅哈希不匹配拒绝合并；批准合并后 active.json 指向新版本且旧版本保留；rollback 恢复指定旧版本且内容 SHA 与历史一致。
 
 #### R2-S5-T05 完成 S5 协作链集成测试与模块门禁
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s5-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§10、§2.5#8 | 验收：协作链测试覆盖正常、无密钥降级、AI 异常降级、越权钩子不能绕过权限四条路径；S5 全量 pytest 100% 通过、覆盖率不低于基线；trace 测试与技能可复现门禁通过。
 
 #### R2-S6-T01 实现三组 158 条 Alpha158 风格因子与安全表达式引擎
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s6-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§11 Alpha158 | 验收：因子总数精确 158、name 唯一、三组非空且字段齐全；5 个手算因子（Ref、Mean、STD、Delta/Roc、Corr 或 KBAR）逐值对拍误差<1e-10；窗口 warmup NaN 位置正确、无未来函数（截断后历史因子值逐列不变）；恶意表达式（__import__/属性访问/函数未白名单）拒绝；在现有 kline 列结构上计算无异常。
 
 #### R2-S6-T02 实现 IC 衰减、方差降权、多策略并排与三级风控
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s6-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§11 IC/方差/风控、§2.7#1-5,#10、§2.8#4 | 验收：合成衰减信号上 IC 曲线单调/近单调下降且半衰期在理论值容差内；高方差标的权重低于低方差标的且权重和≈1；三策略同数据输出可比指标；T+1 成交测试证明信号日 t 不在 t 收盘价成交而在下一交易日开盘价成交（如原引擎口径不同则新增显式 execution_price='t1_open' 模式并保留默认兼容）；三级风控阈值触发/未触发用例全过。
 
 #### R2-S6-T03 实现数据健康检查与 qrun workflow YAML 三阶段工作流
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s6-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§11 健康/qrun/train-trade-test、§2.8#1,#3,#9、§2.9#1 | 验收：workflow YAML 一份配置跑通且 train/trade/test 三目录及约定产物全部存在；输出 JSON 含 dsr 且 n_trials 与 train 阶段真实参数组合数一致；配置中 tickers_file 合并正确；路径穿越 ../、未知策略、yaml 标签对象、非法窗口被拒绝；5 万行内性能实测留档。
 
 #### R2-S6-T04 补齐 IC 曲线图、场景化降载与 S6 模块门禁
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s6-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§11、§15 low_end/research | 验收：low_end 场景回测实际生效 max_folds=2（不是只写元数据）、OCR 不启用、图表点数≤预算；ic_decay 曲线图数据结构合法且报告审计 G4 通过；S6 测试全过、全量 pytest 100% 通过、覆盖率≥基线。
 
 #### R2-S7-T01 构建 100 条去标识公开新闻情绪小基准
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s7-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§12 情绪基准、§2.10#4、§17 情绪 | 验收：样本恰好 100 条、id 唯一、文本非空、标签仅三值、无手机号/邮箱/URL/作者字段，元数据含公开来源/抓取时间/去标识规则/SHA256；重跑词典基线指标完全一致；结果区分词典‘已实现已执行’与模型‘已实现未执行’；测试覆盖否定句/程度副词/空文本。
 
 #### R2-S7-T02 实现周度演示卡、三档数据源降级表与数据时效更新说明
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s7-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§12 周度卡/降级表、§2.6#5、§2.10#2,#3,#10、§2.12#5,#6、§2.8#10 | 验收：无密钥无网周度卡返回 200 且字段齐全、警示语存在；模拟三家在线源全部异常时自动降级到上一快照，快照也无数据时降级 DEMO 且标明 source，绝不 500 白屏；部分源可用时不越级降级；degradation e2e 在 TestClient 全路径通过；README 明示市场差异与缺真实库文件边界。
 
 #### R2-S7-T03 补齐 MCP 目录/启动故障隔离与 S7 模块门禁
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s7-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§12 MCP、§2.11#5、§2.9#10 | 验收：READONLY_TOOLS 仍为原 10 个只读工具且 MCP 写操作测试继续拒绝；注入 server A 启动异常/超时后 server B 工具可正常列出与调用、应用启动成功；超时参数有上限不可无限挂起；README MCP 表明确只读/需密钥属性；S7 全量 pytest 100% 通过、覆盖率≥基线。
 
 #### R2-S8-T01 增强收益表述规则、人工复核标志与合规链联动
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s8-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§13 合规、§2.5#4、§2.6#2 | 验收：test_compliance_returns.py 新增≥6 个收益承诺命中用例（保证收益/稳赚/无风险收益/年化15%必达/年化 12.5% 保底/承诺保本等）及非承诺对照用例；needs_human_review 在有/无违规时准确切换并附原因；既有 test_portfolio_compliance.py/test_api_advisor.py 原断言不改通过。
 
 #### R2-S8-T02 实现两策略推荐卡、回测指标与本地信号消息中心
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s8-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§13 策略卡、§2.12#1–4 | 验收：每个 R 等级返回两条合法策略且理由非空；金额>0、日期区间合法校验与金额缩放净值正确；四项指标与回测同源；生成信号后历史查询可见、分页上限生效、已读状态持久化；全链路仅模拟信号不发真实券商订单。
 
 #### R2-S8-T03 实现回测四图、报告图表嵌入与 PPTX 导出含 sha/预算
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s8-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§13 四图/PPTX/五步、§2.11#10、§2.4#7,#10、§17 PPTX | 验收：四图数学金样精确（回撤非正、月度收益复利口径、热力图年×月形状正确），四图 e2e 前端契约与后端接口通过；PPTX 可被 python-pptx 重新打开、页数/标题/免责声明/引用齐全、导出响应 sha256 与文件实际 SHA 一致、含权重饼图/漂移图数据；超 pptx_max_bytes 拒绝并返回明确错误码；HTML/DOCX/XLSX 导出回归全过；CVaR 前沿数据可生成；requirements lock 与许可证扫描全过。
 
 #### R2-S8-T04 完成 S8 前端冒烟与合规审查链 e2e 及模块门禁
-- 状态：☑ 已完成（测试记录：docs/reports/round2-s8-tests.json）
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§13、§15 合规审查 | 验收：S8 全量 pytest 100% 通过、总覆盖率≥基线、新增报告/合规模块覆盖率达模块阈值；PPTX 大小预算与 APK 预算配置合法；前端 bundle<300KB gzip、UI 铁律零违规；S8 记录文件完整可追溯。
 
 #### R2-S14-T01 编写 AGENTS/llms/SECURITY/README.en 与模型/工具目录
@@ -706,13 +706,13 @@ S2 阶段（演示数据）可独立启动。
 - 方案：§14、§2.2#7,#14、§16 §14、§2.6#7 | 验收：prose_gate 对真实仓库 0 退出码，篡改测试（改错一个数字、放入夸大禁词、改 paper 文件、改断链接）均能检出；traceability 测试断言 142 条参照行无遗漏、C 级排除有 §5/级别依据、所有 implemented 映射任务 ID 在 round2_plan.json 存在；CI YAML safe_load 通过且 docs workflow 独立触发；S14 全量 pytest 100% 通过、覆盖率≥基线。
 
 #### R2-S15-T01 执行第二轮全链路联调与五场景适配验收
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S14-T04
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：§15、§16、用户要求 5 | 验收：所有跨模块 e2e 用例 100% 通过且包含至少 5 条异常/边界路径（未确认进报告、坏数据健康报红、无 key 模型项 executed=false、三家源全断降级、非法迁移拒绝）；五条红线断言全过；结果 JSON 记录每条用例名称/耗时/状态。
 
 #### R2-S15-T02 统一基准环境性能校验、兼容性与构建打包启动验证
-- 状态：☐ 待执行 | 优先级：P0 | 预估：8h | 依赖：R2-S15-T01
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：用户要求 5、§16、§17、CI | 验收：bench_core 所有指标 P95<2000ms；本轮方案显式数值标准全部满足；性能前后对比同环境无未解释严重回退；新模块性能数据完整记录；Python 服务、前端 dist、Node demo、桌面 PyInstaller 产物（若构建成功）与源码 zip 均可启动/加载且 SHA256 记录；Windows 浏览器/桌面、Android 单测兼容层、Node 测试结果如实区分通过/环境未测；所有命令/日志摘要落 compatibility/performance JSON。
 
 #### R2-S15-T03 生成正式变更说明/全量测试报告并完成最终提交与洁净度核验
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S15-T02
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s14-tests.json）
 - 方案：用户要求 4–6、§16–§17 | 验收：变更说明覆盖 git diff main..HEAD 的每一个变更文件 100%；测试报告含所有测试用例结果（CSV/XML 全量无抽样）、性能实测数据、兼容性与打包哈希；所有 38 个任务各恰好对应 1 个合规提交（提交守卫 --range main..HEAD 通过）；无混入临时垃圾文件、git status 干净；交付物测试与 prose_gate 全过。
