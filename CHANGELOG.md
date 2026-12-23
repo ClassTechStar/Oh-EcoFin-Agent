@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **协作根文档与 llms 同步门禁（§14）**：新增 `AGENTS.md`（环境命令表、隔离 pytest 分片铁律、门禁清单、公开 API 钉子、文档代码块可执行规则、「改数据必跑」矩阵）、`SECURITY.md`（提示注入/SSRF/上传/SQL/沙箱/凭据/实盘双保险/MCP/供应链/导出公式注入威胁模型与私有漏洞报告渠道，明确非绝对安全承诺）、`README.en.md`（恰六主章节与中文口径一致）；新增 `scripts/sync_llms_docs.py` 由 `presets.py`、`tests/golden/routes.json`（106 条）与既有文档确定性生成 `llms.txt`/`llms-full.txt` 及 README 云厂商预设表，`--check` 逐字节比对；README 置顶五项具体免责声明（无持牌/适当性/审计留痕/授权行情/本地监管）、InvestRight 架构铁律旁注、五层框架 Mermaid 图、代码生成的 5 行 Cloud LLM Providers 表与诚实标注未接入未评测的 Open-Source Base Model 参考表。
+  默认：仅新增/更新文档与确定性同步脚本（只读 `--check` 不改文件），运行行为不变；迁移：无数据库变更与新增依赖；回滚：回退对应提交即可；平台：三端（纯文档与 Python 脚本）。
+
 - **S8 前端构建冒烟与合规审查链 e2e、合规场景真实生效**：`Settings` 新增 `ComplianceConfig`（`compliance.mode` / `descriptive_only`）与 `reports.forbid_rating_terms` 字段，使 `apply_profile(settings, "compliance")` 在 Settings 上真实生效；合规场景下报告除独立收益承诺扫描外另执行禁用买入评级词汇扫描（G1–G5 gates 定义保持不变），命中记 `RATING_TERMS` 审计事件并阻断导出，状态非 `ready` 的报告禁止导出 PPTX（`report_blocked_export`）。下载文件名 `_safe_filename` 加固剥离控制字符/换行并折叠连续点。`tests/test_frontend.py` 增补 `npm run build` 产物冒烟（index.html 资源引用存在、chunk 非空、无外部 CDN/`..` 引用、无 sourcemap 与密钥样式串、gzip <300KB）；新增 `tests/test_s8_e2e.py` 全链路验收（五步教程、两策略金额回测、信号已读持久化、四图 G1–G5 与 PPTX 下载 sha、人工复核标志、合规场景 trace 导出含 RETURN_PROMISE/RATING_TERMS 事件、路径穿越与导出安全）。
   默认：不启用 `compliance` 场景时 `compliance.mode=False`、`forbid_rating_terms=False`，常规报告与对话行为完全不变；迁移：`Settings` 仅新增带默认 False 的配置字段，无数据库表结构变更；回滚：回退对应提交即可；平台：三端。
 

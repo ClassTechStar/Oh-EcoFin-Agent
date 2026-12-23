@@ -7,6 +7,16 @@
 > 当前版本：**v1.1.6**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.6)）。
 > 版本口径：`backend/version.py` 的 `APP_VERSION` 是唯一发布版本源，Python 包元数据、`backend.__version__`、报告 manifest 的 `software`、MCP `serverInfo` 与前端 `package.json` 均与其一致；第二轮优化在该基线上开发，未发布新 Release 前安装包链接仍指向已发布的 v1.1.6。
 
+### 五项具体免责声明（置顶）
+
+1. **无持牌资质**：本项目为高校课程教学演示软件，**不是持牌证券投资咨询机构**，不提供任何证券买卖建议、目标价或代客理财服务。
+2. **适当性边界**：R1–R5 风险测评与意愿/容量护栏仅用于课堂讨论，不构成对任何真实投资者风险承受能力或产品适配性的认定。
+3. **审计留痕**：报告数字须经 G1–G5 证据闸门与 trace 留痕核验；未通过审计的报告禁止导出正式文件，演示结果不得作为真实投研底稿。
+4. **授权行情**：公开接口、本地快照与 DEMO 数据可能延迟或缺失；仅使用您有权访问的数据源，DEMO 与快照不冒充实时行情，真实回测不伪造。
+5. **本地监管**：不同国家/地区对证券咨询、数据出境、算法推荐与软件分发的监管要求不同，部署与对外使用前的合规责任由使用者按其所在地法律自行确认。
+
+> **架构铁律（InvestRight 口径）**：**LLM 只决定调用哪个确定性工具并解释结果**；业务数字全部由确定性代码计算，附数据集 `sha256` / `result_hash` / `chart spec_hash` 并接受 G1–G5 审计，模型输出绝不直接成为交易指令。
+
 **六段式导航**（新用户按这六段读，30 秒找到要看的章节）：
 [快速开始](#快速开始双端安装包推荐) ·
 [工作流](#完整使用工作流) ·
@@ -84,8 +94,37 @@ Windows 安装版可一键下载 → SHA-256 校验 → 静默覆盖安装 → �
 | **智能投顾** | 对话式风险测评（5 题 ask_user 挂起）→ Markowitz 优化（Ledoit-Wolf）→ 确定性合规审查链 → 有效前沿图 |
 | **量化分析** | Backtrader 双均线回测（A 股四规则完整建模）+ Walk-forward 滚动验证 + 多因子 IC 验证 |
 | **数据分析** | 数据集导入 → 描述/缺失/相关/趋势/分组/漏斗/A-B 七个确定性模块 → 可复现 ECharts 图表 → PNG/HTML 导出 |
-| **报告导出** | 分析/SQL/文本块 → 可复现 report spec → HTML/Word/Excel，图表与数字均带数据集 sha 和结果哈希 |
-| **可信审计** | 证据账本 + 数字抽取/比对 + G1–G5 闸门 + 重跑对比；缺证据报告直接阻断 |
+| **报告导出** | 分析/SQL/文本/组合块 → 可复现 report spec → HTML/Word/Excel/PPTX（sha256 一致、PPTX 体积预算），图表与数字均带数据集 sha 和结果哈希 |
+| **可信审计** | 证据账本 + 数字抽取/比对 + G1–G5 闸门 + 重跑对比；缺证据报告与收益承诺违规均阻断 |
+
+### 五层框架（数据源 → 数据工程 → 模型/LLM → 任务 → 应用）
+
+```mermaid
+flowchart LR
+  subgraph L1["① 数据源"]
+    S1["公开行情 / 财经新闻<br/>AKShare·东财·同花顺·Tushare"]
+    S2["本地文档 / 不可变快照<br/>Parquet·JSON·SQLite"]
+    S3["DEMO 冻结卡带<br/>零密钥课堂演示"]
+  end
+  subgraph L2["② 数据工程"]
+    E1["标的目录 / 质检 / 降级链<br/>在线→快照→DEMO"]
+    E2["文本层抽取 / 证据账本 confirmed<br/>purged CV / 场景切分"]
+  end
+  subgraph L3["③ 模型 / LLM"]
+    M1["云厂商预设 5 家<br/>确定性规则基线先行"]
+    M2["规则→AI 复核 / ReAct 工具选择<br/>LLM 只选工具并解释"]
+  end
+  subgraph L4["④ 任务"]
+    T1["投研对话 · 多空辩论 · 情绪基准"]
+    T2["投顾测评 · 优化器族 · 合规四项"]
+    T3["Alpha158 · IC 衰减 · qrun 工作流"]
+  end
+  subgraph L5["⑤ 应用"]
+    A1["Vue 3 三端工作台<br/>浏览器 / pywebview / Android"]
+    A2["报告 HTML/Word/Excel/PPTX<br/>G1–G5 · trace 审计导出"]
+  end
+  L1 --> L2 --> L3 --> L4 --> L5
+```
 
 ## 深度优化新增能力（v1.1.6+）
 
@@ -295,6 +334,29 @@ HITHINK_FINANCE_API_KEY=<your-api-key>
 |---|---|---|---|---|
 | `primary` | GLM-5.3-Flash | `glm-5.3-flash` | `https://open.bigmodel.cn/api/paas/v4` | `glm_key` |
 | `economy` | DeepSeek-V4.1-Flash | `deepseek-flash` | `https://api.deepseek.com/v1` | `deepseek_key` |
+
+### Cloud LLM Providers（由 `backend/engine/presets.py` 自动生成，行数与预设数一致）
+
+<!-- cloud-llm-providers:start -->
+| 预设 id | 展示名 | base_url | 模型清单 | 密钥获取入口 |
+|---|---|---|---|---|
+| `zhipu` | 智谱 GLM | https://open.bigmodel.cn/api/paas/v4 | `glm-5.3-flash` | https://open.bigmodel.cn/usercenter/apikeys |
+| `deepseek` | DeepSeek | https://api.deepseek.com/v1 | `deepseek-flash` | https://platform.deepseek.com/api_keys |
+| `qwen` | Qwen（百炼兼容模式） | https://dashscope.aliyuncs.com/compatible-mode/v1 | `qwen-turbo`, `qwen-plus` | https://bailian.console.aliyun.com/ |
+| `moonshot` | Moonshot | https://api.moonshot.cn/v1 | `moonshot-v1-8k` | https://platform.moonshot.cn/console/api-keys |
+| `custom` | 自定义（OpenAI 兼容） | —（自定义填写） | —（自定义填写） | —（自定义填写） |
+<!-- cloud-llm-providers:end -->
+
+### Open-Source Base Model 参考表（仅选型参考，未接入、未执行本地推理）
+
+| 模型家族 | 参考规格 | 许可/部署提示 | 本项目状态 |
+|---|---|---|---|
+| Qwen2.5 / Qwen3 系列 | 7B–32B Instruct | 需自行核对模型许可与显存 | 仅参考，**未接入、未评测** |
+| GLM-4 / GLM-4.5 系列开源权重 | 9B–32B Chat | 需自行核对商用条款 | 仅参考，**未接入、未评测** |
+| DeepSeek-R1-Distill 系列 | 7B–14B | 蒸馏权重，推理资源要求高 | 仅参考，**未接入、未评测** |
+| Llama 3.1 Instruct | 8B | 许可含使用限制条款 | 仅参考，**未接入、未评测** |
+
+> 上表不构成本项目已支持本地模型推理的承诺；当前仅通过 OpenAI 兼容云 API 接入上方可用的 5 家预设，无密钥环境走确定性规则基线与 DEMO。
 
 > DeepSeek 侧 `DeepSeek-V4.1-Flash` 的 API 模型 id 是 `deepseek-flash`
 > （`GET https://api.deepseek.com/models` 可查）；请求必须用 id，展示名仅用于界面与说明。
