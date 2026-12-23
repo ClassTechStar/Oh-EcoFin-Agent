@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **周度演示卡与三档数据源降级表**：新增 `POST /api/analysis/weekly-demo`（入参 `ticker`/`prediction_date`/`lookback_weeks`/`include_fundamentals`，本地快照或确定性演示数据零密钥无网可跑，顶部红字「教学演示，不构成预测」并附 FinGPT 美股训练与 A 股 T+1/涨跌停制度差异说明）与 `GET /api/data/source-degradation`（AKShare/东财/同花顺并发探测任一可用即命中第 1 档 → 最近不可变快照第 2 档 → DEMO 第 3 档，逐档给出可用/命中/原因/`as_of`/检查时间，绝不 500 白屏）。新增 `LocalSnapshotStore` 内容寻址不可变快照库与 `scripts/update_market_snapshot.py` 本地导入/每日时效脚本；数据页新增 `WeeklyDemoCard.vue` 与 `DataSourceDegradation.vue` 组件展示状态表、当前生效档与「无真实数据库/快照时仅 DEMO 可跑，真实回测不伪造」声明。
+  默认：周度卡默认 `allow_online=false` 不联网；降级状态接口在线源探测超时上限 2s（并发总等待有界），DEMO 恒标 `is_demo=true`；迁移：无既有数据库表变更，仅在数据库同级目录按需新增 `market_snapshots/` 不可变快照文件夹；回滚：回退对应提交即可，新增目录保留不影响旧代码；平台：三端（组件纯前端插值渲染，无 HTML 注入）。
+
 - **100 条去标识公开财经新闻情绪小基准**：`backend/analysis/sentiment.py` 固定版本金融情绪词典基线（`fin_lex_v1.0.0`，含否定窗口与程度副词修饰、空文本安全处理）与预留模型打分接口（默认 `executed=false` 并注明 `needs your API key`）；`scripts/build_sentiment_sample.py` 真实抓取公开财经新闻接口（httpx `trust_env=False`、超时与字节硬上限、失败非零退出不伪造样本），去标识 URL/邮箱/电话/作者与编辑署名并剔除个人隐私风险话题后，用双独立规则审阅器等价复核生成 `eval/sentiment_samples.json`（34 positive / 33 negative / 33 neutral，分歧与歧义显式 neutral）与 SHA256 来源元数据；`scripts/run_sentiment_benchmark.py` 离线计算一致率与混淆矩阵，明确区分词典「已实现已执行」（实测一致率 0.94）与模型「已实现未执行」。
   默认：仅新增离线评测模块、样本与脚本，不接入线上投研主链路或自动改判工具结果；迁移：无数据库变更，新增 `eval/sentiment_samples*.json` 与 `eval/results/sentiment_benchmark.json`；回滚：删除新增模块与样本文件或回退对应提交；平台：三端（基准脚本在桌面/服务端 Python 环境离线运行）。
 

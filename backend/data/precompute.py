@@ -77,6 +77,24 @@ def _macd_fallback(close: pd.Series) -> dict:
             "macd_hist": round(float(dif.iloc[-1] - dea.iloc[-1]), 4)}
 
 
+def compute_indicators_with_freshness(df: pd.DataFrame, as_of: str = "",
+                                      max_age_days: int = 1) -> dict:
+    """在预计算技术指标上附带每日数据时效字段（as_of / age_days / is_stale / freshness_label）。"""
+    from backend.data.degradation import daily_freshness
+
+    out = compute_indicators(df)
+    ref_as_of = str(as_of or "").strip()
+    if not ref_as_of and df is not None and not df.empty and "date" in df.columns:
+        ref_as_of = str(df["date"].iloc[-1])[:10]
+    fresh = daily_freshness(ref_as_of, max_age_days=max_age_days)
+    out.update({
+        "data_as_of": fresh["as_of"], "freshness_age_days": fresh["age_days"],
+        "is_stale": fresh["is_stale"], "freshness_label": fresh["freshness_label"],
+        "freshness": fresh,
+    })
+    return out
+
+
 class PrecomputeService:
     """关注池指标缓存：watchlist ∪ 决策日志标的 ∪ 演示白名单。"""
 

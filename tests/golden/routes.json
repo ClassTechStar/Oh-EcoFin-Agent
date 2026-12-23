@@ -1,6 +1,6 @@
 {
   "note": "拆分 create_app 前的路由清单金样（深度优化 §10.1）；由 tests/test_route_contract.py 守护。",
-  "count": 97,
+  "count": 99,
   "routes": [
     {"path": "/api/advisor/assess", "methods": ["POST"], "name": "advisor_assess"},
     {"path": "/api/advisor/goal", "methods": ["POST"], "name": "advisor_goal"},
@@ -10,6 +10,7 @@
     {"path": "/api/advisor/statement", "methods": ["POST"], "name": "advisor_statement"},
     {"path": "/api/analysis/modules", "methods": ["GET"], "name": "analysis_modules"},
     {"path": "/api/analysis/run", "methods": ["POST"], "name": "analysis_run"},
+    {"path": "/api/analysis/weekly-demo", "methods": ["POST"], "name": "weekly_demo_card"},
     {"path": "/api/audit/reports", "methods": ["GET"], "name": "audit_reports"},
     {"path": "/api/audit/reports/{report_id}", "methods": ["GET"], "name": "audit_report_detail"},
     {"path": "/api/capabilities", "methods": ["GET"], "name": "capabilities"},
@@ -23,6 +24,7 @@
     {"path": "/api/chat/stream", "methods": ["GET"], "name": "chat_stream"},
     {"path": "/api/cost/preview", "methods": ["GET"], "name": "cost_preview"},
     {"path": "/api/cost/summary", "methods": ["GET"], "name": "cost_summary"},
+    {"path": "/api/data/source-degradation", "methods": ["GET"], "name": "data_source_degradation"},
     {"path": "/api/datasets", "methods": ["GET"], "name": "dataset_list"},
     {"path": "/api/datasets", "methods": ["POST"], "name": "dataset_upload"},
     {"path": "/api/datasets/{dataset_id}", "methods": ["GET"], "name": "dataset_detail"},

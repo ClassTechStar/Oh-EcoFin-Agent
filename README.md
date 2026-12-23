@@ -137,6 +137,17 @@ Windows 安装版可一键下载 → SHA-256 校验 → 静默覆盖安装 → �
 | 边填边算不落库、显式保存落库、旧 API 兼容与 NaN 422 净化 | 已实现已执行 | `tests/test_advisor_capacity_api.py`（FastAPI TestClient） |
 <!-- round2-s1-bands:end -->
 
+### 第二轮 S7：金融 NLP 与数据源降级（情绪小基准 / 周度演示卡 / 三档降级）
+
+- **情绪小基准（词典基线 → 模型）**：`eval/sentiment_samples.json` 为 100 条真实公开中文财经新闻经过去标识（去 URL/邮箱/电话/作者与编辑署名、剔除个人隐私话题）的小样本，标签由双独立规则审阅器等价复核生成（分歧与转折歧义显式 `neutral`；为确定性规则协议标注，非外部真人众包）。`python scripts/run_sentiment_benchmark.py --offline` 输出固定词典基线（`executed=true`，实测一致率 0.94）与预留模型打分（`executed=false`，原因 `needs your API key`）。**边界**：金样即评测集，词典与标签规则固定版本、不根据这 100 条调参；重新抓取样本用 `python scripts/build_sentiment_sample.py`（httpx `trust_env=False`、超时与字节上限，抓取失败非零退出绝不伪造公开样本）。
+- **周度演示卡（FinGPT Forecaster 四输入契约）**：`POST /api/analysis/weekly-demo` 入参 `ticker`（1–12 位字母数字，拒绝路径/命令注入字符）、`prediction_date`（真实 `YYYY-MM-DD`）、`lookback_weeks`（整数 1–52）、`include_fundamentals`（布尔）。默认走本地快照或确定性演示数据，零密钥无网返回 200，顶部固定红字 **「教学演示，不构成预测」**，输出基于周线动量/波动率/均线的「倾向（非预测）」与数据 `as_of`。
+- **FinGPT 市场差异明说**：FinGPT Forecaster 主要训练与评测于**美股**数据（T+0、无个股统一涨跌停、做空与财报披露制度不同），迁移 A 股必须换数据并重新校准/微调。A 股实行 **T+1**（当日买入次日方可卖出）与**涨跌幅限制**（主板一般 ±10%、创业板/科创板 ±20%、ST ±5%、北交所 30%，新股初期另有规则），还存在涨跌停无法成交与集合竞价差异。本项目周度演示卡**不调用 FinGPT 预训练权重**，仅用本地周线统计规则，绝不输出买卖指令。
+- **三档数据源降级表（前端「数据」页可见）**：`GET /api/data/source-degradation?ticker=600519` 按 **第 1 档在线行情源（AKShare / 东方财富 / 同花顺，三家任一可用即命中第 1 档、不越级降级）→ 第 2 档最近不可变快照 → 第 3 档 DEMO 演示数据** 逐级降级。响应给出每档 `available`/`hit`/`reason`/`as_of`/`checked_at` 与当前 `source`，前端渲染状态表与当前生效档。`as_of` 恒为数据自身时间戳，不拿墙钟时间冒充实时。
+- **诚实边界（缺数据库声明）**：**无真实数据库/快照时仅 DEMO 可跑，真实回测不伪造。** DEMO 序列为确定性合成数据并强制 `is_demo=true`、降级标识与 `as_of` 展示，不能当作真实行情回测或收益证明。
+- **快照导入与每日数据时效更新**：
+  - 导入本地 CSV/JSON：`python scripts/update_market_snapshot.py --import-file your_bars.csv --symbol 600519`（写入内容寻址不可变 JSON 快照，SHA256 相同幂等，附带数据健康红黄绿元数据）；
+  - 查询每日时效（可挂 Windows 计划任务 / cron 每日定时执行）：`python scripts/update_market_snapshot.py --daily-status --json`，输出 `as_of`、`age_days`、`updated_today`、`is_stale`、`next_due_date`、`freshness_label`；`--demo-snapshot` 会明确写入 `source="demo_snapshot"`，绝不冒充真实库更新。
+
 ## 数据基座（M1–M3）
 
 | 层 | 能力 | 入口 |
@@ -476,6 +487,8 @@ CHANGELOG.md  版本变更记录（含行为变更的升级提示；「未发布
 - **真实消融实验未执行**：`eval/` 的消融产物为 `--mock` 管线验证，真实模型 + 真实数据的 A–E 组结果尚未产生；50 例人工归因标注、Tushare 真实联网与真实 Webhook 推送同样未执行。
 - **同花顺真实接口**未在无 Key 环境调用（相关联网冒烟测试自动跳过），客户端、Provider 与兜底路径由本地 mock / 契约测试覆盖。
 - **Windows**：实测环境为 Windows 11 build 26300，未在 Windows 10 实机复测；正式管理员安装包的覆盖安装未在非交互会话实测（安装 / 运行 / 卸载全流程以相同脚本逻辑的 per-user 构建验证）。
+- **情绪 LLM 模型打分未执行**：S7 情绪小基准只真实执行了本地词典基线（`executed=true`），模型打分接口默认 `executed=false`（需自行配置 API Key）；100 条标签为双规则复核协议生成而非外部真人众包，金样即评测集。
+- **缺真实行情库/在线源与本地快照时仅 DEMO 可跑**：周度演示卡与降级兜底使用的 DEMO 数据是确定性合成演示序列，不代表真实行情，真实回测不伪造；FinGPT Forecaster 美股训练权重未接入 A 股。
 <!-- known-limits:end -->
 
 ## 免责声明（三层）

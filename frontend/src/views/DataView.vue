@@ -10,6 +10,8 @@ import MdEmptyState from '../components/MdEmptyState.vue'
 import MdIcon from '../components/MdIcon.vue'
 import AnalysisChart from '../components/AnalysisChart.vue'
 import QuantResearchPanel from '../components/QuantResearchPanel.vue'
+import WeeklyDemoCard from '../components/WeeklyDemoCard.vue'
+import DataSourceDegradation from '../components/DataSourceDegradation.vue'
 
 type ParamMeta = {
   name: string
@@ -536,6 +538,8 @@ onMounted(async () => {
       </div>
     </MdCard>
 
+    <DataSourceDegradation />
+    <WeeklyDemoCard />
     <QuantResearchPanel />
   </div>
 </template>

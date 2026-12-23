@@ -63,6 +63,7 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
             "sandbox_status", "sandbox_run", "sandbox_runs", "sandbox_run_detail",
             "sandbox_run_file",
             "analysis_modules", "analysis_run",
+            "weekly_demo_card", "data_source_degradation",
         ],
         "/api/analysis/modules",
     ),

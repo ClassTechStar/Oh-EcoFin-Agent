@@ -243,6 +243,14 @@ const UPDATE_HEADERS = { 'X-Requested-With': 'oh-ecofin-update' }
 
 export const api = {
   health: () => rest<any>('/health'),
+  weeklyDemo: (body: Record<string, any>) =>
+    rest<any>('/analysis/weekly-demo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+  dataSourceDegradation: (ticker = '600519', probeOnline = false) =>
+    rest<any>(`/data/source-degradation?ticker=${encodeURIComponent(ticker)}&probe_online=${probeOnline}`),
   mcpConnection: () => rest<any>('/mcp/connection'),
   diagnostics: () => rest<any>('/diagnostics'),
   reportDraft: (draftId = 'data') =>
