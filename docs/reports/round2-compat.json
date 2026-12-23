@@ -1,0 +1,144 @@
+{
+  "ok": true,
+  "task": "R2-S15-T02",
+  "generated_at_epoch": 1798044500,
+  "elapsed_seconds_total": 42.8,
+  "app_version": "1.1.6",
+  "environment": {
+    "python": "3.12.10",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "node": "v22.23.4"
+  },
+  "compatibility_checks": {
+    "python_3_12_windows": true,
+    "static_gates": true,
+    "frontend_build": true,
+    "node_demo_smoke": true,
+    "uvicorn_smoke": true,
+    "git_archive": true,
+    "fresh_desktop_and_installer": true
+  },
+  "static_gates": {
+    "capability_matrix": {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 4.63,
+      "output_tail": "[PASS] 矩阵 vs 运行时解析: 三端逐格一致\n[PASS] README 能力表: 与代码矩阵逐格一致\n[PASS] 实现与装配: 6 项能力有实现证据；装配注册表 10 个域（demo 2 / analysis 7 / agent 1），106 条应用路由全部来自注册表，其中 4 条为能力所需\n结论: 通过\n\n2026-12-24 00:47:41,047 backend.app INFO 内置迷你目录已导入（10 只标的）\n"
+    },
+    "ui_iron_law": {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 0.28,
+      "output_tail": "结论: 通过（图标操作均有名称/用途；高对比模式对比度达 WCAG AA）\n\n"
+    },
+    "prose_gate": {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 7.91,
+      "output_tail": "{\"ok\": true, \"checks\": {\"numbers\": 0, \"forbidden_hype\": 0, \"changelog_and_tasks\": 0, \"paper_hashes\": 0, \"results_package\": 0, \"links_and_anchors\": 0}, \"errors\": []}\n\n"
+    },
+    "docs_links": {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 4.46,
+      "output_tail": "{\"ok\": true, \"files\": 35, \"links\": 63, \"errors\": []}\n\n"
+    },
+    "android_pydantic_v1_compat": {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 7.66,
+      "output_tail": "..                                                                       [100%]\n\n"
+    }
+  },
+  "frontend_build": {
+    "ok": true,
+    "returncode": 0,
+    "seconds": 7.23,
+    "js_gzip": 123846,
+    "css_gzip": 19786,
+    "total_gzip": 143632,
+    "limit_bytes": 307200
+  },
+  "node_demo": {
+    "executed": true,
+    "port": 52199,
+    "ok": true,
+    "healthy": true,
+    "index_status": 200,
+    "port_released_after_stop": true
+  },
+  "uvicorn_smoke": {
+    "executed": true,
+    "port": 52203,
+    "ok": true,
+    "healthy": true,
+    "checks": {
+      "health": 200,
+      "weekly_demo": 200,
+      "source_degradation": 200,
+      "mcp_supervisor": 200,
+      "advisor_profile": 200,
+      "bad_trace": 400
+    },
+    "port_released_after_stop": true
+  },
+  "source_archive": {
+    "ok": true,
+    "returncode": 0,
+    "seconds": 1.11,
+    "output_tail": "\n",
+    "path": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-src-archive-2owm9xy4\\Oh-EcoFin-Agent-round2-src.zip",
+    "bytes": 5672038,
+    "sha256": "724fe7a903b54df31f4700dd2c89c55cb0b13a3f0de420d2175c74cd6d5e61ff",
+    "zip_header": "PK"
+  },
+  "packaging": {
+    "executed": true,
+    "pyinstaller": {
+      "ok": true,
+      "bytes": 32730256,
+      "sha256": "d674b1071a2c0d9d703cd23e7a170efd09c496a265f3c92955b56d877719cec0",
+      "fresh_distpath": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-round2-pyinstaller-6ndxa00i\\dist\\finagent\\finagent.exe",
+      "synced_sha256": "d674b1071a2c0d9d703cd23e7a170efd09c496a265f3c92955b56d877719cec0"
+    },
+    "installer": {
+      "ok": true,
+      "freshly_built_this_round": true,
+      "bytes": 105440214,
+      "sha256": "7c6b0734fa6655330b97acb998641ccf198f0f13e59e102670b47f6622862a27",
+      "path": "C:\\Users\\18948\\Documents\\GitHub\\Oh-EcoFin-Agent\\installer\\windows\\out\\OhEcoFinAgent-Setup-1.1.6.exe"
+    },
+    "android": {
+      "ok": false,
+      "bytes": null,
+      "sha256": null,
+      "java_version": "openjdk version \"25.0.4.1\" 2026-08-18"
+    },
+    "not_executed": [
+      {
+        "item": "Docker 镜像构建",
+        "executed": false,
+        "reason": "Docker 守护进程不可用（npipe:////./pipe/dockerDesktopLinuxEngine 无法连接）"
+      },
+      {
+        "item": "Android Gradle debug APK 构建",
+        "executed": false,
+        "reason": "What went wrong:\nBUG! exception in phase 'semantic analysis' in source unit '_BuildScript_' Unsupported class file major version 69\n> Unsupported class file major version 69\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 5s"
+      }
+    ],
+    "ok": true
+  },
+  "not_executed": [
+    {
+      "item": "Docker 镜像构建",
+      "executed": false,
+      "reason": "Docker 守护进程不可用（npipe:////./pipe/dockerDesktopLinuxEngine 无法连接）"
+    },
+    {
+      "item": "Android Gradle debug APK 构建",
+      "executed": false,
+      "reason": "What went wrong:\nBUG! exception in phase 'semantic analysis' in source unit '_BuildScript_' Unsupported class file major version 69\n> Unsupported class file major version 69\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 5s"
+    }
+  ]
+}

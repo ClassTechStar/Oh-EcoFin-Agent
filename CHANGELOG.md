@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **统一基准环境性能校验、兼容性与真实构建打包启动验证（§15 / S15-T02）**：新增 `scripts/bench_round2.py` 固定环境采集 + warmup 2 轮 + 15 轮串行基准，实测 `bench_core` 五项 P95 全 <2000ms（report_compose 625.57ms ≤800ms 参考目标，基线 646.91ms），`bench_startup` 冷启动 220.23ms（s2≤8s/s4≤30s），四项新模块微基准，`main` 干净临时 git worktree 串行测前/测后逐项对比与方案显式数值标准核验；新增 `scripts/build_round2_packages.py` 与 `scripts/verify_round2_compat.py` 执行三端能力矩阵、UI 铁律、文档门禁、Android pydantic v1 兼容单测、前端生产构建 gzip 143632 B、Node 演示后端与 FastAPI uvicorn 启动冒烟（含新接口与端口释放）、git archive 源码包；本轮真实构建 PyInstaller `finagent.exe`（32730256 B，SHA256 d674b107…）与 Inno Setup Windows 安装包（105440214 B，SHA256 7c6b0734…，明确本轮新构建非旧包）；Docker 守护进程不可用与 Gradle 8.14.3 不兼容本机 JDK 25/27 如实标注未执行原因与 SHA256 留档。
+  默认：仅新增基准/兼容/打包脚本与实测 JSON 报告，运行行为不变；迁移：无数据库变更，构建产物按既有 .gitignore 不入库；回滚：回退对应提交即可；平台：Windows 11 + Python 3.12 实测，Android 真机与 Docker 未执行见 compat 报告。
+
 - **第二轮跨模块全链路联调与五场景适配（§15 / S15-T01）**：新增 `tests/test_round2_e2e.py` 五条跨模块链路（容量护栏→合规人工复核→优化器报告→四图/PPTX；qrun→purged/DSR→158 因子/IC 衰减/健康红黄绿；文档 pending→confirmed→G1–G5→SSE sources/trace；无密钥规则基线→ACP 信封→BL 观点→技能金样；情绪/周度卡/三档降级/MCP 隔离），逐项验证 classroom/research/offline/low_end/compliance 五场景真实生效与五条红线，覆盖 7 条异常/边界路径；补充 `Settings` 的 `ui`/`eval`/`mcp`/`debate`/`startup` 配置组与 `reports.immutable`、`llm.disabled`，使场景配置真正作用于 Settings（offline 网关禁 LLM、research 报告不可变重跑拒绝），修复外部 MCP 监督器 `_make_client` 工厂异常未标 failed 的故障隔离缺口。
   默认：所有新增配置字段保持原行为默认值（immutable=False、llm.disabled=False、ui.elder_mode=False 等），仅显式选择场景时生效；迁移：无数据库表变更；回滚：回退对应提交即可；平台：三端（e2e 全链路 hermetic 零密钥零网络验证）。
 
