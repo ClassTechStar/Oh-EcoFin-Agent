@@ -1,0 +1,902 @@
+[
+  {
+    "id": "SENT-001",
+    "text": "北大光华管理学院院长田轩：优化营商环境 呼吁个人破产制度落地：北大光华管理学院院长田轩表示，支持企业家创新离不开更加完善的法律体系和营商环境，他呼吁推动制定个人破产制度、加强投资者保护。“对于企业家而言，个人破产制度能够给‘诚实而不幸’的创业者一次重新出发的机会；对于投资者而言，学者的研究发现，一国的投资者保护越好，其企业的投资效率、投资价值往往越高。”",
+    "label": "neutral",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961239040",
+    "source_ref_sha256": "02cb5259e71ab93da37efee72dacf98c739240348038ac3e6a463a64283bd7ff",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-002",
+    "text": "广东：1—11月份全省规模以上工业增加值同比增长6.1%：广东省统计局发布数据，1—11月份，全省规模以上工业增加值同比增长6.1%。分门类看，采矿业增加值增长15.2%，制造业增长5.6%，电力、热力、燃气及水生产和供应业增长7.8%",
+    "label": "positive",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961182295",
+    "source_ref_sha256": "c16d3c6557b36d37b63247568144c03ba5b0884259af4476d0d1e6c0c3da5492",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-003",
+    "text": "港股重型机械股走强 第一拖拉机股份涨超5%：第一拖拉机股份(00038.HK)涨5.11%，中国重汽(03808.HK)涨2.88%，三一国际(00631.HK)涨1.92%，中联重科(01157.HK)涨1.28%。消息面上，中国工程机械工业协会数据显示，前11月挖掘机出口销量同比增长26.6%",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962119611",
+    "source_ref_sha256": "d07299ee68ff4bf39e47c4f67daf375e76690a24d5418081fa6349a5198e0fae",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-004",
+    "text": "高新兴在广州成立国际贸易子公司：企查查APP显示，近日，高新兴（广州）国际贸易有限公司成立，经营范围包含：软件开发；供应链管理服务；办公设备销售；电气设备销售等。企查查股权穿透显示，该公司由高新兴全资持股",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962208043",
+    "source_ref_sha256": "2f22de37f988cbf9467faf60076b12a054fbdc30caa8aa48f78e938a21e77096",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-005",
+    "text": "中赋科技：拟6000万元至1.2亿元回购公司股份：中赋科技(300692.SZ)公告称，公司拟使用自有资金或自筹资金以集中竞价方式回购股份，资金总额不低于6000万元且不超过1.2亿元，回购价格不超过13.30元/股。回购股份约40%用于股权激励或员工持股计划，60%用于注销并减少注册资本。回购期限为股东会审议通过之日起12个月内",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962398777",
+    "source_ref_sha256": "10954c51cea4dc8a83ab849262b8f70dd7864f8c0fad50ecf810644ca46a9c7e",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-006",
+    "text": "贝莱德在宁德时代H股的持股比例于12月18日从5.95%升至6.09%：香港交易所信息显示，贝莱德在宁德时代H股的持股比例于12月18日从5.95%升至6.09%",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962352031",
+    "source_ref_sha256": "c3d53f884178fea0f283a7e21224401b62388e2f015a2e1fa0b2544d5df13b62",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-007",
+    "text": "外资今年抛售韩国股票规模创新纪录 半导体股占净卖出总额87%：韩国股票市场在今年年中创下市值最高纪录，但随后由于人工智能泡沫担忧和半导体股票抛售，该市场迎来大幅下跌，年内涨幅收窄至22%左右。数据显示，今年下半年外资抛售加速，截至周二，外国投资者今年在Kospi指数成分股上创下最大年度净卖出纪录，金额超过230万亿韩元，约合1717.4亿美元",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962144734",
+    "source_ref_sha256": "1a33ee5abbf63b8e1b3a25176fe41604a051f427867a2f56baefb276cc98e40b",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-008",
+    "text": "台交所加权股价指数下跌2%至37,892.52点",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962115534",
+    "source_ref_sha256": "266d96cb73357bffde2568ec275e3b5f34c7b6c95c37f539e96ee279e4230efe",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-009",
+    "text": "超图软件：中标2294万元海外基础地图生产系统项目：超图软件(300036.SZ)公告称，公司近日收到海外项目中标通知函，中标印度尼西亚船级社基础地图生产系统采购项目，中标金额折合人民币2293.99万元",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962306229",
+    "source_ref_sha256": "e9317139a3bc583a579515dd0f08e142f273eb812455e45a6eaee243c73b245d",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-010",
+    "text": "今天，商务部新闻发言人就两起行政处罚案答记者问。问：据了解，近日商务部对两家在华日资企业作出了行政处罚，能否介绍一下有关情况？答：2026年6月和7月，商务部依法分别对涉嫌违反《中华人民共和国出口管制法》相关规定的信越（长汀）科技有限公司和赣州三德稀土产业有限公司立案调查。经查，两家企业规避中国出口管制措施，未经许可擅自大量出口管制物项金属镓",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962205823",
+    "source_ref_sha256": "9691aeffd84355829013687f239b17f56fe25dcb77c4495bfa34f5e93b887c74",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-011",
+    "text": "AI智能体给哲学家发“求职信”续命 评估机构警告人类已无法全面监控：美国非营利研究机构METR于22日发布报告说，该机构研究人员在进驻人工智能公司Anthropic开展数月评估后发现，随着企业内部部署的AI智能体数量不断增加，人类已经难以全面监控它们的活动，现有安全机制也存在被绕过的风险。与此同时，AI智能体被发现正在自主给一些研究人员发邮件",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962231718",
+    "source_ref_sha256": "2ea3bc40234b11c236165b42169909d9e7e0bc4a3d86bcd2887bc3f9d49a09e9",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-012",
+    "text": "新赛股份未披露关联交易，索赔条件初步明确",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "comosnkfcifh0854272",
+    "source_ref_sha256": "bc26b57cfb8cb490edffb832d4054faa78e5e7d12772db7f703863750875a468",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-013",
+    "text": "两家在华日资企业被处罚，商务部：未经许可擅自大量出口管制物项金属镓，分别处以罚款约4.45亿元和7355.18万元。今天，商务部新闻发言人就两起行政处罚案答记者问。问：据了解，近日商务部对两家在华日资企业作出了行政处罚，能否介绍一下有关情况？答：2026年6月和7月",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962207054",
+    "source_ref_sha256": "0b08b31cc10cf7a0e2f25c2262761257febe597de519c0a5574e7ede2e1ebab5",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-014",
+    "text": "四川力争到2030年水电和新能源装机“双过亿”。12月22日，记者从四川省发展改革委举行的新闻通气会上获悉，根据近日印发的《四川省新型能源体系建设“十五五”规划》，到2030年，四川水电装机将突破1.1亿千瓦，新能源装机将突破8200万千瓦、力争达到1亿千瓦，基本形成水电和新能源双主体电源结构",
+    "label": "neutral",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961528334",
+    "source_ref_sha256": "9079b084b8af01945268b441e6190f60a52d4937501f53f1c4bcc4327b292e6b",
+    "review_status": "disagreement_forced_neutral"
+  },
+  {
+    "id": "SENT-015",
+    "text": "节卡机器人对优傲在华主体提起专利侵权诉讼：12月22日，节卡机器人宣布，近日，围绕两项发明专利，在上海知识产权法院分别对泰瑞达机器人(上海)有限公司、优傲科技(上海)有限公司及其各自在华经销商提起专利侵权诉讼。两案已于2026年11月23日立案，尚待开庭审理",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962119767",
+    "source_ref_sha256": "ffe1781fa870efc93cc880fb81e32da7c21ab4dcd9f0e1ae32fff9bb32fbfac1",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-016",
+    "text": "国家发展改革委 国家数据局关于开展数据赋能服务业扩能提质行动的通知：为贯彻落实《国务院关于推进服务业扩能提质的意见》有关部署，国家发展改革委、国家数据局决定组织开展数据赋能服务业扩能提质行动，全面激活服务业领域数据要素潜能，加强服务业数据安全保障，以分层分类推动生产性服务业和生活性服务业数智化升级为重点，以深化服务业数智化开放合作为纽带",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233961915234",
+    "source_ref_sha256": "4354b38ec6dfa9028ec808927b2a77db1879b0f0b97a8278da64d4e2b108f78f",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-017",
+    "text": "存储需求不减 三星、SK海力士近期签署新长期协议",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "comosnkfcpny7738492",
+    "source_ref_sha256": "c7828ffd8cb4c724100942bd86f9d95d72c664be552035ae8b7b3d268db095d4",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-018",
+    "text": "我国微短剧用户规模达7.7亿人：12月23日，据央视新闻，中国互联网络信息中心（CNNIC）发布第58次《中国互联网络发展状况统计报告》。《报告》显示，微短剧成为用户规模增长最快的互联网应用，截至2026年9月，我国微短剧用户规模达7.7亿人，较2025年12月增长1.06亿人",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962335145",
+    "source_ref_sha256": "62bd31fddcbb7450ce93f72eebbabd88423c91d77705271c8e1ea073bd51b122",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-019",
+    "text": "Anthropic对自我改进型AI试行“限速”机制",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "comosnkfcifh0835351",
+    "source_ref_sha256": "5ef94bdaf9280839b996761cc203e022a5b254559733f97a090659de850b96e3",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-020",
+    "text": "荷兰法院驳回捷豹路虎针对比亚迪的版权侵权诉讼：当地时间12月22日，荷兰鹿特丹地方法院驳回捷豹路虎针对比亚迪及其欧洲多家子公司提起的版权侵权及不正当竞争诉讼。捷豹路虎认为，比亚迪旗下方程豹Ti7涉嫌抄袭路虎卫士的设计，并要求比亚迪停止在欧盟销售相关车型、发布澄清声明及提供销售数据",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962377690",
+    "source_ref_sha256": "c148757b8e6da26ed980b9a83c885944eaa6a75ee3d2702e912272b17b74ec5a",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-021",
+    "text": "【欧洲STOXX 600指数延续涨势】欧洲STOXX 600指数延续涨势，目前上涨1%",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962458952",
+    "source_ref_sha256": "0ec0c9a8275ed0da2fd7b59b07f6d2f6213a1d8f16578f11e6ce6a4e3a1c60cf",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-022",
+    "text": "“房企重整第一股”锁定面值退市 结束15年上市历程。12月22日，金科股份再收一个跌停板，收盘价最终停留在0.41元／股。这是其股价连续20个交易日收于1元以下。按照规则，若连续20个交易日的股票收盘价均低于1元，公司将被终止上市，这也被称为面值退市。由此，这家曾经的20强房企，因触及交易类强制退市情形，将可能进入退市整理期；交易所作出终止上市决定后",
+    "label": "negative",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961328129",
+    "source_ref_sha256": "f8aa26b32e7be4f5162dbda54953600d94831b20dd02bc72a624d43ba376afd6",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-023",
+    "text": "美联储最青睐通胀指标今晚出炉：美国11月个人消费支出（PCE）报告将于北京时间今晚9:30出炉。这是美联储“最青睐的通胀指标”。市场预计，受能源价格回落影响，美国11月整体PCE价格指数同比上涨3.7%，环比上涨0.1%。核心PCE价格指数预计同比上涨3.3%，与10月的增速持平。环比来看，核心PCE预计将从0.3%放缓至0.2%",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962450088",
+    "source_ref_sha256": "a391146a15218c803c8688731b04ef09ebf5afd13c0c2d915449197d8f57c55e",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-024",
+    "text": "国内商品期货收盘 主力合约多数下跌。国内商品期货收盘，主力合约多数下跌。跌幅方面，沪铝、铸造铝、沪银跌超2%，纯苯、沪镍、苯乙烯、氧化铝、钯等跌超1%；涨幅方面，欧线集运涨超3%，LPG、多晶硅、低硫燃油、焦炭、原油涨超1%",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962261016",
+    "source_ref_sha256": "90f85d49ce3febb0b7a3c3b5b83264004bd64bfef9bb34c9c7591ff76b0f8777",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-025",
+    "text": "广东：1—11月，全省房地产开发投资同比下降22.2%。12月22日消息，广东省统计局公布2026年1—11月份广东房地产市场运行简况。一、房地产开发投资完成情况1—11月，全省房地产开发投资同比下降22.2%。其中，商品住宅投资下降21.1%。1—11月，全省房屋施工面积同比下降8.3%，全省房屋竣工面积下降32.7%",
+    "label": "negative",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961532789",
+    "source_ref_sha256": "06995e1e40ea19ed12ce86a6430cff42876401a8473837c3ba966b8dcbd30f69",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-026",
+    "text": "人形机器人概念震荡回落 锋龙股份触及跌停。人形机器人概念震荡回落，锋龙股份触及跌停，大业股份、斯菱智驱、鹿山新材、万向钱潮、德马科技、征和工业、五洲新春、宁波东力跟跌",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962229225",
+    "source_ref_sha256": "eca82c19b3c61fa5714e7dd10371d2a823a7b9f82b2d76ba8b3b75dcae45e821",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-027",
+    "text": "世界钢铁协会：11月全球粗钢产量同比下降2.4%：12月23日，世界钢铁协会数据显示，2026年11月全球70个纳入世界钢铁协会统计国家/地区的粗钢产量为1.376亿吨，同比下降2.4%",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962129335",
+    "source_ref_sha256": "139720d0e59d38c43f8bb46fc427071ae9b31504541d0efb8a98d074022c2252",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-028",
+    "text": "【市场监管总局：要积极争取建设全国重点实验室、国家技术创新中心等国家科技创新平台基地】国家市场监督管理总局科技委员会21日召开第一次全体会议，研究部署、加快推动新时期市场监管科技创新体系建设和智慧监管体系建设",
+    "label": "neutral",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961537726",
+    "source_ref_sha256": "4f495635b661c1e8cc6cdab8c04e853a9e241ff91c615236ee3b1f1893c7df5e",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-029",
+    "text": "南网储能：取得1.8亿元股票回购专项贷款承诺函：12月23日，南网储能发布公告，近日公司收到招商银行股份有限公司广州分行出具的《贷款承诺函》，借款金额为敞口金额1.8亿元，且不超过交易对价的90%，借款期限36个月，借款用途专项用于回购南方电网储能股份有限公司的股票，承诺函有效期自出具承诺函之日起至2027年12月21日止",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962304524",
+    "source_ref_sha256": "fbc365975db087ff49a89433ce0c669f49d7851588e7d911129ff59609b59662",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-030",
+    "text": "全力抓好重大项目建设！交通运输部部署明年重点工作，信息量很大。记者辛圆据交通运输部网站周二发布消息，12月21日至22日上午，2027年全国交通运输工作会议在交通运输部党校召开，总结2026年交通运输工作，分析形势，部署2027年重点工作。针对明年的重点工作，会议首先提到，明年要完善国家综合立体交通网。全力抓好重大项目建设",
+    "label": "neutral",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961272620",
+    "source_ref_sha256": "9c61a7dc780bddfe7a5e2c9107e65f450e726f12528f0e23dc083278b738204e",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-031",
+    "text": "资金切向应用！12月南向资金净流入超300亿，中概互联或呈现超跌反弹：12月23日，港股市场走出独立行情！恒生指数涨2.15%、恒生科技指数涨2.02%，互联网平台股集体走强！腾讯控股涨近5%，网易涨超5%，阿里巴巴、美团、小米集体上涨。中概互联ETF招商（513220）高开高走，标的指数涨超2%，半日成交额5001.68万元、换手11.32%",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962210524",
+    "source_ref_sha256": "de6f6d0626d2855764ee6fd145700ca2c271ec64ad946847b545b57c2a224dfb",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-032",
+    "text": "四川目前在建水利项目总投资规模3378亿元。新华财经成都12月23日电（记者袁波）记者23日从四川省水利厅获悉，今年以来，四川省水利系统抢抓“六张网”规划建设等机遇，全力以赴抓项目促投资，推动重大项目加快建设，水利投资稳中有升，为全省经济稳增长提供了坚实支撑。目前，四川省在建水利项目3298个、总投资规模3378亿元。在工程推进上",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962252151",
+    "source_ref_sha256": "17fca94b9a123b3fd3ab84297a5108c635ee9f2ebd6810f7f3bf7d615e1ea415",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-033",
+    "text": "港股大模型双雄大跌 智谱跌超10%。港股大模型双雄大跌，智谱跌超10%，MINIMAX-W跌超5%",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962146064",
+    "source_ref_sha256": "041c6144019dc8fff42c82b4bd2953c0bb62b15be81825cde921234ffaeba437",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-034",
+    "text": "【商务部：1-11月智能助行外骨骼、智能穿戴网上零售额分别增长281.4%和14.5%】商务部电子商务司负责人介绍2026年1-11月我国电子商务发展情况。2026年1-11月，我国电子商务稳定创新发展，线上线下消费融合互促，推动各产业数智化转型升级，“丝路电商”拓展国际经贸合作，助力国民经济动能向新、结构向优",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962104123",
+    "source_ref_sha256": "e3d6d2ff5cd4d4644af4d332f7387ce35575c5f5769d4e7167f594b712c09511",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-035",
+    "text": "本田终止与通用所有合作，Prologue本月底停产",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "comosnkfcifh0784957",
+    "source_ref_sha256": "f36ab1069cc5def215c0f60f84eac6308b9de5d00530a9fdd150553901463f5c",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-036",
+    "text": "深港和粤澳跨境数据验证平台正式接通：据香港金管局，广东省、深圳市、香港及澳门今日（12月23日）共同宣布，深港跨境数据验证平台与粤澳跨境数据验证平台正式接通，服务全面覆盖粤港澳大湾区所有城市",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962363836",
+    "source_ref_sha256": "4df1d255007a7a7cd7b145d77fedcf05353ffaeb20d40eb5c8ff126d1a937716",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-037",
+    "text": "教育板块短线下挫 中公教育跳水跌停。教育板块短线下挫，中公教育跳水跌停，创业黑马、华图科技、博通股份、传智教育、昂立教育等跟跌",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962205687",
+    "source_ref_sha256": "9da5d8d43cd484be42d094c2e4ef5fed5cebbfe271c17abe1044e253fff743f0",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-038",
+    "text": "财闻早知道丨英伟达与Anthropic领跌美科技股 黄仁勋称已启动接班人计划。外交部就中欧乳制品争端与中拉合作表态；标普将英伟达长期评级从AA下调至AA-，展望由“观察负面”调整为“负面”；京东集团向追觅科技注资；2026年第三季度中国大陆地区PC出货量同比下降9%。一、今日关注北交所新股鑫巨宏今日申购",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233961901828",
+    "source_ref_sha256": "c360ac28e11a233115022869cfc8b07bb109daf0c454316c9804eb333c07b359",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-039",
+    "text": "卖胶卷、卖复印机的都起飞了？网络安全掀起另类复古风口：在AI浪潮席卷全球之际，华尔街却在2026年末上演了一出令人啼笑皆非的“文艺复兴”式投资——卖胶卷的、造复印机的、乃至生产打印纸的传统老牌企业，竟成了资金追捧的另类网络安全“复古”概念股",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962265660",
+    "source_ref_sha256": "2534ccc992768729138ba9b8a75bff06e174ba905bc7c5aea23c49ad2e8da6d9",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-040",
+    "text": "今年前11月新疆进出口总值超5000亿元。中新社乌鲁木齐12月22日 记者22日从乌鲁木齐海关获悉，今年前11个月，新疆进出口总值5097.6亿元(人民币，下同)，同比(下同)增长10.9%，较去年提前一个月突破5000亿元。其中，出口4433.6亿元，增长9.3%；进口664亿元，增长23.3%。前11个月，新疆与全球118个国家和地区的贸易规模超亿元",
+    "label": "positive",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961521489",
+    "source_ref_sha256": "ab16c49e9f18b924ef5199be01aaedf9c48772d35cba51f12447a72f594dd197",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-041",
+    "text": "永福股份中标国能丰城泉塘电站二期60MW农光互补EPC总承包项目：12月21日，永福股份中标国能丰城泉塘电站二期60MW农光互补EPC总承包项目。该项目由国能丰城发电有限公司投资建设，位于江西省丰城市，光伏区用地约844.3亩，直流侧容量60.01372MWp、交流侧容量48.3MW，同步新建110kV升压站1座",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962331618",
+    "source_ref_sha256": "dc929f6ee94e1babc1cb28e270d84a4bca2c7a43c3b470ca8f2bf8bb3c21af7e",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-042",
+    "text": "开盘半小时两市缩量超500亿 预计全天成交约1.2万亿。开盘半小时，沪深两市成交额突破3700亿，较上一日此时缩量超500亿",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962134852",
+    "source_ref_sha256": "e7a551d2553084df1db40e5c2da301094939c093749a3e20a88f455d2cbc4cef",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-043",
+    "text": "泰国央行维持利率1%不变，上调今明两年GDP增速预期",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "comosnkfcaxh4297064",
+    "source_ref_sha256": "3450442b771331a401eb39dddb5ba73d21524a532d2e23526f022b0fc5135395",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-044",
+    "text": "两家在华日资企业，分别被罚款约4.45亿元和7355.18万元。商务部新闻发言人就两起行政处罚案答记者问问：据了解，近日商务部对两家在华日资企业作出了行政处罚，能否介绍一下有关情况？答：2026年6月和7月，商务部依法分别对涉嫌违反《中华人民共和国出口管制法》相关规定的信越（长汀）科技有限公司和赣州三德稀土产业有限公司立案调查。经查",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962229114",
+    "source_ref_sha256": "4b48f98d4d7babd7a8d3ce5a42212e5728127932f8f8836ef4b924e24b57d95e",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-045",
+    "text": "澳大利亚房价高位跳水 正经历40年来最严重楼市低迷 下跌趋势将持续到2027年：彭博社22日消息，房地产市场暴跌，房屋和公寓价值大缩水，越来越多澳大利亚人亏本出售房产。房地产咨询公司Cotality报告显示，2026年第三季度，澳大利亚超过5%房屋销售成交价低于购买价。数据显示，亏本卖房的比例在悉尼约为9%，墨尔本为13.1%，堪培拉为11%",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962211094",
+    "source_ref_sha256": "17a413dcea7b1b91dc8dc7cb3ed99f655ee59e4918f113258a7a1266499fc1ee",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-046",
+    "text": "民营企业参与重大项目能投啥、怎么投、咋保障 一组问答来详解。由国家发展改革委等部门联合印发的《关于完善民营企业参与国家重大项目建设长效机制的实施方案》今天对外发布",
+    "label": "neutral",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961389681",
+    "source_ref_sha256": "c36a24da5253ebe9111876f51fbe89091ea8504b9d4171c83dc43ecf792542a8",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-047",
+    "text": "特锐德：公司及子公司预中标9261.10万元国网项目：特锐德12月23日公告，近日，国家电网有限公司在其电子商务平台发布了《国家电网有限公司2026年输变电项目第六次变电设备（含电缆）公开招标采购推荐的中标候选人公示》《国家电网有限公司2026年输变电项目第二次变电设备框架协议（协议库存）公开招标采购推荐的中标候选人公示》",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962383777",
+    "source_ref_sha256": "72d9e336ddbc348f419c6e6d9eabf1de70b0de7af6837566f8247ddc42dc68c4",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-048",
+    "text": "70秒登船，20秒通关 在海南感受自贸港“极速”生活。证券时报记者康殷海口新海港的晨雾还未散尽，一辆满载加工增值内销货物的重卡驶入集中查验场。司机无需下车、车辆无需熄火，屏幕绿灯亮起，约70秒后便经专用通道平稳登船。几十公里外的美兰国际机场，刚落地的老挝籍旅客持普通护照走过快捷通道，20秒内便完成顺畅通关。不久前召开的中央经济工作会议提出",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233961623164",
+    "source_ref_sha256": "cd174d0636d77bc8c8d054d500c4337343465a4273008b34d1cee0ebd40f6622",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-049",
+    "text": "智驾收费引发市场热议 上汽大众傅强：售卖任何产品都应明码标价：“到目前为止，上汽大众提供的所有辅助驾驶服务均随整车提供。”上汽大众销售与市场执行副总经理傅强强调，车企在智驾上要坚持诚信经营，“所谓的诚信经营，就是我们售卖任何产品都应该明码标价”",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962249892",
+    "source_ref_sha256": "96bc1af523a9b2210d41e0a8cabcc293626733e8efefb9ae7fb427dbce3b14ff",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-050",
+    "text": "【法国防长：目前没有向乌克兰派遣法国军队的计划】法国国防部长卡特琳·沃特兰表示，法国目前不会向乌克兰派遣地面或空中部队参与俄乌冲突",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962337166",
+    "source_ref_sha256": "93fdd3f224de263500aa3350fa436e9c547612ae5eea74afb15ac5be71561fb9",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-051",
+    "text": "以全面绿色转型培育绿色贸易发展新动能——解读《中国绿色贸易发展实践》。中新网北京12月23日电当前，全球绿色低碳转型持续推进，正在重塑国际贸易的产品结构、生产方式和竞争格局。绿色低碳要求不仅影响产品设计和市场需求，也逐步融入原材料采购、生产制造、供应链管理和国际经贸规则。如何以全面绿色转型培育贸易发展新动能，成为推动高质量发展与全球可持续发展的重要课题",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962182474",
+    "source_ref_sha256": "b3d47858360039f9962a81aa272b57346b0057f2a91a60a69c601d53582aab2e",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-052",
+    "text": "机构：Q3全球晶圆代工2.0市场营收1094亿美元：Counterpoint Research发布最新报告，2026年第三季度全球晶圆代工2.0（Foundry 2.0）市场营收同比增长31.5%至1094亿美元，AI 建设浪潮推动全产业链实现两位数增长，其中纯代工厂、非存储IDM、OSAT（外包半导体封装测试）三大板块均录得亮眼涨幅",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962262781",
+    "source_ref_sha256": "9fd4e03b203b7ad30ed804404b332e7bd4cb51515ce426ac5dc8ae5c7b209293",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-053",
+    "text": "刘小明与安联（中国）保险控股有限公司总经理林顺才一行会谈：据海南日报，12月22日，海南省省长刘小明与安联（中国）保险控股有限公司总经理林顺才一行会谈。刘小明指出，海南自由贸易港封关运作催生了大量保险创新需求，为外资保险机构先行先试提供了很好的平台",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962181546",
+    "source_ref_sha256": "2a5679c903067ec75b511543afc005523429fb66a1f8e32bb0ae62411760360b",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-054",
+    "text": "上海又一景区宣布全年免票！金山城市沙滩明年元旦起敞开大门。12月23日，金山城市沙滩免费开放新闻通气会传出消息：自2027年1月1日起，金山城市沙滩将全年免收入园门票，仅在重大文旅活动、体育赛事举办期间临时管控、另行收费。也就是说，即便是7至8月的夏季泳期，沙滩也正常免费对外开放。上海这座老牌滨海4A景区，正式拆掉门票门槛，和滨海大草原连成一片免费滨海岸线",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962462134",
+    "source_ref_sha256": "90c925a8ea9c93762edf1c58f8b6f2ad4fd951268507685b314591ef3df1eb03",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-055",
+    "text": "ST西王收到行政处罚事先告知书 适格股民可索赔损失！",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "comosnkfcifh0855394",
+    "source_ref_sha256": "2a7bc17019089a7c22af67d9c35754bd91c84becd525301dc60ed9633b63f56c",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-056",
+    "text": "始终盯紧压实安全生产责任。2026年12月22日，湖南长沙浏阳市华盛烟花制造燃放有限公司“5·4”特别重大爆炸事故调查报告公布。国务院事故调查组坚持“科学严谨、依法依规、实事求是、注重实效”原则，查清了事故经过、发生原因等情况，查明了涉事企业、有关中介机构等情况和责任，查明了地方党委政府、有关部门在监管方面存在的问题和责任，总结分析了事故主要教训",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233961652645",
+    "source_ref_sha256": "2f7835bb943edce96a06b2b33981fef6b9a98a21c27ab197daa8378f5146658d",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-057",
+    "text": "英集芯：拟6.48亿元取得亿芯源半导体控股权 后者专注于高速光通信芯片等产品：英集芯(688209.SH)公告称，公司拟通过协议转让、公开进场交易、定向转增等一揽子交易方式获得厦门亿芯源半导体科技有限公司65%股权，交易对价合计6.48亿元。交易完成后，公司实现对标的公司的控制并纳入合并范围",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962408167",
+    "source_ref_sha256": "b9e2f0f1a17200b1a5db17fb8dfef10275db1baac2a161ae9b28e4fa298e38bc",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-058",
+    "text": "3D打印概念异动拉升 长江材料涨停。3D打印概念异动拉升，长江材料涨停，家联科技、金橙子、光韵达、中研股份、思看科技跟涨",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962122323",
+    "source_ref_sha256": "c7b9f8d7904d358b37fad6fed82b0eb13a3ddc83611793d3d13716ab639e5b36",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-059",
+    "text": "国家发改委等8部门：不得对民营企业公平参与国家重大项目建设违法违规设置障碍：国家发改委等8部门印发《关于完善民营企业参与国家重大项目建设长效机制的实施方案》。其中提出，严禁违法违规设置参与障碍。不得对民营企业公平参与国家重大项目建设违法违规设置障碍，在项目申报、招标投标、资质许可、要素保障、政府资金安排等方面不得违法违规设置歧视条款",
+    "label": "neutral",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961314851",
+    "source_ref_sha256": "6c3fc92b4178f4efc3ad9b21e5bf08ec72d4f64ed66873e1d748462db1e4ad58",
+    "review_status": "disagreement_forced_neutral"
+  },
+  {
+    "id": "SENT-060",
+    "text": "日本央行10月会议纪要：部分委员呼吁尽早转向中性利率",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "comosnkfcaxh4257008",
+    "source_ref_sha256": "2a54a8be6f1c31d206f18811b38034aecc609d6b8df0721224faff6ac9cd5a4b",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-061",
+    "text": "广东茂名前11个月外贸同比增长56.3% 领跑全省。中新网茂名12月22日电(梁盛周鲁丽)广东茂名海关22日向媒体披露，今年前11个月，茂名市外贸进出口总值231.5亿元，同比增长56.3%，增速位列广东省各地市首位，高出全省增速30.6个百分点。其中，出口57.1亿元，同比增长18.7%；进口174.4亿元，同比增长74.4%",
+    "label": "positive",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961569026",
+    "source_ref_sha256": "03b608605a84531624d3d9492fa8eeb4cb6d00688cdd75f773b67be3fbf20fe3",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-062",
+    "text": "烟草概念走高 劲嘉股份涨停。烟草概念走高，劲嘉股份涨停，陕西金叶、恩捷股份、民丰特纸、顺灏股份等涨幅居前",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962130630",
+    "source_ref_sha256": "61f80b830d173e8c34add7f2e9f3d8d2d9e3b197d6415a26c5a5fc1b3958da77",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-063",
+    "text": "房地产板块震荡走低 福星股份、荣盛发展双双跌停。房地产板块震荡走低，福星股份、荣盛发展双双跌停，绿地控股、中交发展、首开股份、广宇集团、电子城等跟跌",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962121916",
+    "source_ref_sha256": "6d47a94610560d9166e7c97406fa2fc6d955c2a6a63ee727e6a10d0cde1676f1",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-064",
+    "text": "政府采购处罚新标准明年起实施！。近日，浙江省财政厅修订印发《浙江省财政行政处罚裁量基准（政府采购类）》（以下简称《裁量基准》），对适用的政府采购违法行为种类、行政处罚、裁量阶次和具体处罚标准作出调整，进一步规范政府采购行政处罚裁量，保障相对人的合法权益。《裁量基准》自2027年1月1日起施行",
+    "label": "negative",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961399187",
+    "source_ref_sha256": "6079266fe5761eeb95c2de9f07845f0746b1419023c1e583f3e7d83c9b7c36c7",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-065",
+    "text": "上海回应近期网约车运营情况：记者今天从《上海市出租汽车条例》施行初期工作媒体通气会上获悉，自12月20日新《条例》实施以来，运力数据显示，12月20日、21日、22日三天，上海网约车在线车辆分别为10.2万辆、11.09万辆、11.49万辆，较上周同期分别下降11.1%、14.4%、11.6%，下降主要源于不合规运力有序清退。从近三日数据走势来看",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962410197",
+    "source_ref_sha256": "94dc6af2184ad8d083bbe9960d78120f202ba2496267e820b58860affbc897cc",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-066",
+    "text": "【新加坡11月份CPI同比增长2.3% 高于市场预期】新加坡11月份CPI同比增长2.3%，预估2.1%；11月份核心CPI同比增长1.9%，预估1.7%",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962190838",
+    "source_ref_sha256": "c707772280f4ca8cf614ab569209a5e95ba65f7cb86010c4f12e7da0b4187214",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-067",
+    "text": "机构：印度智能手机出货量预计2026年同比下降17%：据CounterPoint发布的最新预测，印度智能手机出货量预计将在2026年同比下降17%，并在2027年进一步同比下降4%，连续两年出现下滑。报告认为，内存成本上升将在2027年显著改变印度智能手机的价格结构，预计当年年初将再次出现涨价潮",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962460393",
+    "source_ref_sha256": "b0025fa2c1610118a78ddecb41cea22ea349a4ad0c3d87bc22d81c963d626b4d",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-068",
+    "text": "创业板指下跌1.06% 两市半日缩量近1300亿 渔业、光刻机走强。午盘播报：沪指下跌0.32%，报3591.56点；深成指下跌0.71%，报10546.35点；创业板指下跌1.06%，报2260.64点，两市半日合计成交7382亿。盘面上，渔业、光刻机、青蒿素、酒店餐饮、银行、PVDF概念涨幅居前",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962177168",
+    "source_ref_sha256": "15e7e492f0f5300c02f9dfed225da88e964a8bb591d301c16c2a84f33e03fd4a",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-069",
+    "text": "广州：算力网规划建设实施方案将印发 谋划储备项目总投资近1000亿元。上证报中国证券网讯（记者周亮）12月23日，广州市举行《广州市人工智能发展促进条例》（简称《促进条例》）新闻发布会。记者从会上获悉，今年前三季度，广州市具身智能产业增加值增长19.2%，增速居6个未来产业首位",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962326119",
+    "source_ref_sha256": "1f10b0391d0948831ca290fade42b9b8de76605eb7cf66f4fdb413df4c6c916f",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-070",
+    "text": "新华社北京12月22日电题：支持民营企业融入和服务国家重大战略——国家发展改革委有关负责人就《关于完善民营企业参与国家重大项目建设长效机制的实施方案》答记者问新华社记者魏弘毅、何晓为贯彻党中央和国务院决策部署，拓展民间投资空间，促进民营经济发展壮大，国家发展改革委等八部门联合印发《关于完善民营企业参与国家重大项目建设长效机制的实施方案》",
+    "label": "neutral",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961521970",
+    "source_ref_sha256": "0a3694aea0eea739a1d97d89b2c2dede9b85e86306061f9c488d5ad13558235b",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-071",
+    "text": "“公考第一股”闪崩跌停！“教育首富”母子的控制权悬了",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "comosnkfcifh0858242",
+    "source_ref_sha256": "7b80c6daae329ad194008cb139ac0e0bbc458acaa61cc10a5caba126b3eb0445",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-072",
+    "text": "数据也能“换订单、换服务、换模型”！国家发改委、国家数据局启动数据赋能服务业扩能提质行动。新京报贝壳财经讯12月23日，国家发展改革委和国家数据局两部门联合发布了关于开展数据赋能服务业扩能提质行动的通知",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962450660",
+    "source_ref_sha256": "55de17cb50fe47f133964fd0136696a9512edb4e018498dc614ff9a918e03468",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-073",
+    "text": "斯托克欧洲600指数延续涨势 触及日内高点：斯托克欧洲600指数延续涨势，触及日内高点，目前上涨1%。英国富时100指数涨0.88%，法国CAC40指数涨1.01%，德国DAX30指数涨1.51%，富时意大利MIB指数涨1.20%",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962485290",
+    "source_ref_sha256": "19498a9653da909954ef536d8438d399096e89ad79d6119ec7f90177fdaca667",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-074",
+    "text": "商务部：1—11月我国农产品网上零售额增长11.1%。人民财讯12月23日电，商务部电子商务司负责人介绍2026年1—11月我国电子商务发展情况。2026年1—11月，我国电子商务稳定创新发展，线上线下消费融合互促，推动各产业数智化转型升级，“丝路电商”拓展国际经贸合作，助力国民经济动能向新、结构向优。数字消费活力显现。1—11月，据国家统计局数据",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962115636",
+    "source_ref_sha256": "2a9bc9820b852b28f7ad1f403f53f5dc3e16b6737f63ae9d20a8489b10ec06f5",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-075",
+    "text": "商务部新闻发言人就两起行政处罚案答记者问：2026年6月和7月，商务部依法分别对涉嫌违反《中华人民共和国出口管制法》相关规定的信越（长汀）科技有限公司和赣州三德稀土产业有限公司立案调查。经查，两家企业规避中国出口管制措施，未经许可擅自大量出口管制物项金属镓。商务部依据相关法律法规，综合案件事实、性质、情节、危害程度等，决定责令两家企业停止违法行为",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962191274",
+    "source_ref_sha256": "48af6671da6f3b8fa018d619b1e23273f4bfcde877083b3615864faeeb0c7dcf",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-076",
+    "text": "12月23日，据商务部网站，商务部新闻发言人就两起行政处罚案答记者问。问：据了解，近日商务部对两家在华日资企业作出了行政处罚，能否介绍一下有关情况？答：2026年6月和7月，商务部依法分别对涉嫌违反《中华人民共和国出口管制法》相关规定的信越（长汀）科技有限公司和赣州三德稀土产业有限公司立案调查。经查，两家企业规避中国出口管制措施",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962206063",
+    "source_ref_sha256": "0b5ba338ee3583cd3a16a8ad09a0f8defeddbdbae03e2dac519533edd8b1a334",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-077",
+    "text": "国务院国资委：持续推动国有资本“三个集中”。央广网北京12月22日消息（记者万玉航）12月21日，国务院国资委党委召开扩大会议。会议认为，要从党和国家事业发展全局高度，深刻理解和把握建设现代化产业体系的重大战略意义，指导推动中央企业在践行国家战略、保障国家安全、引领产业升级上展现更大担当",
+    "label": "neutral",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961271368",
+    "source_ref_sha256": "11d123339bd2e3af23429474f150079f4d4cc8ed3ae5cdac849aade54b95fd89",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-078",
+    "text": "【ETF两市成交额2419.33亿 同比减少600.82亿】数据显示，截至午间收盘，ETF两市成交额报2419.33亿元，较昨日此时减少600.82亿元",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962178629",
+    "source_ref_sha256": "782cd1e37fade7726b277b67265e27222fcde6ee5fc68a39594d2ac9a73a264a",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-079",
+    "text": "丰田计划2027年全球汽车产量达到1000万辆：丰田汽车计划明年全球生产1000万辆汽车，抓住北美和中国市场对混合动力及电动车日益增长的需求。丰田汽车周三发布声明称，预计2026年全年汽车产量为970万辆。2027年，丰田希望提高北美市场畅销车型RAV4混动SUV的产量，并计划于当年晚些时候在中国推出本土研发的电动车型。丰田预计",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962244513",
+    "source_ref_sha256": "2124a44fea8624c30f00c6be6dd3150b932dbff5add6b4d355782fc29c581f12",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-080",
+    "text": "两家在华日资企业因擅自大量出口金属镓遭处罚 外交部回应：12月23日，外交部发言人郭嘉昆主持例行记者会。彭博社记者提问，中方刚刚宣布两家在华日资企业因擅自大量出口金属镓，商务部对其作出行政处罚。请问中日两国在稀土领域的经济关系现状如何？这对双边关系意味着什么？“中方主管部门已经发布了有关消息，我没有更多可以补充的信息。”郭嘉昆说",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962269335",
+    "source_ref_sha256": "d51af22da8a17ab32dcfc9b189d9a46c9bd2f6e78f8c2e19ee88b0ed968a2a96",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-081",
+    "text": "再造一个“海上三亚”：一座旅游城市的产业突围样本。海面之下1000米，是一个没有光的世界。深海装备是否技术过硬，要到这样的环境里才见分晓。这样一片海，就在三亚崖州湾外。十多年前，来这里海试的只有零星科考团队；如今，崖州湾科技城已集聚涉海产业企业超3100家，2026年深海产业产值预计同比增长40.68%。深海科技产业集群已入围海南百亿元级产业集群创建名单",
+    "label": "positive",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961358332",
+    "source_ref_sha256": "a568db75758aae7a5f26b7e6e145ac0fb59f6e8e8dbb452fa8568f2f6f306343",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-082",
+    "text": "【欧洲主要股指小幅高开】欧洲斯托克600指数开盘上涨0.18%，英国富时100指数上涨0.32%，法国CAC40指数上涨0.4%",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962302562",
+    "source_ref_sha256": "69dab54c83d40bbe72e649d938593a926e8c367516284ea4909f79fe246625cb",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-083",
+    "text": "*ST中基：申请撤销退市风险警示：*ST中基(000972.SZ)公告称，公司重整计划已执行完毕，因被法院裁定受理重整而触及的退市风险警示情形已经消除，公司已向深交所申请撤销退市风险警示",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962395230",
+    "source_ref_sha256": "24b816ea477e0f0d8467612732867069c40969390243e3ed1f7a0da8d4f06bef",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-084",
+    "text": "直击石头科技业绩会：清洁电器全球市场仍有渗透空间 将通过多元供应应对成本上涨：“当前，我们仍看到清洁电器品类在全球市场仍有较大的渗透空间。”在石头科技今日举行的业绩会上，该公司董事长昌敬表示，目前石头科技境外业务保持良好增长态势，欧洲、北美、亚太等主要市场均基于当前市场发展阶段释放出了相应的增长动能",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962213829",
+    "source_ref_sha256": "01946dfd0fabfd07494e55fe04ec8f44db281be78fb736054b46e9347ed300f8",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-085",
+    "text": "创业板指午后跌超2% 全市场超4700只个股下跌。创业板指午后跌超2%，CPO、元件、光纤等算力硬件股跌幅居前，全市场超4700只个股下跌",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962228653",
+    "source_ref_sha256": "367949492e34d959b614919d1d8afa156a16fd22e5575400935e3c77eec9ea56",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-086",
+    "text": "沪市公司积极响应稳市部署：79家新增回购上限超125亿，29家拟新增分红近600亿。11月27日，国务院常务会议重点提及持续深化资本市场投融资综合改革工作，提出持续完善资本市场稳市机制，推动上市公司加大分红回购力度。12月9日至10日举行的中央经济工作会议进一步对完善资本市场稳市机制作出部署。政策指引下，沪市上市公司近期积极响应",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962407050",
+    "source_ref_sha256": "16b0e5d1ba49bcaedac3fb3d3b1d487e934c9e5c2fc85811cd16713966ae733d",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-087",
+    "text": "台交所加权股价指数下跌3.1%至37,486.93点",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962142720",
+    "source_ref_sha256": "c7adb313880d7744e4a3643fb438081015fc7613d4e123d69614d6a656f77ed7",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-088",
+    "text": "直通部委｜我国快递年业务量首次突破2000亿件 官方将强化对农民收入就业等统计监测。我国快递年业务量首次突破2000亿件创历史新高据国家邮政局消息，截至12月21日，今年我国快递业务量已突破2000亿件，超过2025年全年的业务量1989.5亿件，创历史新高。从2021年快递年业务量首次突破1000亿件，到2026年迈上2000亿件的新台阶",
+    "label": "positive",
+    "published_date": "2026-12-22",
+    "source_item_code": "202612223961394863",
+    "source_ref_sha256": "b08f35613186d526e931bd9d8e115089f46e772f05aa64aff09b5196fb9710d9",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-089",
+    "text": "日经225指数下跌1%，至60402.73点",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962116582",
+    "source_ref_sha256": "fb09f4d7f944905b69e72929ea35ba3a6ebb05ce0bd4333aac2a1cabf019d797",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-090",
+    "text": "黑龙江今年前11月外贸规模超去年全年。中新社哈尔滨12月23日电(记者王妮娜)哈尔滨海关23日发布消息，今年前11个月，黑龙江省货物贸易进出口总值3148.8亿元人民币，同比增长10.7%，规模已超去年全年。进入冬季，海外市场取暖御寒需求持续释放，带动保暖消费品出口。今年前11个月，绥芬河海关监管出口毛毯等御寒织物、服饰，以及电暖毯、热水器、加热器等设备",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962320029",
+    "source_ref_sha256": "fe7e5655c2290ec8f1fca54a84f905407590a573f472e1f58c71bb4e5d5143d0",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-091",
+    "text": "21评论丨消费税改革，地方收入格局如何变？。近日，财政部、海关总署和国税总局发布《关于调整消费税征收环节等有关事项的公告》（以下简称《公告》），自2027年1月1日起实施。酝酿多年的消费税征收环节后移改革终于迈出了第一步。消费税以特定的消费品、消费行为为征税对象，是目前各国普遍征收的一种税收。各国征收此税的最初目的，主要是筹集财政收入",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233961668325",
+    "source_ref_sha256": "f2bb9c74c6303ca22e6e8099bb65971fe54be5248b115b678764163e69dbd0ad",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-092",
+    "text": "两家在华日资企业被行政处罚 商务部介绍有关情况。央广网北京12月23日消息（记者万玉航）近日商务部对两家在华日资企业作出了行政处罚。对此，商务部新闻发言人介绍，2026年6月和7月，商务部依法分别对涉嫌违反《中华人民共和国出口管制法》相关规定的信越（长汀）科技有限公司和赣州三德稀土产业有限公司立案调查。经查，两家企业规避中国出口管制措施",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962253214",
+    "source_ref_sha256": "9c1a2d3c7618e1af46210f5df1ed689d24b90dc8d9023b28c39f383505cea69d",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-093",
+    "text": "全球MLCC行业迎来扩产潮 微容科技加速布局高端产能：12月8日，深交所披露，中国证监会已正式同意微容科技首次公开发行股票的注册申请。在IPO注册申请正式获批后，公司正按计划推进上市。日前记者实地探访微容科技位于广东罗定市的总部基地，深入了解全球MLCC扩产潮流之下微容科技的最新扩产计划进展",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962216122",
+    "source_ref_sha256": "900d57e116ae693b176f885adc5c5401f31b52e41fce7fdc29308b80cc13d680",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-094",
+    "text": "两部门：加快智慧物流系统化集成创新，打造多式联运数字化服务体系。人民财讯12月23日电，国家发展改革委、国家数据局发布关于开展数据赋能服务业扩能提质行动的通知，其中指出，提升现代物流智慧化水平。落实国家物流公共数据共享开放清单，依托国家物流枢纽、综合货运枢纽等建设，推动区域性物流数据整合共享。依托国家数字经济创新发展试验区、国家人工智能应用中试基地等",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962006721",
+    "source_ref_sha256": "57071f1a68d82f0c277d5ace5747a9dbdef6434a657ec2344357a118cf0ae44a",
+    "review_status": "dual_agree_neutral"
+  },
+  {
+    "id": "SENT-095",
+    "text": "*ST赛为：股票交易严重异常波动 提示多项退市风险：12月23日，*ST赛为公告，公司股票连续八个交易日收盘价跌幅偏离值累计达到-51.93%，属于股票交易严重异常波动。公司提示多项风险",
+    "label": "negative",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962431354",
+    "source_ref_sha256": "6a388239ae1bb654148ef42249a227d671fcfbf51b8ceea15827a1e86efb8833",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-096",
+    "text": "A股三大指数收跌 成交额仅1.32万亿 银行与保险板块逆市上涨。收盘播报：沪指跌0.68%，深证成指跌1.73%，创业板指跌2.52%。成交额超1.3万亿，银行与保险逆市上涨，元件、教育、通信设备、航天装备、机器人、消费电子、半导体跌幅居前",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962261155",
+    "source_ref_sha256": "2aa9b081ae802f8471de53a4619d243c152fdd4e08d476a93dda0a3cb6aad666",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-097",
+    "text": "龙芯中科：拟4000万元至5000万元回购公司股份：龙芯中科(688047.SH)公告称，公司拟以自有资金和/或自筹资金通过集中竞价交易方式回购股份，回购金额不低于4000万元且不超过5000万元，回购价格上限130元/股，回购股份将全部用于员工持股及/或股权激励计划。回购期限为董事会审议通过之日起12个月内",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962368065",
+    "source_ref_sha256": "777486bda39dce8e12d629878b1c37cd413271227a612f9d8f1b4026798df310",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-098",
+    "text": "【美国半导体出口管制升级，国产替代紧迫性进一步凸显，半导体ETF博时跟踪指数拉升翻红】截至2026年12月23日早盘，半导体ETF博时(159582)跟踪指数中证半导体产业指数(931865)上涨0.60%，成分股南大光电上涨6.97%，江化微上涨4.33%，晶瑞电材上涨3.99%，富创精密上涨3.22%，江丰电子上涨2.70%",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962150798",
+    "source_ref_sha256": "fc7177a75b1ef93999ccbf2756b1b9bf5bec35cc19b85c1b2b88fb6e82ca08b0",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-099",
+    "text": "【国债期货收盘多数上涨】30年期主力合约涨0.01%，10年期主力合约跌0.01%，5年期主力合约持平，2年期主力合约涨0.01%",
+    "label": "positive",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962275258",
+    "source_ref_sha256": "6b1dcd735af0c218cefb8f04dc08b6dfa1a27b749a974980d1137f691ba270fa",
+    "review_status": "dual_agree"
+  },
+  {
+    "id": "SENT-100",
+    "text": "【华虹宏力：拟使用75.01亿元募集资金向华力微与华虹宏力上海增资 用于募投项目的建设需要与资金需求】华虹宏力(688347.SH)公告称，公司拟使用募集资金38.56亿元对全资子公司华力微增资，用于实施“华力微技术升级改造项目”及“华力微特色工艺研发及产业化项目”；拟使用募集资金36.45亿元对全资子公司华虹宏力上海增资，用于满足其日常经营需要",
+    "label": "neutral",
+    "published_date": "2026-12-23",
+    "source_item_code": "202612233962378678",
+    "source_ref_sha256": "3f79305373fe5b9a3b0181e86d942575ee7943b2f038a396ee463e29e78a81aa",
+    "review_status": "dual_agree_neutral"
+  }
+]

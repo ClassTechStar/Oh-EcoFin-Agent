@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **100 条去标识公开财经新闻情绪小基准**：`backend/analysis/sentiment.py` 固定版本金融情绪词典基线（`fin_lex_v1.0.0`，含否定窗口与程度副词修饰、空文本安全处理）与预留模型打分接口（默认 `executed=false` 并注明 `needs your API key`）；`scripts/build_sentiment_sample.py` 真实抓取公开财经新闻接口（httpx `trust_env=False`、超时与字节硬上限、失败非零退出不伪造样本），去标识 URL/邮箱/电话/作者与编辑署名并剔除个人隐私风险话题后，用双独立规则审阅器等价复核生成 `eval/sentiment_samples.json`（34 positive / 33 negative / 33 neutral，分歧与歧义显式 neutral）与 SHA256 来源元数据；`scripts/run_sentiment_benchmark.py` 离线计算一致率与混淆矩阵，明确区分词典「已实现已执行」（实测一致率 0.94）与模型「已实现未执行」。
+  默认：仅新增离线评测模块、样本与脚本，不接入线上投研主链路或自动改判工具结果；迁移：无数据库变更，新增 `eval/sentiment_samples*.json` 与 `eval/results/sentiment_benchmark.json`；回滚：删除新增模块与样本文件或回退对应提交；平台：三端（基准脚本在桌面/服务端 Python 环境离线运行）。
+
 - **IC 曲线报告图与场景化量化降载**：`QuantConfig` 新增量化上限参数，场景 `low_end` 实际生效回测折数上限 `max_folds=2`（`run_qrun` 真实执行折数下降）、强制关闭 OCR（显式开启也不触发）与图表轻量关动画/120 点降采样；`research` 开启 CPCV/DSR/IC 衰减/换手元数据标志（实盘仍默认关）。新增 `ic_decay`/`risk_control` 两类报告组合块（进正式报告并过 G1–G5 审计）；数据页新增量化研究面板展示 IC 衰减纯 SVG 曲线与数据健康红黄绿徽章及红灯问题明细。
   默认：不选场景时 `quant.max_folds=4` 与图表动画保持原行为，前端面板默认展示内置演示 IC 与绿灯示例并支持一键切换坏数据红灯示例；迁移：无数据库变更，仅 `Settings` 新增带默认值的 `quant` 配置组与 `documents.low_end=False`；回滚：回退对应提交即可；平台：三端（low_end 折数与 OCR 约束在服务端执行，Android 原本亦强关 OCR）。
 
