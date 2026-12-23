@@ -43,6 +43,23 @@ def test_android_version_matches() -> None:
     assert code >= 10005
 
 
+def test_package_metadata_and_runtime_version_sources_match() -> None:
+    import tomllib
+
+    from backend import __version__ as package_version
+
+    pyproject = tomllib.loads(_read("pyproject.toml"))
+    frontend_pkg = json.loads(_read("frontend/package.json"))
+    frontend_lock = json.loads(_read("frontend/package-lock.json"))
+    assert pyproject["project"]["version"] == APP_VERSION
+    assert package_version == APP_VERSION
+    assert frontend_pkg["version"] == APP_VERSION
+    assert frontend_lock["version"] == APP_VERSION
+    assert frontend_lock["packages"][""]["version"] == APP_VERSION
+    assert "f\"oh-ecofin-agent/{APP_VERSION}\"" in _read("backend/reports/service.py")
+    assert 'from backend.version import APP_VERSION' in _read("scripts/mcp_server.py")
+
+
 def test_node_demo_matches() -> None:
     assert json.loads(_read("backend-node/package.json"))["version"] == APP_VERSION
     assert f"VERSION = '{APP_VERSION}-node'" in _read("backend-node/lib/util.js")

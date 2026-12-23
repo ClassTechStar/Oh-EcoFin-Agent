@@ -1,6 +1,6 @@
 [project]
 name = "oh-ecofin-agent"
-version = "4.0.0"
+version = "1.1.6"
 description = "教学演示用 A 股投研智能体（全栈国产化：GLM/DeepSeek + AKShare + Backtrader）"
 requires-python = ">=3.12,<3.13"
 

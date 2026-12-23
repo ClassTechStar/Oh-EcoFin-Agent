@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 
 from backend.analysis.service import AnalysisService
@@ -25,7 +26,7 @@ from backend.api.agent import (
 )
 from backend.api.core import CoreDeps
 from backend.api.registry import build_tables
-from backend.api.routing import assemble, compose_lifespan
+from backend.api.routing import assemble, compose_lifespan, validation_error_handler
 from backend.audit.service import AuditService
 from backend.catalog.store import CatalogStore
 from backend.config import Settings, load_settings
@@ -585,6 +586,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # 装配注册表随应用保存：门禁脚本与诊断包据此核对「实际挂载了哪些域、各处于哪个启动阶段」
     app.state.tables = tables
     assemble(app, tables)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
 
     # ---------- 静态托管（前端构建产物；相对路径三端同源） ----------
 

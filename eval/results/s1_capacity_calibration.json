@@ -1,0 +1,156 @@
+{
+  "executed": true,
+  "reason": "离线确定性公式与 Beta 模拟已在本地真实运行，非 LLM 输出",
+  "methodology": "Beta(2.5,2.5) 模拟 5 道纯意愿题潜在倾向并按等宽五档映射为 1–5 分（总分 5–25），按 20000 份模拟总分的精确 1/3、2/3 经验分位数切分保守/平衡/激进三带",
+  "n_samples": 20000,
+  "seed": 42,
+  "target_split": [
+    0.33,
+    0.67
+  ],
+  "cutoffs": {
+    "conservative_upper": 14.0,
+    "balanced_upper": 16.0
+  },
+  "achieved_shares": {
+    "保守": 0.26645,
+    "平衡": 0.3134,
+    "激进": 0.42015
+  },
+  "legacy_mapping_shares": {
+    "R1": 0.00245,
+    "R2": 0.1434,
+    "R3": 0.70695,
+    "R4": 0.1454,
+    "R5": 0.0018
+  },
+  "concentration_summary": {
+    "old_peak_band": "R3",
+    "old_max_share": 0.70695,
+    "new_peak_band": "激进",
+    "new_max_share": 0.42015,
+    "peak_share_drop_percentage_points": 28.68
+  },
+  "examples": [
+    {
+      "label": "激进+容量受限",
+      "inputs": {
+        "emergency_months": 1,
+        "monthly_income": 10000,
+        "monthly_expense": 9500,
+        "planned_investment": 500
+      },
+      "willingness_band": "激进",
+      "capacity": {
+        "status": "ok",
+        "score": 15.0,
+        "capacity_band": "Limited",
+        "band_label": "受限",
+        "guidance": "应急储备或收支缓冲偏薄，优先补足应急金与必要现金流，再考虑风险资产。",
+        "cap_enabled": true,
+        "missing_inputs": [],
+        "unassessed": false,
+        "components": {
+          "emergency": 7.5,
+          "surplus": 3.5,
+          "investment": 4.0
+        },
+        "normalized_inputs": {
+          "emergency_months": 1.0,
+          "surplus_rate": 0.05,
+          "investment_ratio": 0.05
+        }
+      },
+      "adjustment": {
+        "willingness": "激进",
+        "capacity_band": "Limited",
+        "adjusted_willingness": "保守",
+        "rewritten": true,
+        "guardrail_applied": true,
+        "unassessed": false,
+        "reason": "财务容量为 Limited（受限），优先保障应急与现金流，将非保守意愿封顶为保守。"
+      },
+      "recommended_level": "R2"
+    },
+    {
+      "label": "激进+中等容量",
+      "inputs": {
+        "emergency_months": 5,
+        "monthly_income": 10000,
+        "monthly_expense": 9000,
+        "planned_investment": 500
+      },
+      "willingness_band": "激进",
+      "capacity": {
+        "status": "ok",
+        "score": 48.5,
+        "capacity_band": "Resilient",
+        "band_label": "中等承受",
+        "guidance": "具备一定抗波动缓冲，但仍需控制回撤敞口，避免过度集中或高换手。",
+        "cap_enabled": true,
+        "missing_inputs": [],
+        "unassessed": false,
+        "components": {
+          "emergency": 37.5,
+          "surplus": 7.0,
+          "investment": 4.0
+        },
+        "normalized_inputs": {
+          "emergency_months": 5.0,
+          "surplus_rate": 0.1,
+          "investment_ratio": 0.05
+        }
+      },
+      "adjustment": {
+        "willingness": "激进",
+        "capacity_band": "Resilient",
+        "adjusted_willingness": "平衡",
+        "rewritten": true,
+        "guardrail_applied": true,
+        "unassessed": false,
+        "reason": "财务容量为 Resilient（中等承受），激进意愿超出抗波动缓冲，下调为平衡。"
+      },
+      "recommended_level": "R3"
+    },
+    {
+      "label": "激进+充足容量",
+      "inputs": {
+        "emergency_months": 12,
+        "monthly_income": 20000,
+        "monthly_expense": 8000,
+        "planned_investment": 5000
+      },
+      "willingness_band": "激进",
+      "capacity": {
+        "status": "ok",
+        "score": 100.0,
+        "capacity_band": "Strong",
+        "band_label": "充足",
+        "guidance": "应急储备与收支盈余较充足，可在自身风险意愿范围内讨论进取配置。",
+        "cap_enabled": true,
+        "missing_inputs": [],
+        "unassessed": false,
+        "components": {
+          "emergency": 45.0,
+          "surplus": 35.0,
+          "investment": 20.0
+        },
+        "normalized_inputs": {
+          "emergency_months": 12.0,
+          "surplus_rate": 0.6,
+          "investment_ratio": 0.25
+        }
+      },
+      "adjustment": {
+        "willingness": "激进",
+        "capacity_band": "Strong",
+        "adjusted_willingness": "激进",
+        "rewritten": false,
+        "guardrail_applied": false,
+        "unassessed": false,
+        "reason": "容量与意愿相匹配，未触发容量改写。"
+      },
+      "recommended_level": "R5"
+    }
+  ]
+}

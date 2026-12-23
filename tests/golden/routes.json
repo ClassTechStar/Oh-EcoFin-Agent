@@ -1,10 +1,11 @@
 {
   "note": "拆分 create_app 前的路由清单金样（深度优化 §10.1）；由 tests/test_route_contract.py 守护。",
-  "count": 94,
+  "count": 95,
   "routes": [
     {"path": "/api/advisor/assess", "methods": ["POST"], "name": "advisor_assess"},
     {"path": "/api/advisor/goal", "methods": ["POST"], "name": "advisor_goal"},
     {"path": "/api/advisor/portfolio", "methods": ["POST"], "name": "advisor_portfolio"},
+    {"path": "/api/advisor/profile", "methods": ["GET"], "name": "advisor_saved_profile"},
     {"path": "/api/advisor/statement", "methods": ["POST"], "name": "advisor_statement"},
     {"path": "/api/analysis/modules", "methods": ["GET"], "name": "analysis_modules"},
     {"path": "/api/analysis/run", "methods": ["POST"], "name": "analysis_run"},

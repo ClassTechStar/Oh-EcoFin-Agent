@@ -5,6 +5,7 @@
 > 全栈国产化 A 股投研智能体：国产模型（GLM-5.3-Flash / DeepSeek）+ 国产数据源（AKShare/东财）+ A 股 + 国产新闻源。
 > 平台：Windows 桌面端（pywebview）+ Android（Capacitor + Chaquopy 内嵌 Python 后端，**APK 独立运行无需电脑**）+ 浏览器，**一套前端三端可达**。
 > 当前版本：**v1.1.6**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.6)）。
+> 版本口径：`backend/version.py` 的 `APP_VERSION` 是唯一发布版本源，Python 包元数据、`backend.__version__`、报告 manifest 的 `software`、MCP `serverInfo` 与前端 `package.json` 均与其一致；第二轮优化在该基线上开发，未发布新 Release 前安装包链接仍指向已发布的 v1.1.6。
 
 **六段式导航**（新用户按这六段读，30 秒找到要看的章节）：
 [快速开始](#快速开始双端安装包推荐) ·
@@ -100,6 +101,41 @@ Windows 安装版可一键下载 → SHA-256 校验 → 静默覆盖安装 → �
 | **结算日历** | 「决策记忆 → 结算日历」；`GET /api/decisions/calendar` | 格 = 交易日，标 T+N 到期数；到期未结算 / 已结算盈亏着色；到期前一日顶部提醒；月度复盘完成率勋章默认关、不排行 |
 | **SQL 修正回路** | `POST /api/query/assist` | 规则先（只读单句 / 表白名单 / 行数上限）→ 可选 AI 修正一次 → 展示 unified diff；接口只出候选不执行，确认后走 `POST /api/query` |
 | **MCP 只读数据面** | `scripts/mcp_server.py` | 暴露 10 个只读工具（新增 `documents_list`）；抽取写入与任何密钥不暴露 |
+
+<!-- round2-s1-bands:start -->
+### 第二轮 S1：适当性与容量护栏（意愿 ≠ 容量）
+
+- **公式**：`容量分 = min(应急月数/6, 1)×45 + min(盈余率, 0.5)/0.5×35 + min(投入比/0.25, 1)×20`；`<40 Limited` / `<70 Resilient` / `≥70 Strong`；投入比 = 计划月投入 / 月收入，盈余率 = `max(0, 收入-支出)/收入`。
+- **封顶规则**：容量 `Limited` 且意愿非保守 → 保守；容量 `Resilient` 且意愿激进 → 平衡；容量输入不全返回 `unknown`（标注“未评估”、不封顶）。
+- **意愿题口径**：应急资金移出意愿分；新链路使用 5 道纯意愿题（5–25 分），旧 `/api/advisor/assess` `answers`（q1–q5）请求保留旧 `score/level` 兼容字段，同时返回新校准意愿带与护栏结果。
+- **边填边算**：投顾页表单 `input` 事件防抖触发只读评估（`persist: false` 默认不落库）；只有点击「保存并采用档位」（`persist: true`）才写入 `advisor_profiles`。
+
+**分带校准参数**（来源 `backend/quant/risk_bands.json`）：方法 `Beta(2.5,2.5) 模拟 5 道纯意愿题潜在倾向并按等宽五档映射为 1–5 分（总分 5–25），按 20000 份模拟总分的精确 1/3、2/3 经验分位数切分保守/平衡/激进三带`；`n_samples=20000`，`seed=42`，`target_split=[0.33, 0.67]`；切点 `conservative_upper=14.0`、`balanced_upper=16.0`（`score < t1` 保守、`score < t2` 平衡、其余激进）。
+
+| 档位 / 意愿带 | 映射系列 | 参考人群占比 |
+|---|---|---:|
+| R1 | 旧手写五档映射 | 0.245% |
+| R2 | 旧手写五档映射 | 14.340% |
+| R3 | 旧手写五档映射 | 70.695% |
+| R4 | 旧手写五档映射 | 14.540% |
+| R5 | 旧手写五档映射 | 0.180% |
+| 保守 | Beta 校准三带 | 26.645% |
+| 平衡 | Beta 校准三带 | 31.340% |
+| 激进 | Beta 校准三带 | 42.015% |
+
+**分布对比结论**：旧映射峰值 `R3` 占比 70.695%，校准后峰值 `激进` 占比 42.015%，峰值集中度下降 **28.68 个百分点**。
+
+> 校准边界：Beta 参考人群是分位校准工具，不是真实投资者分布，不得外推为人口统计事实。
+> 离散同分说明：5 道 1–5 分题的总分为离散整数，在精确分位数恰为整数（如 14.0/16.0）时存在同分点质量，无法被整数阈值等分成三个精确 33.33%；本文件保留真实分位切点并如实记录离散落带占比。
+
+**RESULTS 式执行状态**（InvestRight 风格；S1 均为确定性离线计算，无 LLM 依赖指标）：
+
+| 验证项 | 执行状态 | 实测口径 / 证据位置 |
+|---|---|---|
+| 容量公式、40/70 边界、5月29天跨带、零支出/零收入与 unknown 金样 | 已实现已执行 | `tests/test_capacity.py`（离线 pytest 实测） |
+| Beta(2.5,2.5) n=20000 seed=42 校准与 JSON 字节级复现 | 已实现已执行 | `python scripts/calibrate_bands.py --check` |
+| 边填边算不落库、显式保存落库、旧 API 兼容与 NaN 422 净化 | 已实现已执行 | `tests/test_advisor_capacity_api.py`（FastAPI TestClient） |
+<!-- round2-s1-bands:end -->
 
 ## 数据基座（M1–M3）
 
