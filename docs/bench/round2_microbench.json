@@ -13,25 +13,25 @@
       "rounds": 2000,
       "median_ms": 0.001,
       "mean_ms": 0.001,
-      "max_ms": 0.017
+      "max_ms": 0.012
     },
     "purged_kfold_split": {
       "rounds": 50,
-      "median_ms": 1.451,
-      "mean_ms": 1.476,
-      "max_ms": 2.935
+      "median_ms": 1.489,
+      "mean_ms": 1.496,
+      "max_ms": 2.826
     },
     "alpha158_subset_10": {
       "rounds": 5,
-      "median_ms": 5.648,
-      "mean_ms": 6.783,
-      "max_ms": 11.419
+      "median_ms": 5.546,
+      "mean_ms": 6.304,
+      "max_ms": 9.417
     },
     "retrieval_lexical_rag": {
       "rounds": 50,
-      "median_ms": 1.074,
-      "mean_ms": 1.075,
-      "max_ms": 1.211
+      "median_ms": 1.058,
+      "mean_ms": 1.066,
+      "max_ms": 1.201
     }
   },
   "note": "固定种子、隔离环境的确定性微基准；仅用于回归观察，不作为产品 SLA 承诺。"

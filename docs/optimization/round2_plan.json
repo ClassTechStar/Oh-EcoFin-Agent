@@ -48,8 +48,8 @@
       "security": "提交守卫仅放宽明确登记的新任务命名空间，不放松 scope/type/三段正文/空行/未登记 ID 校验；恢复历史文件不含密钥或凭据（逐文件 diff 检查）；前端 package-lock 仅同步根版本不改依赖树。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "810cbfde64748fe4c2a53f6cf07fa2e844a3df94",
-      "test_record": ""
+      "commit": "\n810cbfde64748fe4c2a53f6cf07fa2e844a3df94",
+      "test_record": "docs/reports/round2-s14-tests.json"
     },
     {
       "id": "R2-S0-T02",
@@ -93,7 +93,7 @@
       "security": "许可证扫描不放宽 LICENSE 分类规则或给未知包加白名单，仅限定到声明依赖闭包；基线生成前核对 git diff 不含新增超预算函数；基准使用临时目录数据库与 hermetic settings，不读写生产数据或密钥。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "",
+      "commit": "\ne6f6fb260d02e5d7dbce17acaba1d3da0a371888",
       "test_record": "docs/reports/round2-s0-tests.json"
     },
     {
@@ -127,7 +127,7 @@
       "security": "纯函数不联网、不落库、不接受任意表达式；输入做类型/有限性/非负校验防除零和极端值绕过；unknown 状态不能被误标为 High 容量。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "b5b7194d20a86ee16d4dcadf85f08dd38d22bfba",
+      "commit": "\nb5b7194d20a86ee16d4dcadf85f08dd38d22bfba",
       "test_record": "docs/reports/round2-s1-tests.json"
     },
     {
@@ -164,7 +164,7 @@
       "security": "参考人群是合成 Beta 校准工具而非真实投资者分布（JSON/README 明示）；禁止从用户答案反推存储敏感财务数据；校准脚本拒绝负样本数/越界分位。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "d7b5c32f25f33549a3c64caee018452cd0fbaf2b",
+      "commit": "\nd7b5c32f25f33549a3c64caee018452cd0fbaf2b",
       "test_record": "docs/reports/round2-s1-tests.json"
     },
     {
@@ -206,7 +206,7 @@
       "security": "API 对收入/支出/投入做范围与有限数校验防 NaN/inf/超大数；Pydantic extra forbid 仅用于新模型不破坏旧请求；Vue 用插值不用 v-html 防 XSS；预览接口只读。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "",
+      "commit": "\n746b23c3b17c7c33ad6aabc164f59f599ca928f5",
       "test_record": "docs/reports/round2-s1-tests.json"
     },
     {
@@ -238,7 +238,7 @@
       "security": "禁止未来数据进入训练索引（截断检验断言 max(train_end) < min(test_start) 对时序前向切分成立）；纯本地计算不执行外部代码。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "8a46a41691d362cf971c9a25565a61e16c8c5d6c",
+      "commit": "\n8a46a41691d362cf971c9a25565a61e16c8c5d6c",
       "test_record": "docs/reports/round2-s2-tests.json"
     },
     {
@@ -271,7 +271,7 @@
       "security": "对 n<2、n_trials<1、方差非正/非有限输入显式校验或定义安全边界返回并测试，不产生 NaN 静默传播；不使用随机种子漂移。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "01bd947515a5b230650262bebd936bf499cda58e",
+      "commit": "\n01bd947515a5b230650262bebd936bf499cda58e",
       "test_record": "docs/reports/round2-s2-tests.json"
     },
     {
@@ -310,7 +310,7 @@
       "security": "严格执行真实 n_trials 统计与 executed 标签防自欺；不得把 mock 数据结果描述为真实投资表现；meta.json 手写更新必须有生成代码同源支持。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "440dec894d81a17c931565133c47609dfc7b6156",
+      "commit": "\n440dec894d81a17c931565133c47609dfc7b6156",
       "test_record": "docs/reports/round2-s2-tests.json"
     },
     {
@@ -354,7 +354,7 @@
       "security": "抓取脚本仅离线/显式运行并限制响应大小、禁用环境代理防 SSRF 环境干扰、校验 Content-Type/JSON 结构；文档与金样注明数据版权/来源与教学用途，不构成投资建议。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "",
+      "commit": "\n2ee39a2f40c74d9d6fac3eabaa45808446a43cb2",
       "test_record": "docs/reports/round2-s2-tests.json"
     },
     {
@@ -388,7 +388,7 @@
       "security": "价格矩阵仍过 _assert_prices；mode/risk_model 白名单校验拒绝任意类名反射；w_prev 权重长度/非负/和校验防 NaN 注入优化器；禁止引入未声明重型依赖。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "5cf299818169634765d6de545d1fea70bd916cfe",
+      "commit": "\n5cf299818169634765d6de545d1fea70bd916cfe",
       "test_record": "docs/reports/round2-s3-tests.json"
     },
     {
@@ -424,7 +424,7 @@
       "security": "辩论文本不直接作为代码执行，先经数值化信号映射并做置信度 [0,1] 截断；报告标签显式注明‘观点来自课堂辩论，非真实投研观点’，实盘开关不变。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "06f0db1085dd131990801139cb9631ba91304366",
+      "commit": "\n06f0db1085dd131990801139cb9631ba91304366",
       "test_record": "docs/reports/round2-s3-tests.json"
     },
     {
@@ -462,7 +462,7 @@
       "security": "图表标签与 tooltip 纯文本转义防 XSS；不为图表新增加 npm 依赖；大矩阵限制最大渲染单元防止低端设备卡死。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "",
+      "commit": "\n1705f5c177745787d4f09b4a3622d904964bacd2",
       "test_record": "docs/reports/round2-s3-tests.json"
     },
     {
@@ -502,7 +502,7 @@
       "security": "所有 SQL 参数化；confirmed_by 白名单长度与字符校验防日志伪造；quote 逐字回原文定位校验不放宽；禁止未确认文本借 extraction 块绕过证据来源；报告导出文件名防路径穿越沿用既有逻辑。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "1479d912c342ea3e21cb1a6bf966f7b3431b7581",
+      "commit": "\n1479d912c342ea3e21cb1a6bf966f7b3431b7581",
       "test_record": "docs/reports/round2-s4-tests.json"
     },
     {
@@ -541,7 +541,7 @@
       "security": "检索内容来自本地库只读查询（参数化 LIMIT）；用户历史中的提示注入文本标 untrusted/history 不当作系统指令；设置非法模式/越界 top_k 拒绝。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "f762f269309bb46433cbb6f68c763f547e0e42d3",
+      "commit": "\nf762f269309bb46433cbb6f68c763f547e0e42d3",
       "test_record": "docs/reports/round2-s4-tests.json"
     },
     {
@@ -583,7 +583,7 @@
       "security": "SSE JSON 序列化由框架处理防事件流注入（event/data 中换行编码）；证据 id 仅来自已登记证据集合不接受客户端伪造；折叠块内容插值渲染。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "",
+      "commit": "\n59707569d727bb213d7e807e0351f12a2a22ff63",
       "test_record": "docs/reports/round2-s4-tests.json"
     },
     {
@@ -626,7 +626,7 @@
       "security": "trace_id 正则限制 ^[A-Za-z0-9_-]{8,64}$ 防日志注入；payload_ref 只存内部引用/哈希摘要，敏感参数先脱敏再落信封；聚合导出接口只读且限制返回条数。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "75f74de75d91e4a42284f2046ac65b493fc2541f",
+      "commit": "\n75f74de75d91e4a42284f2046ac65b493fc2541f",
       "test_record": "docs/reports/round2-s5-tests.json"
     },
     {
@@ -663,7 +663,7 @@
       "security": "规则基线只读工具/快照输入不联网；LLM 复核输出视为不可信文本，不直接触发下单或改权重；无密钥路径不发起外部网络请求。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "14a1998aa2354c91a882317dc258f72ff84d8ab3",
+      "commit": "\n14a1998aa2354c91a882317dc258f72ff84d8ab3",
       "test_record": "docs/reports/round2-s5-tests.json"
     },
     {
@@ -702,7 +702,7 @@
       "security": "钩子函数只从代码注册表解析（禁止 YAML/配置指定任意 import 路径执行）；传给钩子的 payload 深拷贝/只读映射防篡改工具参数；凭据不在钩子上下文中传递。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "5f51e4e71986cd0d7fd8dec51efe2501d2d2a1ea",
+      "commit": "\n5f51e4e71986cd0d7fd8dec51efe2501d2d2a1ea",
       "test_record": "docs/reports/round2-s5-tests.json"
     },
     {
@@ -742,7 +742,7 @@
       "security": "审阅门禁基于真实 SHA256 而非客户端布尔值；reviewer 非空且审计落盘；提示词文件路径限制在 skills/ohecofin/prompts 内防目录穿越；候选提示词不能覆盖系统安全红线（安全条款不可删检查）。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "505c269fe7bd12bb6926c8e3c57f2f1919a77807",
+      "commit": "\n505c269fe7bd12bb6926c8e3c57f2f1919a77807",
       "test_record": "docs/reports/round2-s5-tests.json"
     },
     {
@@ -778,7 +778,7 @@
       "security": "确认 trace/信封/钩子日志经 logmask 脱敏扫描不含 API Key 字样或密钥值；实盘默认关闭断言。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "",
+      "commit": "\nf8d770106bfa62687275e944d25ae0c602161761",
       "test_record": "docs/reports/round2-s5-tests.json"
     },
     {
@@ -815,7 +815,7 @@
       "security": "AST 节点/标识符/函数名严格白名单且禁止 dunder 属性与任意内置调用，杜绝配置型表达式代码执行；复杂度上限防超长窗口内存放大（window≤500）。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "8387bd41e8c1f00fe8fcef52b94ca62e565a0a4a",
+      "commit": "\n8387bd41e8c1f00fe8fcef52b94ca62e565a0a4a",
       "test_record": "docs/reports/round2-s6-tests.json"
     },
     {
@@ -853,7 +853,7 @@
       "security": "未来收益只用于事后评估绝不回写信号；回撤熔断为演示状态标志不触发真实下单；因子/策略参数有界校验。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "e3dc34e1c3e37982f6ab4e6ca81c2f8e4fc62eb6",
+      "commit": "\ne3dc34e1c3e37982f6ab4e6ca81c2f8e4fc62eb6",
       "test_record": "docs/reports/round2-s6-tests.json"
     },
     {
@@ -894,7 +894,7 @@
       "security": "禁止 yaml.load 与动态 import 策略名；输入数据文件路径限制在项目/显式数据根目录内并校验后缀 .csv/.parquet/.json，输出目录防覆盖非本工具创建的非空目录（--force 显式）。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "9335e3c537aa024cdbf2866d3bc0b0e41c1c1514",
+      "commit": "\n9335e3c537aa024cdbf2866d3bc0b0e41c1c1514",
       "test_record": "docs/reports/round2-s6-tests.json"
     },
     {
@@ -933,7 +933,7 @@
       "security": "图表数据不含可执行 HTML；场景降载不能关闭证据闸或开启实盘；坏数据标红不能被前端静默吞掉。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "",
+      "commit": "\n121d2ac2e52955b676b2024175525b9f005f5a1e",
       "test_record": "docs/reports/round2-s6-tests.json"
     },
     {
@@ -972,7 +972,7 @@
       "security": "样本不含个人隐私信息；词典与规则固定版本不根据测试标签过拟合调参（说明金样即评测集的教学边界）；采集失败不得生成假数据冒充公开样本。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "dc64f7d20d1977bcdc745be61800a981c5c1d9db",
+      "commit": "\ndc64f7d20d1977bcdc745be61800a981c5c1d9db",
       "test_record": "docs/reports/round2-s7-tests.json"
     },
     {
@@ -1015,7 +1015,7 @@
       "security": "降级不伪造实时性（快照/DEMO 强制显示 as_of 与降级标识）；外部 ticker/日期输入校验防路径注入；公开数据请求禁用代理且设置超时与最大响应字节。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "dde48dd8f269038d56b737beb2bc42abbea179d1",
+      "commit": "\ndde48dd8f269038d56b737beb2bc42abbea179d1",
       "test_record": "docs/reports/round2-s7-tests.json"
     },
     {
@@ -1055,7 +1055,7 @@
       "security": "MCP 外部工具描述按不可信输入处理，不拼进系统提示当指令；stdio 子进程参数数组传参禁 shell=True；连接超时与最大并发限制防资源耗尽。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "",
+      "commit": "\nb78382bf12a3029f7bc2e0f605aabe8526dd951d",
       "test_record": "docs/reports/round2-s7-tests.json"
     },
     {
@@ -1090,7 +1090,7 @@
       "security": "合规扫描在本地确定性执行；提示信息不回显超长攻击文本（截断）；不得因人工复核标志改变实盘双保险默认值。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "cf840090374d1fa545126ebb13ea86c97acfa729",
+      "commit": "\ncf840090374d1fa545126ebb13ea86c97acfa729",
       "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
@@ -1129,7 +1129,7 @@
       "security": "SQL 参数化分页防注入与无限拉取；区间最大跨度限制防长回测 DoS；任何信号标记‘教学模拟，非交易指令’且不经 execution router。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "576b15c75c7a2d2bfd4cb574e4d57a8d4dff2a7f",
+      "commit": "\n576b15c75c7a2d2bfd4cb574e4d57a8d4dff2a7f",
       "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
@@ -1179,7 +1179,7 @@
       "security": "python-pptx 是方案明确要求的依赖；导出文本写入 PPTX 纯文本框防公式注入，XLSX 原有公式注入防护不回归；报告文件路径仍在 reports.dir 内；matplotlib 临时文件安全清理（小批次避免宿主限制）。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "fe6f2453cf53c8337754740017fdf7e88679afbd",
+      "commit": "\nfe6f2453cf53c8337754740017fdf7e88679afbd",
       "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
@@ -1216,7 +1216,7 @@
       "security": "下载接口校验 report_id 格式防路径穿越；Content-Disposition 文件名白字符；导出 sha 计算以流式读取防大文件内存峰值。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "",
+      "commit": "\n48dd60dd43cb59dfd9b5f21e9cf72b3b3ca18de2",
       "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
@@ -1257,7 +1257,7 @@
       "security": "英文/中文文档均不写入真实密钥或内网地址；SECURITY 漏洞报告说明引导私下渠道而非公开贴 exploit 生产细节。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "b977bad7b1d59994916ea5afe856bb4df3d84c96",
+      "commit": "\nb977bad7b1d59994916ea5afe856bb4df3d84c96",
       "test_record": "docs/reports/round2-s14-tests.json"
     },
     {
@@ -1306,7 +1306,7 @@
       "security": "marketplace 配置不含远程脚本自动执行或外部命令下载；paper 只读由哈希门禁与仓库说明双重约束；架构图 HTML 不使用外部 CDN 防隐私外泄与离线失败。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "34e28be7154b9a5596a3614f424353520ea110c9",
+      "commit": "\n34e28be7154b9a5596a3614f424353520ea110c9",
       "test_record": "docs/reports/round2-s14-tests.json"
     },
     {
@@ -1356,7 +1356,7 @@
       "security": "文档代码块在隔离临时目录运行、限制单块超时（≤30s）、默认清空 API Key 环境变量且断网演示；notebook 不执行 shell magic/外部命令；公开 API 测试不暴露内部管理敏感接口给未鉴权外部。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "4ae3ed41d8f42c014925bef3ee1832f93788bf1d",
+      "commit": "\n4ae3ed41d8f42c014925bef3ee1832f93788bf1d",
       "test_record": "docs/reports/round2-s14-tests.json"
     },
     {
@@ -1398,7 +1398,7 @@
       "security": "禁词规则需避免把合规教学反例（如收益承诺扫描示例）误判，采用行内明确标记的引用/代码块豁免并写测试防滥用豁免；prose_gate 只读文件不自动改文档。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
       "status": "completed",
-      "commit": "",
+      "commit": "\ne425a23ada242ff956496f425413fcbc9d018f95",
       "test_record": "docs/reports/round2-s14-tests.json"
     },
     {
@@ -1429,9 +1429,9 @@
       ],
       "security": "测试全程使用临时目录与 hermetic 配置；显式断言 execution.live_enabled=False、沙箱/授权闸不被新链路绕过。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "\nb7cd370369ff4acbcd12d1a3e5826fa31e5371c3",
+      "test_record": "docs/reports/round2-s15-tests.json"
     },
     {
       "id": "R2-S15-T02",
@@ -1474,9 +1474,9 @@
       ],
       "security": "打包脚本不读取/打包 .env、keyring 或用户数据库；PyInstaller 前临时配置路径检查；Docker 如构建只本地镜像不推送；启动冒烟进程在测试后用 PID 精确终止并验证端口释放。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "08d88729d7848c40dafb9367662d16c89eea77f1",
+      "test_record": "docs/reports/round2-s15-tests.json"
     },
     {
       "id": "R2-S15-T03",
@@ -1519,9 +1519,9 @@
       ],
       "security": "最终报告不泄露用户目录中的敏感信息/密钥（路径仅写项目相对路径或脱敏环境信息）；不用 --no-verify 或修改测试阈值通关；不执行 git push 或删除用户既有分支。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "08d88729d7848c40dafb9367662d16c89eea77f1",
+      "test_record": "docs/reports/round2-s15-tests.json"
     }
   ]
 }
