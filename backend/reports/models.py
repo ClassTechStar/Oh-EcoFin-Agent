@@ -203,7 +203,7 @@ class ReportPortfolioBlock(ReportCitationBlock):
 
     type: Literal["portfolio"] = "portfolio"
     title: str = Field("", max_length=120)
-    view: Literal["weights_pie", "drift_heatmap", "turnover_compare"]
+    view: Literal["weights_pie", "drift_heatmap", "turnover_compare", "ic_decay", "risk_control"]
     payload: dict[str, Any] = Field(default_factory=dict)
 
 

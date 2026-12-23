@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **IC 曲线报告图与场景化量化降载**：`QuantConfig` 新增量化上限参数，场景 `low_end` 实际生效回测折数上限 `max_folds=2`（`run_qrun` 真实执行折数下降）、强制关闭 OCR（显式开启也不触发）与图表轻量关动画/120 点降采样；`research` 开启 CPCV/DSR/IC 衰减/换手元数据标志（实盘仍默认关）。新增 `ic_decay`/`risk_control` 两类报告组合块（进正式报告并过 G1–G5 审计）；数据页新增量化研究面板展示 IC 衰减纯 SVG 曲线与数据健康红黄绿徽章及红灯问题明细。
+  默认：不选场景时 `quant.max_folds=4` 与图表动画保持原行为，前端面板默认展示内置演示 IC 与绿灯示例并支持一键切换坏数据红灯示例；迁移：无数据库变更，仅 `Settings` 新增带默认值的 `quant` 配置组与 `documents.low_end=False`；回滚：回退对应提交即可；平台：三端（low_end 折数与 OCR 约束在服务端执行，Android 原本亦强关 OCR）。
+
 - **数据健康与 qrun 三阶段工作流**：新增 `data_health.py` 与 `scripts/check_data_health.py` 五项红黄绿检查（缺失、价格跳变、量能相对中位数跳变、停牌疑似段、重复日期，阈值可调，已知坏数据总体红且非零退出）；根目录 `workflow.yaml` + `workflow.tickers.yaml`（标的池分离）与 `backend/quant/workflow.py` + `scripts/qrun.py` 一键跑完 dataset→train→trade→test，输出 `train/trade/test` 三目录产物、qlib 风格指标表与含 DSR/PSR/`n_trials`/`embargo_bars`/CI 的评估 JSON。
   默认：qrun 默认用离线确定性行情，严格 YAML safe_load 与策略白名单，非 qrun 创建的非空输出目录拒绝覆盖（须显式 --force）；迁移：仅新增根目录两个 YAML 配置与脚本模块，无数据库变更；回滚：回退对应提交即可；平台：Windows/Linux/macOS 服务端与浏览器（Android 不注册 qrun 任务）。
 

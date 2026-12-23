@@ -374,3 +374,57 @@ def three_tier_risk_table(weights: dict | None = None, w_prev: dict | None = Non
         "simulation_only": True, "live_order_sent": False,
         "t_plus_n_calendar": cal_map, "disclaimer": DISCLAIMER,
     }
+
+
+# ---------- IC 衰减曲线图规格（ECharts spec + 静态渲染数据 + 低端降采样） ----------
+
+
+def downsample_ic_points(points: list[dict], max_points: int = 1000) -> list[dict]:
+    """确定性等距抽样降采样（保留首尾点，返回条数严格 ≤ max_points，max_points ≥ 2）。"""
+    cap = max(2, int(max_points))
+    clean = [p for p in points if isinstance(p, dict) and p.get("ic") is not None]
+    if len(clean) <= cap:
+        return list(clean)
+    idxs = sorted({int(round(i * (len(clean) - 1) / (cap - 1))) for i in range(cap)})
+    return [clean[i] for i in idxs]
+
+
+def ic_decay_chart_spec(ic_result: dict, *, animation: bool = True,
+                        max_points: int = 1000,
+                        title: str = "IC 衰减曲线（Rank IC 随前瞻期变化）") -> dict:
+    """把 ic_decay 结果转为合法 ECharts line option + 静态点序列与 data.table 行（无 HTML）。"""
+    src_points = ic_result.get("ic_curve") or [
+        {"horizon": int(h), "ic": v} for h, v in (ic_result.get("ics") or {}).items()
+        if v is not None
+    ]
+    raw_clean = [{"horizon": int(p["horizon"]), "ic": round(float(p["ic"]), 6)}
+                 for p in src_points if p.get("ic") is not None and math.isfinite(float(p["ic"]))]
+    raw_clean.sort(key=lambda p: p["horizon"])
+    cap = max(2, min(int(max_points), 5000))
+    pts = downsample_ic_points(raw_clean, cap)
+    labels = [f"T+{p['horizon']}" for p in pts]
+    values = [p["ic"] for p in pts]
+    option = {
+        "animation": bool(animation),
+        "title": {"text": title},
+        "tooltip": {"trigger": "axis"},
+        "xAxis": {"type": "category", "name": "前瞻交易日", "data": labels},
+        "yAxis": {"type": "value", "name": "Rank IC"},
+        "series": [{
+            "type": "line", "name": "Rank IC", "data": values,
+            "smooth": bool(animation), "connectNulls": True,
+            "showSymbol": len(pts) <= 40,
+        }],
+    }
+    return {
+        "option": option, "series": option["series"], "points": pts,
+        "table_rows": [[p["horizon"], p["ic"]] for p in pts],
+        "count": len(pts), "input_count": len(raw_clean), "max_points": cap,
+        "animation": bool(animation), "light_mode": not bool(animation),
+        "title": title, "half_life": ic_result.get("half_life"),
+        "n_trials": ic_result.get("n_trials"),
+        "note": ALPHA158_FREE_NOTE,
+    }
+
+
+ALPHA158_FREE_NOTE = "前瞻收益仅用于事后 IC 评估，不回写信号；教学研究不构成投资建议"

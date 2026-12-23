@@ -240,6 +240,24 @@ class DocumentsConfig(BaseSettings):
     #: 可选 OCR 兜底（第二轮 §9.1）：默认关闭；仅使用外部注入 OCR 实现，不新增 OCR 依赖；
     #: low_end 场景与 Android 平台强制关闭。
     ocr_enabled: bool = False
+    #: 低端设备模式标记（由 low_end 场景开启）：开启后 ocr_is_allowed 强制拒绝 OCR
+    low_end: bool = False
+
+
+class QuantConfig(BaseSettings):
+    """量化研究场景开关与轻量预算（第二轮 §11 / §15 low_end 与 research 场景）。"""
+
+    #: 回测/训练交叉验证最大折数：默认 4，low_end 场景设为 2（默认上限 4 降 2）
+    max_folds: int = 4
+    #: 图表动画开关（low_end 关闭）与图表点数预算（low_end 降采样到 ≤120 点）
+    chart_animation: bool = True
+    chart_max_points: int = 1200
+    autoload: bool = True
+    #: research 场景显式开启的研究元数据能力开关
+    cpcv_enabled: bool = False
+    dsr_metadata: bool = True
+    ic_decay_enabled: bool = False
+    turnover_metadata: bool = True
 
 
 class AnalysisConfig(BaseSettings):
@@ -349,6 +367,7 @@ class Settings(BaseSettings):
     advisor: AdvisorConfig = Field(default_factory=AdvisorConfig)
     server: ServerConfig = Field(default_factory=ServerConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    quant: QuantConfig = Field(default_factory=QuantConfig)
     app: AppConfig = Field(default_factory=AppConfig)
     execution: ExecutionConfig = Field(default_factory=ExecutionConfig)
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)

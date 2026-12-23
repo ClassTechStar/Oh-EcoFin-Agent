@@ -814,9 +814,9 @@
       ],
       "security": "AST 节点/标识符/函数名严格白名单且禁止 dunder 属性与任意内置调用，杜绝配置型表达式代码执行；复杂度上限防超长窗口内存放大（window≤500）。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "8387bd41e8c1f00fe8fcef52b94ca62e565a0a4a",
+      "test_record": "docs/reports/round2-s6-tests.json"
     },
     {
       "id": "R2-S6-T02",
@@ -852,9 +852,9 @@
       ],
       "security": "未来收益只用于事后评估绝不回写信号；回撤熔断为演示状态标志不触发真实下单；因子/策略参数有界校验。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "e3dc34e1c3e37982f6ab4e6ca81c2f8e4fc62eb6",
+      "test_record": "docs/reports/round2-s6-tests.json"
     },
     {
       "id": "R2-S6-T03",
@@ -893,9 +893,9 @@
       ],
       "security": "禁止 yaml.load 与动态 import 策略名；输入数据文件路径限制在项目/显式数据根目录内并校验后缀 .csv/.parquet/.json，输出目录防覆盖非本工具创建的非空目录（--force 显式）。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "9335e3c537aa024cdbf2866d3bc0b0e41c1c1514",
+      "test_record": "docs/reports/round2-s6-tests.json"
     },
     {
       "id": "R2-S6-T04",
@@ -932,9 +932,9 @@
       ],
       "security": "图表数据不含可执行 HTML；场景降载不能关闭证据闸或开启实盘；坏数据标红不能被前端静默吞掉。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s6-tests.json"
     },
     {
       "id": "R2-S7-T01",

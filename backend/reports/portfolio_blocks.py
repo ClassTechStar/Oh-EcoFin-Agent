@@ -157,7 +157,69 @@ def _finalize(block, block_id: str, table: dict, chart_type: str, chart_title: s
     return rendered, source
 
 
-_RENDERERS = {"weights_pie": _pie_render, "turnover_compare": _turnover_render, "drift_heatmap": _drift_render}
+def _ic_decay_render(block, block_id: str) -> tuple[dict, dict]:
+    from backend.quant.research_metrics import ic_decay_chart_spec
+
+    payload = block.payload or {}
+    ic_res = payload.get("ic_result") or payload
+    spec = ic_decay_chart_spec(
+        ic_res, animation=bool(payload.get("animation", True)),
+        max_points=int(payload.get("max_points", 1000)),
+        title=str(payload.get("chart_title") or "IC 衰减曲线（T+1..T+10 Rank IC）"))
+    table = {"columns": ["前瞻期（交易日）", "Rank IC"], "rows": spec["table_rows"]}
+    extra = {
+        "half_life": spec["half_life"], "light_mode": spec["light_mode"],
+        "animation": spec["animation"], "points_count": spec["count"],
+        "risk_control_table": (payload.get("risk_table") or {}).get("table") or [],
+    }
+    opt = dict(spec["option"])
+    opt["title"] = {"text": "IC 衰减曲线（Rank IC 随前瞻期衰减）"}
+    return _finalize(block, block_id, table, "line", "IC 衰减曲线", opt, extra)
+
+
+def _risk_control_render(block, block_id: str) -> tuple[dict, dict]:
+    payload = block.payload or {}
+    rows_src = payload.get("rows") or (payload.get("risk_table") or {}).get("table") or []
+    if not rows_src:
+        raise ReportError("三级风控表块缺少 rows/table 数据", code="invalid_portfolio_block")
+    rows = [[r.get("stage_label", ""), r.get("name", ""), float(r.get("threshold") or 0.0),
+             round(float(r.get("actual") or 0.0), 6),
+             "触发" if r.get("triggered") else "未触发"] for r in rows_src[:50]]
+    table = {"columns": ["层级", "风控规则", "阈值", "实测值", "状态"], "rows": rows}
+    labels = [r[1][:10] for r in rows]
+    values = [r[3] for r in rows]
+    option = {
+        "title": {"text": "三级风控表（演示指标）"}, "tooltip": {},
+        "xAxis": {"type": "category", "data": labels}, "yAxis": {"type": "value"},
+        "series": [{"type": "bar", "name": "实测比率", "data": values}],
+    }
+    return _finalize(block, block_id, table, "bar", "三级风控表", option,
+                     {"simulation_only": True, "risk_rows": rows})
+
+
+_RENDERERS = {
+    "weights_pie": _pie_render, "turnover_compare": _turnover_render,
+    "drift_heatmap": _drift_render, "ic_decay": _ic_decay_render,
+    "risk_control": _risk_control_render,
+}
+
+
+def build_ic_research_blocks(ic_result: dict, risk_table: dict | None = None, *,
+                             animation: bool = True, max_points: int = 1000) -> list[dict]:
+    """把 IC 衰减曲线图与三级风控表打包为可进正式报告（G1–G5 审计）的 portfolio 块。"""
+    blocks = [{
+        "type": "portfolio", "view": "ic_decay", "title": "IC 衰减曲线（连续 T+1..T+10 Rank IC）",
+        "payload": {
+            "ic_result": ic_result, "animation": bool(animation), "max_points": int(max_points),
+            "risk_table": risk_table or {},
+        },
+    }]
+    if risk_table and (risk_table.get("table") or risk_table.get("rows")):
+        blocks.append({
+            "type": "portfolio", "view": "risk_control", "title": "三级风控表（事前/事中/事后）",
+            "payload": {"risk_table": risk_table, "rows": risk_table.get("table") or []},
+        })
+    return blocks
 
 
 def render_portfolio_block(block, block_id: str) -> tuple[dict, dict]:

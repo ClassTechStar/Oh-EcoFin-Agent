@@ -486,8 +486,21 @@ def _run_test_stage(df: pd.DataFrame, cfg: dict, start_i: int, end_i: int,
 # ---------- 一键工作流入口 ----------
 
 
+def resolve_effective_max_folds(*, settings=None, explicit_max_folds: int | None = None,
+                                config_max_folds: int = 4) -> int:
+    """合并显式上限、配置上限与 settings.quant.max_folds（low_end 下严格封顶为 2）。"""
+    raw = int(explicit_max_folds) if explicit_max_folds is not None else int(config_max_folds)
+    qcfg = getattr(settings, "quant", None) if settings is not None else None
+    if qcfg is not None:
+        raw = min(raw, int(getattr(qcfg, "max_folds", raw)))
+    if raw < 1:
+        raise ValueError(f"有效 max_folds 必须 ≥1，当前 {raw}")
+    return raw
+
+
 def run_qrun(config_path: str | Path, output_dir: str | Path, *, force: bool = False,
-             data_root: Path | None = None, max_folds: int | None = None) -> dict:
+             data_root: Path | None = None, max_folds: int | None = None,
+             settings=None) -> dict:
     """一键执行 dataset → train → trade → test 四段，输出三目录产物与含 DSR 的顶层 JSON。"""
     t0 = time.perf_counter()
     cfg = load_workflow_config(config_path, data_root=data_root)
@@ -502,9 +515,9 @@ def run_qrun(config_path: str | Path, output_dir: str | Path, *, force: bool = F
     if test_start >= n - 20 or trade_start >= trade_end - 10:
         raise ValueError(f"样本 {n} 行在隔离带 embargo={emb} 下不足以切分 train/trade/test 三段")
 
-    max_folds_eff = int(max_folds) if max_folds is not None else int(cfg["backtest"]["max_folds"])
-    if max_folds_eff < 1:
-        raise ValueError("max_folds 必须 ≥1")
+    max_folds_eff = resolve_effective_max_folds(
+        settings=settings, explicit_max_folds=max_folds,
+        config_max_folds=int(cfg["backtest"]["max_folds"]))
     fee_rate = float(cfg["backtest"]["fee_rate"])
 
     train_res = _run_train_stage(df, cfg, train_end, max_folds_eff, fee_rate, out / "train")
