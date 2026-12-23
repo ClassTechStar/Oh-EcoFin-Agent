@@ -17,7 +17,7 @@ class AuditStore:
         self.db = db
 
     def replace(self, report_id: str, evidence: list[dict], claims: list[dict],
-                events: list[dict]) -> None:
+                events: list[dict], trace_id: str = "") -> None:
         with self.db.tx() as conn:
             conn.execute("DELETE FROM evidence WHERE report_id=?", (report_id,))
             conn.execute("DELETE FROM number_claims WHERE report_id=?", (report_id,))
@@ -39,10 +39,10 @@ class AuditStore:
                   json.dumps(item["evidence_ids"], ensure_ascii=False),
                   int(item["passed"]), _now()) for item in claims])
             conn.executemany(
-                "INSERT INTO audit_events(report_id, level, gate, detail, created_at)"
-                " VALUES(?,?,?,?,?)",
+                "INSERT INTO audit_events(report_id, level, gate, detail, created_at, trace_id)"
+                " VALUES(?,?,?,?,?,?)",
                 [(report_id, event.get("level", "info"), event.get("gate", ""),
-                  event.get("detail", ""), _now()) for event in events])
+                  event.get("detail", ""), _now(), trace_id) for event in events])
 
     def get(self, report_id: str) -> dict:
         evidence = self.db.query(

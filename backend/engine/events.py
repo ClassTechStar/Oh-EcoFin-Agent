@@ -1,10 +1,11 @@
 """SSE v2 事件协议：会话级单调递增 id + 环形缓冲重放。
 
 事件类型：
-  message_delta / thinking_delta / tool_call / chart /
+  message_delta / thinking_delta / tool_call / chart / sources /
   ask_user / run_state / budget / done / error / ping
 
 M6 约定：`done` 是唯一终态（一次 run 恰一个）；`error`/`budget` 是过程事件。
+第二轮 §9.3：每条回答在 `done` 前发且只发一次 `sources`（本轮证据 id、可展示标签与引用编号）。
 """
 
 from __future__ import annotations
@@ -117,6 +118,170 @@ class StreamHub:
         if session_id not in self._streams:
             self._streams[session_id] = SessionStream(session_id, self.buffer_size)
         return self._streams[session_id]
+
+
+# ---------- sources 事件（第二轮 §9.3） ----------
+
+SOURCES_TITLE = "来源（本次用到的证据清单）"
+_EVIDENCE_ID_KEYS = ("evidence_id", "result_hash", "dataset_sha256", "sha256", "sql_hash")
+_MAX_SOURCES = 200
+
+
+def _dedup_strings(values, limit: int = _MAX_SOURCES) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for value in values or []:
+        s = str(value or "").strip()[:160]
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+            if len(out) >= limit:
+                break
+    return out
+
+
+def extract_evidence_ids(value, *, _depth: int = 0) -> list[str]:
+    """从服务端工具结果对象中提取已登记证据 id（参数化顺序去重，纯函数）。"""
+    if _depth > 8:
+        return []
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in _EVIDENCE_ID_KEYS and isinstance(item, (str, int)) and not isinstance(item, bool):
+                s = str(item).strip()
+                if s:
+                    found.append(s)
+            else:
+                found.extend(extract_evidence_ids(item, _depth=_depth + 1))
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            found.extend(extract_evidence_ids(item, _depth=_depth + 1))
+    return _dedup_strings(found)
+
+
+def _default_label(eid: str) -> str:
+    if eid.startswith("digest:"):
+        return f"本轮工具观察摘要（{eid[7:23]}）"
+    if len(eid) >= 32:
+        return f"工具证据哈希 {eid[:12]}…"
+    return f"证据 {eid[:32]}"
+
+
+def _clean_label(text, fallback: str) -> str:
+    label = " ".join(str(text or "").split())[:120]
+    return label or fallback
+
+
+def build_sources_payload(evidence_ids, *, evidence_items: list[dict] | None = None,
+                          citations: list[dict] | None = None, run_id: str = "") -> dict:
+    """构造 sources 事件载荷。
+
+    安全边界：evidence_ids 只能由服务端运行期证据账本/工具结果传入，绝不接受客户端伪造；
+    所有字符串经 json.dumps 序列化（换行被转义，不会破坏 SSE data 帧结构）。
+    """
+    ids = _dedup_strings(evidence_ids)
+    by_id = {str(it.get("id")): it for it in (evidence_items or []) if isinstance(it, dict)}
+    items = []
+    for index, eid in enumerate(ids, start=1):
+        meta = by_id.get(eid) or {}
+        items.append({
+            "id": eid, "n": index,
+            "label": _clean_label(meta.get("label"), _default_label(eid)),
+            "tool": str(meta.get("tool") or "")[:64],
+        })
+    citation_numbers = [int(c["n"]) for c in (citations or [])
+                        if isinstance(c, dict) and isinstance(c.get("n"), int)
+                        and not isinstance(c.get("n"), bool)]
+    return {
+        "type": "sources",
+        "title": SOURCES_TITLE,
+        "run_id": str(run_id or ""),
+        "evidence_ids": ids,
+        "labels": [it["label"] for it in items],
+        "citation_numbers": citation_numbers,
+        "sources": items,
+        "items": items,
+        "count": len(ids),
+        "empty": len(ids) == 0,
+        "empty_note": "" if ids else "本次回答未产生可核验工具证据（纯文本作答、未调用工具或异常提前结束）。",
+    }
+
+
+class SourcesTracker:
+    """单轮 ReAct 证据来源收集器：register_ids 决定集合，note_label 只补充标签。"""
+
+    def __init__(self, run_id: str = ""):
+        self.run_id = run_id
+        self._ids: list[str] = []
+        self._seen: set[str] = set()
+        self._labels: dict[str, str] = {}
+        self._tools: dict[str, str] = {}
+
+    def register_ids(self, ids) -> None:
+        for eid in _dedup_strings(ids):
+            if eid not in self._seen:
+                self._seen.add(eid)
+                self._ids.append(eid)
+
+    def note_label(self, evidence_id: str, label: str, tool: str = "") -> None:
+        key = str(evidence_id or "").strip()
+        if key:
+            self._labels.setdefault(key, _clean_label(label, ""))
+            if tool:
+                self._tools.setdefault(key, str(tool)[:64])
+
+    def annotate_tool_result(self, tool_name: str, result: dict) -> None:
+        """只为工具结果中的哈希登记展示标签（不扩大证据 id 集合）。"""
+        summary = _clean_label(
+            (result or {}).get("summary") or (result or {}).get("title")
+            or (result or {}).get("symbol"), "确定性工具返回")
+        for eid in extract_evidence_ids(result):
+            self.note_label(eid, f"{tool_name} · {summary[:60]}", tool_name)
+
+    def ids(self) -> list[str]:
+        return list(self._ids)
+
+    def items(self) -> list[dict]:
+        return [{"id": eid, "label": self._labels.get(eid) or _default_label(eid),
+                 "tool": self._tools.get(eid, "")} for eid in self._ids]
+
+    def payload(self, *, citations: list[dict] | None = None) -> dict:
+        return build_sources_payload(self.ids(), evidence_items=self.items(),
+                                     citations=citations, run_id=self.run_id)
+
+
+class TurnSourcesGuard:
+    """HTTP SSE 流转发守卫：保证每条回答 done 前 sources 恰一次。
+
+    - 若引擎已发 sources：原样转发首个、丢弃同轮重复 sources；
+    - 若 done 到达时本守卫尚未转发 sources（辩论、异常守卫等路径）：先用本轮 done
+      已登记 evidence_ids（或明确空列表）发布并转发 sources，再转发 done。
+    """
+
+    def __init__(self, stream: SessionStream):
+        self.stream = stream
+        self.sources_sent = False
+
+    def before_event(self, ev: SSEEvent) -> list[SSEEvent]:
+        if ev.event == "sources":
+            if self.sources_sent:
+                return []
+            self.sources_sent = True
+            return [ev]
+        if ev.event == "done" and not self.sources_sent:
+            self.sources_sent = True
+            ids = ev.payload.get("evidence_ids")
+            id_list = ids if isinstance(ids, list) else []
+            report = ev.payload.get("final_report")
+            citations = report.get("citations") if isinstance(report, dict) else None
+            if citations is None:
+                citations = ev.payload.get("citations")
+            payload = build_sources_payload(
+                id_list, citations=citations if isinstance(citations, list) else [],
+                run_id=str(ev.payload.get("run_id") or ""))
+            src_ev = self.stream.publish("sources", payload)
+            return [src_ev, ev]
+        return [ev]
 
 
 def make_event(event: str, **payload) -> tuple[str, dict]:

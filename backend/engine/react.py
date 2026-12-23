@@ -25,9 +25,16 @@ from dataclasses import dataclass, field
 
 from backend.engine.askuser import AskUserManager
 from backend.engine.compactor import pack as compact_result
-from backend.engine.context import fit_context
-from backend.engine.events import SessionStream
+from backend.engine.context import (
+    fit_context,
+    fit_tagged_context,
+    strip_internal_tags,
+    tag_context_sources,
+)
+from backend.engine.events import SessionStream, SourcesTracker, build_sources_payload
 from backend.engine.gateway import LLMGateway, RecoverableLLMError
+from backend.engine.hooks import HookRegistry
+from backend.engine.memory_layers import LayeredMemory
 from backend.engine.prompts import DISCLAIMER, SYSTEM_PROMPT
 from backend.engine.run_state import (
     TERMINAL_STATES,
@@ -39,6 +46,13 @@ from backend.engine.runs import RunStore
 from backend.engine.tool_calls import ToolCallStore
 from backend.memory.summarize import TOKENS_PER_CHAR, estimate_tokens
 from backend.tools.registry import ToolRegistry
+from backend.trace import (
+    AgentMessageStore,
+    current_trace_id,
+    make_payload_ref,
+    new_trace_id,
+    trace_context,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +93,8 @@ class ChatTask:
     last_self_critique: str = ""                        # 上次过程教训注入（L2 进化）
     #: 逐步确认模式（方案 §6.1，默认关）：每轮工具结束后暂停，等「继续 / 停止并出阶段小结」
     step_mode: bool = False
+    #: 请求级 trace_id（第二轮 §10）：由 /api/chat 注入，贯穿 run/工具/消息/报告/审计
+    trace_id: str = ""
 
 
 @dataclass
@@ -100,6 +116,8 @@ class _TurnState:
     total_rounds: int = 0
     #: 本轮工具摘要（逐步确认暂停卡展示：工具调用 + 取到的数字/来源摘要）
     round_tools: list[dict] = field(default_factory=list)
+    #: 本轮证据来源收集器（第二轮 §9.3：done 前恰发一次 sources）
+    sources_tracker: SourcesTracker | None = None
 
 
 #: plan 事件生成（economy，1 次调用，≤3 步 ≤100 token）
@@ -150,7 +168,9 @@ class ReActEngine:
                  plan_enabled: bool = True,
                  self_critique_enabled: bool = True,
                  research_store=None,
-                 on_round=None):
+                 on_round=None,
+                 message_store=None,
+                 hooks: HookRegistry | None = None):
         self.gw = gateway
         self.registry = registry
         self.ask_manager = ask_manager
@@ -162,12 +182,24 @@ class ReActEngine:
         self.research_store = research_store
         self.on_round = on_round
         self._last_report: dict | None = None
+        self._run_sources: dict[str, SourcesTracker] = {}
+        self.message_store = message_store
+        self.hooks = hooks or HookRegistry()
+        self.last_active_context: dict | None = None
 
     # ---------- 主循环 ----------
 
     async def run(self, task: ChatTask, stream: SessionStream) -> dict:
-        """执行一次完整会话轮；返回 done payload（同时发且只发一次 done 事件）。"""
+        """执行一次完整会话轮（在独立 trace_context 内运行，子任务/工具继承且不串号）。"""
+        trace_id = task.trace_id or current_trace_id() or new_trace_id()
+        with trace_context(trace_id):
+            return await self._run_traced(task, stream, trace_id)
+
+    async def _run_traced(self, task: ChatTask, stream: SessionStream,
+                         trace_id: str) -> dict:
+        """返回 done payload（同时发且只发一次 done 事件）。"""
         run = AgentRun.create(task.session_id, task.mode)
+        run.trace_id = trace_id  # AgentRun 非 slots dataclass，供 RunStore.start 读取
         if self.run_store is not None:
             try:
                 self.run_store.start(run)
@@ -188,6 +220,9 @@ class ReActEngine:
             },
             charts_emitted=[],
         )
+        tracker = SourcesTracker(run_id=run.run_id)
+        state.sources_tracker = tracker
+        self._run_sources[run.run_id] = tracker
         self._last_report: dict | None = None
         start_round = self._restore_research_session(state, task)
 
@@ -234,6 +269,7 @@ class ReActEngine:
                 charts=state.charts_emitted, truncated=True,
                 context_tokens=state.last_context_tokens)
         finally:
+            self._run_sources.pop(run.run_id, None)
             if self.run_store is not None:
                 critique = ""
                 # L2 自我批评：仅自然作答（stop_reason=answer）的 run 产出过程教训
@@ -251,6 +287,7 @@ class ReActEngine:
                     self.research_store.set_status(task.session_id, status)
                 except Exception:
                     logger.exception("研究会话状态落盘失败")
+            await self._hook_run_end(run, task, state)
 
     # ---------- ReAct 状态机 handler ----------
 
@@ -307,9 +344,10 @@ class ReActEngine:
     async def _call_model(self, state: _TurnState):
         """调用主模型；模型不可用/熔断等异常转为终态 payload。"""
         run, stream = state.run, state.stream
+        self._record_active_context(state)
         try:
             resp = await self.gw.chat(
-                state.messages, tools=self.registry.schemas(),
+                strip_internal_tags(state.messages), tools=self.registry.schemas(),
                 stream_cb=self._stream_cb(stream),
                 session_id=state.task.session_id, role=f"react:{state.task.mode}",
             )
@@ -384,6 +422,8 @@ class ReActEngine:
         if new_ids:
             state.evidence_ids.update(new_ids)
             state.empty_rounds = 0
+            if state.sources_tracker is not None:
+                state.sources_tracker.register_ids(sorted(new_ids))
         else:
             state.empty_rounds += 1
 
@@ -713,8 +753,7 @@ class ReActEngine:
             "disclaimer": DISCLAIMER,
             "prompt_tokens_est": context_tokens,
         }
-        run.done_payload = payload
-        self._emit(stream, "done", payload)
+        self._emit_terminal_with_sources(run, stream, payload)
         return payload
 
     def _wrap_up(self, last_text: str) -> str:
@@ -727,14 +766,68 @@ class ReActEngine:
     def _assemble(self, task: ChatTask) -> list[dict]:
         messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
         if task.history_block:
-            messages.append({"role": "system", "content": task.history_block})
+            messages.append({"role": "system", "content": task.history_block, "layer": "memory"})
         # L2 进化注入：上次同类任务的过程教训（self_critique，与决策记忆同构）
         if task.last_self_critique:
             messages.append({"role": "system", "content":
                              f"上次同类任务的过程教训（self_critique）：{task.last_self_critique}"})
         messages.extend(task.history)
         messages.append({"role": "user", "content": task.user_message})
-        return messages
+        return tag_context_sources(messages)
+
+    def build_layered_memory(self, task: ChatTask) -> LayeredMemory:
+        """为一次任务构建三层记忆容器：session 来自对话史、memory 来自跨会话记忆注入块。"""
+        mem = LayeredMemory(session_id=task.session_id, token_budget=self.budget.context_tokens,
+                            keep_recent_messages=self.budget.keep_recent_messages)
+        mem.extend_session(strip_internal_tags(task.history or []))
+        if task.history_block:
+            mem.set_memory([{"id": "history_block", "text": task.history_block}])
+        return mem
+
+    def _record_active_context(self, state: _TurnState) -> None:
+        fit = fit_tagged_context(
+            state.messages, context_tokens=self.budget.context_tokens,
+            tool_result_tokens=self.budget.tool_result_tokens,
+            keep_recent_messages=self.budget.keep_recent_messages)
+        self.last_active_context = {
+            "run_id": state.run.run_id,
+            "trace_id": str(getattr(state.run, "trace_id", "") or ""),
+            "messages": fit.messages,
+            "context_tokens": fit.used_after,
+            "token_budget": self.budget.context_tokens,
+            "all_tagged": all(m.get("source") in ("session", "memory", "tool")
+                              for m in fit.messages),
+            "source_counts": {tag: sum(1 for m in fit.messages if m["source"] == tag)
+                              for tag in ("session", "memory", "tool")},
+        }
+
+    async def _emit_hooks_safe(self, event: str, payload: dict) -> None:
+        try:
+            await self.hooks.emit(event, payload)
+        except Exception:
+            logger.warning("hooks 执行被隔离（忽略异常）", exc_info=True)
+
+    async def _hook_tool_event(self, event: str, task: ChatTask, run, tool_name: str,
+                               raw_args: str, allowed: bool,
+                               result: dict | None = None) -> None:
+        payload = {
+            "event": event, "run_id": run.run_id, "trace_id": str(getattr(run, "trace_id", "") or ""),
+            "session_id": task.session_id, "tool_name": tool_name, "tool": tool_name,
+            "arguments": raw_args, "args_text": raw_args, "allowed_side_effects": bool(allowed),
+        }
+        if result is not None:
+            payload["result_ok"] = bool(result.get("ok"))
+            payload["result"] = {k: v for k, v in result.items() if k in ("ok", "summary", "result_hash", "error", "source", "symbol", "price")}
+        await self._emit_hooks_safe(event, payload)
+
+    async def _hook_run_end(self, run, task: ChatTask, state: _TurnState) -> None:
+        await self._emit_hooks_safe("on_run_end", {
+            "event": "on_run_end", "run_id": run.run_id,
+            "trace_id": str(getattr(run, "trace_id", "") or ""),
+            "session_id": task.session_id, "state": run.state.value,
+            "stop_reason": run.stop_reason, "rounds": run.rounds,
+            "tool_stats": dict(state.tool_stats), "cost_cents": state.usage["cost_cents"],
+        })
 
     def _stream_cb(self, stream: SessionStream):
         async def cb(channel: str, delta: str) -> None:
@@ -743,6 +836,70 @@ class ReActEngine:
 
     def _emit(self, stream: SessionStream, event: str, payload: dict) -> None:
         stream.publish(event, payload)
+
+    def _annotate_sources(self, run_id: str, tool_name: str, result: dict) -> None:
+        tracker = self._run_sources.get(run_id)
+        if tracker is not None:
+            tracker.annotate_tool_result(tool_name, result)
+
+    def _emit_terminal_with_sources(self, run: AgentRun, stream: SessionStream,
+                                    payload: dict) -> None:
+        """终态收口：先发且只发一次 sources，再发唯一 done（两者 evidence_ids 一致）。"""
+        tracker = self._run_sources.pop(run.run_id, None)
+        report = payload.get("final_report")
+        citations = report.get("citations") if isinstance(report, dict) else None
+        src_payload = (tracker.payload(citations=citations)
+                       if tracker is not None
+                       else build_sources_payload([], citations=citations, run_id=run.run_id))
+        payload["evidence_ids"] = list(src_payload["evidence_ids"])
+        run.done_payload = payload
+        tid = str(getattr(run, "trace_id", "") or current_trace_id() or "")
+        self._append_trace_envelope(tid, "orchestrator", "user", "result",
+                                    f"run://{run.run_id}")
+        self._emit(stream, "sources", src_payload)
+        self._emit(stream, "done", payload)
+
+    def _messages_store(self) -> AgentMessageStore | None:
+        if self.message_store is not None:
+            return self.message_store
+        db = getattr(self.run_store, "db", None)
+        if db is not None:
+            self.message_store = AgentMessageStore(db)
+        return self.message_store
+
+    def _append_trace_envelope(self, trace_id: str, sender: str, recipient: str,
+                               msg_type: str, payload_ref: str) -> None:
+        store = self._messages_store()
+        if store is None or not trace_id:
+            return
+        try:
+            store.append(trace_id=trace_id, sender=sender, recipient=recipient,
+                         msg_type=msg_type, payload_ref=payload_ref)
+        except Exception:
+            logger.warning("ACP 消息信封落库失败（忽略）", exc_info=True)
+
+    def _record_tool_io(self, run, session_id: str, tool_name: str, raw_args: str,
+                        result: dict, ms: int) -> None:
+        tc_id: int | None = None
+        trace_id = str(getattr(run, "trace_id", "") or current_trace_id() or "")
+        if self.tool_store is not None:
+            try:
+                tc_id = self.tool_store.record(
+                    session_id, tool_name, raw_args, result, ms,
+                    bool(result.get("ok")), bool(result.get("cached")), trace_id=trace_id)
+            except Exception:
+                logger.exception("工具原始结果落库失败")
+        if trace_id:
+            ref = f"tool_call://{tc_id}" if tc_id else make_payload_ref(
+                "tool_call", {"tool": tool_name})
+            self._append_trace_envelope(trace_id, "orchestrator", f"tool:{tool_name}",
+                                        "request", ref)
+            self._append_trace_envelope(trace_id, f"tool:{tool_name}", "orchestrator",
+                                        "result", ref)
+            report_id = str((result or {}).get("report_id") or "")
+            if report_id:
+                self._append_trace_envelope(trace_id, f"tool:{tool_name}",
+                                            "report_service", "result", f"report://{report_id}")
 
     # ---------- 工具调度 ----------
 
@@ -786,6 +943,7 @@ class ReActEngine:
             t0 = time.perf_counter()
             spec = self.registry.get(tc.name)
             allow = self._allow_side_effect(tc.name, task.user_message)
+            await self._hook_tool_event("on_tool_before", task, run, tc.name, tc.arguments, allow)
             self._emit(stream, "tool_call", {
                 "id": tc.id, "name": tc.name, "status": "start",
                 "args": tc.arguments,
@@ -804,13 +962,7 @@ class ReActEngine:
                     result = result2
 
             ms = int((time.perf_counter() - t0) * 1000)
-            if self.tool_store is not None:
-                try:
-                    self.tool_store.record(
-                        task.session_id, tc.name, tc.arguments, result, ms,
-                        bool(result.get("ok")), bool(result.get("cached")))
-                except Exception:
-                    logger.exception("工具原始结果落库失败")
+            self._record_tool_io(run, task.session_id, tc.name, tc.arguments, result, ms)
             run.tool_calls += 1
             tool_stats["calls"] += 1
             tool_stats["ms_total"] += ms
@@ -831,6 +983,8 @@ class ReActEngine:
             # ④ 结构化输出：报告以工具调用形式提交
             if tc.name == "submit_research_report" and result.get("ok"):
                 self._last_report = result.get("report")
+            self._annotate_sources(run.run_id, tc.name, result)
+            await self._hook_tool_event("on_tool_after", task, run, tc.name, tc.arguments, allow, result)
             compact = compact_result(tc.name, result)
             content = json.dumps(compact, ensure_ascii=False, default=str)
             tokens = estimate_tokens(content)
@@ -862,7 +1016,7 @@ class ReActEngine:
             results.extend(await asyncio.gather(*[run_one(tc) for tc in parallel]))
         for tc in serial:  # 搜索/写操作串行防限速与并发副作用
             results.append(await run_one(tc))
-        messages.extend(results)
+        messages.extend(tag_context_sources(results))
 
         if (tool_stats["tokens"] > self.budget.total_tool_tokens
                 and not tool_stats.get("budget_notified")):

@@ -14,6 +14,7 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 
 from backend.audit.evidence import build_evidence
+from backend.audit.models import persist_audit_with_trace
 from backend.audit.numbers import claim_candidates, extract_claims
 from backend.audit.store import AuditStore
 from backend.config import Settings
@@ -70,6 +71,13 @@ def _source_problems_for_block(block: dict, check_extraction) -> list[str]:
     if kind == "portfolio":
         return _portfolio_source_problems(block)
     return []
+
+
+def review_report_compliance(spec: dict) -> dict:
+    """报告收益表述合规复核入口（供审计 trace 元数据与外部合规检查调用，独立于 G1–G5 门禁）。"""
+    from backend.quant.compliance import scan_report_return_promises
+
+    return scan_report_return_promises(spec)
 
 
 class AuditService:
@@ -214,8 +222,8 @@ class AuditService:
             "evidence_truncated": evidence_truncated,
             "claims_truncated": claims_truncated,
         }
-        self.store.replace(report_id, evidence, claims, violations[:500])
-        return audit
+        return persist_audit_with_trace(self.store, audit, spec, evidence, claims,
+                                        violations[:500], report_id)
 
     def get(self, report_id: str) -> dict:
         data = self.store.get(report_id)

@@ -84,6 +84,27 @@ class DebateState:
     risk: dict = field(default_factory=lambda: {
         "supported": [], "unsupported": [], "concerns": []})
     report: dict = field(default_factory=dict)
+    #: 规则基线先行产物（第二轮 §10）：rule_metrics 提供时填充，随后注入 AI 复核阶段
+    rule_baseline: dict | None = None
+    baseline_consensus: dict | None = None
+    bl_views: dict | None = None
+
+
+def _initial_rule_baseline(symbols: list[str], rule_metrics: dict | None,
+                           rule_evidence_ids=None) -> tuple:
+    from backend.engine.rule_baseline import (
+        compute_rule_baseline,
+        consensus_to_bl_views,
+        four_agent_consensus,
+    )
+
+    if not rule_metrics:
+        return None, None, None
+    sym = symbols[0] if symbols else ""
+    baseline = compute_rule_baseline(rule_metrics, rule_evidence_ids, symbol=sym)
+    consensus = four_agent_consensus(baseline, symbol=sym)
+    bl_views = consensus_to_bl_views(consensus, symbols or [sym], origin="rule_baseline")
+    return baseline, consensus, bl_views
 
 
 class DebateOrchestrator:
@@ -560,6 +581,32 @@ class DebateOrchestrator:
             "verification_note": verification_note,
         }
 
+    @staticmethod
+    def _prepend_baseline_to_datapack(state: DebateState) -> None:
+        from backend.engine.rule_baseline import rule_baseline_prompt_block
+
+        if state.rule_baseline:
+            state.dp_text = rule_baseline_prompt_block(state.rule_baseline) + "\n\n" + state.dp_text
+
+    @staticmethod
+    def _baseline_result_extra(state: DebateState) -> dict:
+        if not state.rule_baseline:
+            return {}
+        return {
+            "rule_baseline": state.rule_baseline,
+            "baseline_consensus": state.baseline_consensus,
+            "bl_views": state.bl_views,
+        }
+
+    @staticmethod
+    async def rule_baseline_review(metrics: dict, evidence_ids=None, *,
+                                   gateway=None, symbol: str = "", session_id: str = "") -> dict:
+        """规则基线先行 → AI 复核补充（无密钥返回完整基线并标 ai_review.executed=false）。"""
+        from backend.engine.rule_baseline import run_rule_baseline_review
+
+        return await run_rule_baseline_review(
+            metrics, evidence_ids, gateway, symbol=symbol, session_id=session_id)
+
     def _build_result(self, state: DebateState, quality: dict,
                       verification_required: bool) -> dict:
         ctx = state.context
@@ -591,6 +638,7 @@ class DebateOrchestrator:
             "raw_tool_results": state.raw_results,
             "latency_ms": int((time.perf_counter() - state.started_at) * 1000),
             "disclaimer": DISCLAIMER,
+            **self._baseline_result_extra(state),
         }
 
     @staticmethod
@@ -619,7 +667,8 @@ class DebateOrchestrator:
     async def run(self, session_id: str, symbols: list[str],
                   user_question: str, stream: SessionStream | None = None,
                   *, resume_datapack: str | None = None,
-                  history_block: str = "") -> dict:
+                  history_block: str = "", rule_metrics: dict | None = None,
+                  rule_evidence_ids=None) -> dict:
         """辩论主入口：按 分析师 → 多空 → 风控 → 综合 四阶段顺序驱动状态机。
 
         resume_datapack：checkpoint 续跑——Step 2/3 失败时从已固化的 DataPack 重试，
@@ -627,13 +676,17 @@ class DebateOrchestrator:
         history_block：同标的已结算归因教训，注入分析师/多空/风控/CIO 角色 prompt；
         为空时各角色 prompt 与无记忆版本完全一致。
         """
+        baseline, consensus, bl_views = _initial_rule_baseline(
+            symbols, rule_metrics, rule_evidence_ids)
         state = DebateState(
             session_id=session_id, symbols=symbols, user_question=user_question,
             stream=stream, resume_datapack=resume_datapack,
             history_block=history_block,
             resumed=bool((resume_datapack or "").strip()),
+            rule_baseline=baseline, baseline_consensus=consensus, bl_views=bl_views,
         )
         await self._stage_evidence(state)
+        self._prepend_baseline_to_datapack(state)
         await self._stage_debate(state)
         await self._stage_risk(state)
         await self._stage_synthesis(state)

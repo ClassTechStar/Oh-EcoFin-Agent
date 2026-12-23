@@ -1,0 +1,34 @@
+{
+  "schema_version": "round2-s5-active-skill/v1",
+  "active_version": "v1",
+  "active_file": "v1.md",
+  "active_sha256": "55013f14ff3bd4522e8624b71e5318f038b6993e091146cb38eb0112efc91782",
+  "versions": {
+    "v1": {
+      "version": "v1",
+      "file": "v1.md",
+      "sha256": "55013f14ff3bd4522e8624b71e5318f038b6993e091146cb38eb0112efc91782",
+      "archive_file": "v1_55013f14ff3b.md",
+      "status": "baseline",
+      "approved_by": "system"
+    }
+  },
+  "history": [
+    {
+      "version": "v1",
+      "sha256": "55013f14ff3bd4522e8624b71e5318f038b6993e091146cb38eb0112efc91782",
+      "event": "init",
+      "actor": "system"
+    }
+  ],
+  "audit_log": [
+    {
+      "created_at": "2026-12-23 19:18:51",
+      "event": "init",
+      "ok": true,
+      "version": "v1",
+      "actor": "system",
+      "sha256": "55013f14ff3bd4522e8624b71e5318f038b6993e091146cb38eb0112efc91782"
+    }
+  ]
+}

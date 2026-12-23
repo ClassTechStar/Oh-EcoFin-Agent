@@ -51,6 +51,8 @@ memory:
   summarize_trigger_tokens: 20000
   summarize_trigger_rounds: 20
   keep_recent_rounds: 6
+  retrieval_mode: lexical_rag   # 第二轮 §9.2：none | full_history | lexical_rag（兼容 lexical 别名）
+  retrieval_top_k: 4            # lexical_rag 默认只取 top-4（1–20）
 
 app:
   demo_mode: false          # DEMO_MODE=1 答辩离线兜底，数据层读冻结卡带

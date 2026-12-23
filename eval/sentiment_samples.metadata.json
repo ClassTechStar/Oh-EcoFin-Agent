@@ -1,0 +1,218 @@
+{
+  "schema_version": "1.0",
+  "count": 100,
+  "label_values": [
+    "positive",
+    "negative",
+    "neutral"
+  ],
+  "label_rule_version": "dual_rule_review_v1.1.0",
+  "labeling_protocol": "双独立规则审阅器等价复核：Reviewer A（事件极性短语规则）与 Reviewer B（语气线索与转折感知规则）独立判定；仅两者一致给 positive/negative，分歧或正负信号交织歧义句一律显式标 neutral。如实说明：本标注为确定性双规则复核协议生成，不冒称外部真人众包标注，也不使用被评测词典基线自身打金样。",
+  "labeling_honesty_note": "deterministic_dual_rule_review_not_crowdsourced_human",
+  "deidentification_version": "deid_v1.0.0",
+  "deidentification_rules": [
+    "url_http_https_www_stripped",
+    "email_address_stripped",
+    "mobile_11_digit_stripped",
+    "landline_number_stripped",
+    "id_card_18_digit_stripped",
+    "author_editor_reporter_signature_stripped",
+    "source_parenthetical_stripped",
+    "wechat_id_stripped",
+    "private_individual_tax_or_personal_dispute_candidates_excluded",
+    "named_individual_commentator_attribution_candidates_excluded",
+    "editorial_guide_brackets_stripped_and_title_brackets_normalized",
+    "whitespace_and_empty_brackets_normalized"
+  ],
+  "public_sources": [
+    {
+      "name": "东方财富网公开财经要闻 JSON 接口",
+      "endpoint_template": "https://np-listapi.eastmoney.com/comm/web/getNewsByColumns?client=web&biz=web_news_col&column=350&order=1&needInteractData=0&page_index={page}&page_size=100&req_trace=1766480000000"
+    },
+    {
+      "name": "新浪财经公开滚动新闻 JSON 接口（财经频道 lid=2516）",
+      "endpoint_template": "https://feed.mix.sina.com.cn/api/roll/get?pageid=153&lid=2516&num=100&page={page}"
+    },
+    {
+      "name": "东方财富网公开 7x24 财经快讯 JSON 接口（fastColumn=102）",
+      "endpoint_template": "https://np-weblist.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd={sort_end}&pageSize=100&req_trace=1766480000001"
+    }
+  ],
+  "fetched_at": "2026-12-23T12:23:54.493708+00:00",
+  "http_trace": [
+    {
+      "url": "https://np-listapi.eastmoney.com/comm/web/getNewsByColumns?client=web&biz=web_news_col&column=350&order=1&needInteractData=0&page_index=1&page_size=100&req_trace=1766480000000",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 81103,
+      "ok": true,
+      "body_sha256": "f5f6960cd45a23b659cfdbd6c91996630e4a1df5494660cfcef6ef7174944a49",
+      "source_name": "东方财富网公开财经要闻 JSON 接口",
+      "items_in_page": 100
+    },
+    {
+      "url": "https://np-listapi.eastmoney.com/comm/web/getNewsByColumns?client=web&biz=web_news_col&column=350&order=1&needInteractData=0&page_index=2&page_size=100&req_trace=1766480000000",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 81527,
+      "ok": true,
+      "body_sha256": "5390477f69947da129cbec479346f76d7c39233423c5cd3f5e20e1b8ec86c9ac",
+      "source_name": "东方财富网公开财经要闻 JSON 接口",
+      "items_in_page": 100
+    },
+    {
+      "url": "https://np-listapi.eastmoney.com/comm/web/getNewsByColumns?client=web&biz=web_news_col&column=350&order=1&needInteractData=0&page_index=3&page_size=100&req_trace=1766480000000",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 81870,
+      "ok": true,
+      "body_sha256": "c9e6fce73a297dc036ecdcfbc56a1c9240e276984537a591c7d91952d7461ff9",
+      "source_name": "东方财富网公开财经要闻 JSON 接口",
+      "items_in_page": 100
+    },
+    {
+      "url": "https://np-listapi.eastmoney.com/comm/web/getNewsByColumns?client=web&biz=web_news_col&column=350&order=1&needInteractData=0&page_index=4&page_size=100&req_trace=1766480000000",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 82397,
+      "ok": true,
+      "body_sha256": "39b546d67cea96626391ec1919c3f268a9c0abd7032084d26ba5beda372bb1cf",
+      "source_name": "东方财富网公开财经要闻 JSON 接口",
+      "items_in_page": 100
+    },
+    {
+      "url": "https://np-listapi.eastmoney.com/comm/web/getNewsByColumns?client=web&biz=web_news_col&column=350&order=1&needInteractData=0&page_index=5&page_size=100&req_trace=1766480000000",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 78662,
+      "ok": true,
+      "body_sha256": "15f1711cb42ac04a091238c4d3ddffdf731e7e6c972b8e4c5d45a3ca8163269c",
+      "source_name": "东方财富网公开财经要闻 JSON 接口",
+      "items_in_page": 100
+    },
+    {
+      "url": "https://np-listapi.eastmoney.com/comm/web/getNewsByColumns?client=web&biz=web_news_col&column=350&order=1&needInteractData=0&page_index=6&page_size=100&req_trace=1766480000000",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 81329,
+      "ok": true,
+      "body_sha256": "771711cad2dd40f403f30ee8c2c0f578d0723d5ada57b8aa727550f99c1ae38a",
+      "source_name": "东方财富网公开财经要闻 JSON 接口",
+      "items_in_page": 100
+    },
+    {
+      "url": "https://feed.mix.sina.com.cn/api/roll/get?pageid=153&lid=2516&num=100&page=1",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 104068,
+      "ok": true,
+      "body_sha256": "81143ef6526dfa77152e4520662b19a9fb94707143bf4daddf9e8582a4371a7a",
+      "source_name": "新浪财经公开滚动新闻 JSON 接口（财经频道 lid=2516）",
+      "items_in_page": 50
+    },
+    {
+      "url": "https://feed.mix.sina.com.cn/api/roll/get?pageid=153&lid=2516&num=100&page=2",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 100114,
+      "ok": true,
+      "body_sha256": "3db510040d54d2ba9cbb219a40ce386f7e9b4f0fe5ed5c784b3410d98f469938",
+      "source_name": "新浪财经公开滚动新闻 JSON 接口（财经频道 lid=2516）",
+      "items_in_page": 50
+    },
+    {
+      "url": "https://feed.mix.sina.com.cn/api/roll/get?pageid=153&lid=2516&num=100&page=3",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 100151,
+      "ok": true,
+      "body_sha256": "38e106e58a953e8beb4dc44bda1d215c6af5f98c9f36d5bafb291250b92dbaf6",
+      "source_name": "新浪财经公开滚动新闻 JSON 接口（财经频道 lid=2516）",
+      "items_in_page": 50
+    },
+    {
+      "url": "https://np-weblist.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd=&pageSize=100&req_trace=1766480000001",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 62061,
+      "ok": true,
+      "body_sha256": "e35d4f657fd3fa592efb822912c6192a770b8a7e50884005a5ab2e568e99bd2a",
+      "source_name": "东方财富网公开 7x24 财经快讯 JSON 接口（fastColumn=102）",
+      "items_in_page": 100
+    },
+    {
+      "url": "https://np-weblist.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd=1798019449078678&pageSize=100&req_trace=1766480000001",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 58683,
+      "ok": true,
+      "body_sha256": "7de6d462f9ef1f9597e355ed02152402a318139901e0c0032d58679ea354126f",
+      "source_name": "东方财富网公开 7x24 财经快讯 JSON 接口（fastColumn=102）",
+      "items_in_page": 100
+    },
+    {
+      "url": "https://np-weblist.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd=1798011660083373&pageSize=100&req_trace=1766480000001",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 60121,
+      "ok": true,
+      "body_sha256": "752592dd48a184a89e2375ecd111f9d7c94b3418f4d735833fecea372072821b",
+      "source_name": "东方财富网公开 7x24 财经快讯 JSON 接口（fastColumn=102）",
+      "items_in_page": 100
+    },
+    {
+      "url": "https://np-weblist.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd=1798003932013829&pageSize=100&req_trace=1766480000001",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 65842,
+      "ok": true,
+      "body_sha256": "8621ffde3b41f8209b1691a9b29da6e8611ebe7f9527393c563e3899d96f437d",
+      "source_name": "东方财富网公开 7x24 财经快讯 JSON 接口（fastColumn=102）",
+      "items_in_page": 100
+    },
+    {
+      "url": "https://np-weblist.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd=1797994583067395&pageSize=100&req_trace=1766480000001",
+      "timeout_seconds": 10.0,
+      "max_bytes": 5242880,
+      "http_status": 200,
+      "bytes_read": 56431,
+      "ok": true,
+      "body_sha256": "5dd84665e90a1b7caa68dceccdcdd0aeaab10deede99daade37aba7302f72517",
+      "source_name": "东方财富网公开 7x24 财经快讯 JSON 接口（fastColumn=102）",
+      "items_in_page": 100
+    }
+  ],
+  "failed_requests": [],
+  "raw_candidates_fetched": 1250,
+  "clean_unique_candidates": 1200,
+  "dropped_counts": {
+    "empty_or_short": 0,
+    "pii_residual": 0,
+    "private_topic": 16,
+    "duplicate": 34
+  },
+  "class_distribution": {
+    "positive": 34,
+    "negative": 33,
+    "neutral": 33
+  },
+  "dual_agree_count_in_samples": 98,
+  "dual_agree_ratio_in_samples": 0.98,
+  "samples_canonical_sha256": "3830639b54021c76f4e80b93af4119d09996b0f30d7b2adc889b1ddd0fdab622",
+  "selection_seed": "oh-ecofin-sentiment-s7-t01-v1",
+  "boundary_note": "金样仅用于教学小基准评估，词典与规则固定版本、不根据本 100 条标签调参；金样即评测集的教学边界已声明，不可外推为线上模型 SOTA 指标。",
+  "elapsed_ms": 6385.858
+}

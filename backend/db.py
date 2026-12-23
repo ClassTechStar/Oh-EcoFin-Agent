@@ -16,7 +16,10 @@ from typing import Any, Iterator
 #: 既有库的增量列迁移（新库走 DDL 全量建表；旧库 ALTER 补列）
 #: 表/列名均为本文件内常量，非用户输入，允许 f-string 拼接。
 _COLUMN_MIGRATIONS: dict[str, dict[str, str]] = {
-    "agent_runs": {"self_critique": "TEXT"},
+    "agent_runs": {"self_critique": "TEXT", "trace_id": "TEXT NOT NULL DEFAULT ''"},
+    "tool_calls": {"trace_id": "TEXT NOT NULL DEFAULT ''"},
+    "audit_events": {"trace_id": "TEXT NOT NULL DEFAULT ''"},
+    "reports": {"trace_id": "TEXT NOT NULL DEFAULT ''"},
     "debate_runs": {"datapack": "TEXT"},
     "orders": {"policy_version": "TEXT NOT NULL DEFAULT ''"},
 }
@@ -56,7 +59,8 @@ CREATE TABLE IF NOT EXISTS tool_calls(
   ms INTEGER,
   ok INTEGER,
   cached INTEGER,
-  created_at TEXT
+  created_at TEXT,
+  trace_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS llm_calls(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -329,7 +333,8 @@ CREATE TABLE IF NOT EXISTS reports(
   subtitle TEXT,
   status TEXT,
   spec_json TEXT,
-  created_at TEXT
+  created_at TEXT,
+  trace_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS report_files(
   id TEXT PRIMARY KEY,
@@ -392,7 +397,18 @@ CREATE TABLE IF NOT EXISTS agent_runs(
   summary TEXT,
   self_critique TEXT,
   started_at TEXT,
-  ended_at TEXT
+  ended_at TEXT,
+  trace_id TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS agent_messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  trace_id TEXT NOT NULL,
+  "from" TEXT NOT NULL,
+  "to" TEXT NOT NULL,
+  type TEXT NOT NULL CHECK(type IN ('request','result')),
+  payload_ref TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  created_at TEXT
 );
 CREATE TABLE IF NOT EXISTS evidence(
   id TEXT PRIMARY KEY,
@@ -425,7 +441,8 @@ CREATE TABLE IF NOT EXISTS audit_events(
   level TEXT,
   gate TEXT,
   detail TEXT,
-  created_at TEXT
+  created_at TEXT,
+  trace_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS sandbox_runs(
   id TEXT PRIMARY KEY,
@@ -467,6 +484,7 @@ CREATE INDEX IF NOT EXISTS idx_query_audit_created ON query_audit(created_at);
 CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at);
 CREATE INDEX IF NOT EXISTS idx_report_files_report ON report_files(report_id);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_session ON agent_runs(session_id, started_at);
+CREATE INDEX IF NOT EXISTS idx_agent_messages_trace ON agent_messages(trace_id, id);
 CREATE INDEX IF NOT EXISTS idx_evidence_report ON evidence(report_id, block_id);
 CREATE INDEX IF NOT EXISTS idx_claims_report ON number_claims(report_id, passed);
 CREATE INDEX IF NOT EXISTS idx_audit_events_report ON audit_events(report_id, id);
@@ -498,6 +516,14 @@ class Database:
             for col, typ in columns.items():
                 if col not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        # trace_id 为增量迁移列：索引必须在 ALTER 之后创建（旧库 executescript(DDL) 时列尚不存在）
+        for sql in (
+            "CREATE INDEX IF NOT EXISTS idx_agent_runs_trace ON agent_runs(trace_id)",
+            "CREATE INDEX IF NOT EXISTS idx_tool_calls_trace ON tool_calls(trace_id)",
+            "CREATE INDEX IF NOT EXISTS idx_audit_events_trace ON audit_events(trace_id)",
+            "CREATE INDEX IF NOT EXISTS idx_reports_trace ON reports(trace_id)",
+        ):
+            conn.execute(sql)
         self._backfill_extraction_items(conn)
         conn.commit()
 
@@ -573,12 +599,16 @@ class Database:
         )
 
     def insert_tool_call(self, session_id: str, name: str, args: dict,
-                         result: Any, ms: int, ok: bool, cached: bool) -> int:
+                         result: Any, ms: int, ok: bool, cached: bool,
+                         trace_id: str = "") -> int:
+        from backend.trace import current_trace_id
+
         return self.execute(
-            "INSERT INTO tool_calls(session_id, name, args_json, result_json, ms, ok, cached, created_at)"
-            " VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT INTO tool_calls(session_id, name, args_json, result_json, ms, ok, cached,"
+            " created_at, trace_id) VALUES(?,?,?,?,?,?,?,?,?)",
             (session_id, name, json.dumps(args, ensure_ascii=False),
-             json.dumps(result, ensure_ascii=False, default=str), ms, int(ok), int(cached), _now()),
+             json.dumps(result, ensure_ascii=False, default=str), ms, int(ok), int(cached),
+             _now(), trace_id or current_trace_id()),
         )
 
     def insert_llm_call(self, session_id: str, model: str, tier: str, role: str,

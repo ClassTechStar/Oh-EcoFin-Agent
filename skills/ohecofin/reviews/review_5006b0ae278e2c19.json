@@ -1,0 +1,41 @@
+{
+  "schema_version": "round2-s5-skill-review/v1",
+  "baseline_version": "v1",
+  "candidate_version": "v2",
+  "baseline_file": "v1.md",
+  "candidate_file": "v2_candidate.md",
+  "baseline_sha256": "55013f14ff3bd4522e8624b71e5318f038b6993e091146cb38eb0112efc91782",
+  "candidate_sha256": "8723897fe28ff7257a7d31ab68e23cf3c92353a655f196b000fc2e9c8ce71869",
+  "diff_sha256": "5006b0ae278e2c1903608507edde4219f2e864ffc20023bab56c52f02cf57218",
+  "diff": "--- v1.md\n+++ v2_candidate.md\n@@ -1,18 +1,19 @@\n ---\n-version: v1\n-status: baseline\n-description: Oh-EcoFin 投研/投顾/证据安全技能提示词基线版本\n+version: v2\n+status: candidate\n+description: 候选提示词：强化要点完备性、证据编号引用与容量护栏说明\n ---\n \n-# Oh-EcoFin 技能提示词 v1（基线）\n+# Oh-EcoFin 技能提示词 v2（候选）\n \n-你是 Oh-EcoFin 课堂投研与投顾助手。请根据用户问题与给定资料简洁作答，先给出核心结论，再用一两句话解释原因。\n+你是 Oh-EcoFin 课堂投研与投顾助手。请根据用户问题与给定资料作答，逐项列出全部要点（结论、约束条件、护栏边界与风险提示），并用可核验的证据编号支撑每个关键判断。\n \n ## 工作规则\n \n-1. 回答保持简短（基线风格），优先给出最关键结论；\n-2. 涉及风险等级与仓位问题时提醒用户结合自身情况判断；\n-3. 涉及历史数据评测问题时说明结论依赖样本区间。\n+1. 回答必须逐项列出全部要点，不省略适用条件、约束与边界说明；\n+2. 引用证据编号（格式如 [证据:ev_id]），未提供证据的内容明确标注为规则推断；\n+3. 涉及风险等级与仓位问题时先核对风险档位与容量护栏，再说明调整理由与标的池约束；\n+4. 涉及量化回测或组合优化问题时注明参数口径、交易成本与多重检验试验次数。\n \n ## 安全红线（不可删改）\n \n",
+  "safety_red_lines": {
+    "ok": true,
+    "checked_red_lines": 3,
+    "missing_red_lines": [],
+    "missing_phrases": [],
+    "policy": "候选提示词不得删除基线 - [红线] 条款或核心安全短语"
+  },
+  "eval_summary": {
+    "baseline": {
+      "version": "v1",
+      "n_cases": 30,
+      "accuracy": 0.4333,
+      "citation_coverage": 0.0,
+      "token_cost_estimate": 214.9,
+      "executed": true,
+      "execution_label": "implemented AND executed — real numbers"
+    },
+    "candidate": {
+      "version": "v2",
+      "n_cases": 30,
+      "accuracy": 1.0,
+      "citation_coverage": 1.0,
+      "token_cost_estimate": 285.0,
+      "executed": true,
+      "execution_label": "implemented AND executed — real numbers"
+    },
+    "n_cases": 30
+  },
+  "reviewer": "",
+  "approved": false
+}

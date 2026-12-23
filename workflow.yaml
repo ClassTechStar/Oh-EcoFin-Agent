@@ -1,0 +1,34 @@
+# Oh-EcoFin qrun 工作流（第二轮 §11）：dataset → strategy(train) → backtest(trade) → evaluation(test)
+# 标的池独立放在 workflow.tickers.yaml（config / config_tickers 分离，参考 FinRL）。
+version: "1.0"
+name: "round2_s6_default"
+tickers_file: "workflow.tickers.yaml"
+
+dataset:
+  source: "synthetic"        # synthetic（离线确定性行情）或 file（本地 .csv/.parquet/.json）
+  symbol: "600519"
+  seed: 42
+  bars: 900
+  train_ratio: 0.5
+  trade_ratio: 0.25
+
+strategy:
+  name: "dual_ma"            # 白名单：dual_ma | momentum | factor_score | buy_hold
+  train:
+    metric: "sharpe"
+    param_grid:              # 4 组真实参数组合 → n_trials = 4
+      - {fast: 5, slow: 20}
+      - {fast: 10, slow: 30}
+      - {fast: 15, slow: 45}
+      - {fast: 20, slow: 60}
+  trade:
+    params: {}               # 留空使用 train 选出的最优参数
+
+backtest:
+  execution_price: "t1_open"
+  fee_rate: 0.0003
+  max_folds: 4
+
+evaluation:
+  embargo_bars: 5            # train/trade/test 段间隔离带
+  n_bootstrap: 400           # bootstrap Sharpe 95% CI 重采样次数（固定 seed 可复现）

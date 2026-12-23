@@ -39,11 +39,19 @@ def stdio_client_config(project_root: str | Path | None = None,
     }
 
 
-def connection_payload(platform: str | None = None) -> dict:
-    """`GET /api/mcp/connection` 响应体；Web / 安卓前端据此显示「本端无 MCP」。"""
+def connection_payload(platform: str | None = None, *,
+                       supervisor_status: dict | None = None) -> dict:
+    """`GET /api/mcp/connection` 响应体；Web / 安卓前端据此显示「本端无 MCP」。
+
+    附加 ``external_supervisor`` 只读状态负载（默认空配置外部客户端监督器，与 config_json 的
+    本服务 stdio 只读 MCP 配置相互独立，不写入 config_json 以保持可复制配置纯净无密钥）。
+    """
+    from backend.mcp.supervisor import ExternalMcpSupervisor
+
     end_platform = platform if platform is not None else ("android" if is_android() else "desktop")
     available = end_platform == "desktop"
     config = stdio_client_config()
+    ext_status = supervisor_status if supervisor_status is not None else ExternalMcpSupervisor().status()
     return {
         "available": available,
         "platform": end_platform,
@@ -52,6 +60,7 @@ def connection_payload(platform: str | None = None) -> dict:
         "readonly_tools": True,
         "contains_secrets": False,
         "notice": "仅暴露只读数据工具；配置不含任何 API Key / 密钥。",
+        "external_supervisor": ext_status,
         "download_url": RELEASES_URL,
         "disclaimer": DISCLAIMER,
     }

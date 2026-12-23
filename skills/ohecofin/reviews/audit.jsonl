@@ -1,0 +1,2 @@
+{"created_at": "2026-12-23 19:18:51", "event": "init", "ok": true, "version": "v1", "actor": "system", "sha256": "55013f14ff3bd4522e8624b71e5318f038b6993e091146cb38eb0112efc91782"}
+{"created_at": "2026-12-23 19:18:52", "event": "review_package", "ok": true, "diff_sha256": "5006b0ae278e2c1903608507edde4219f2e864ffc20023bab56c52f02cf57218", "candidate_file": "v2_candidate.md", "safety_red_lines_ok": true}

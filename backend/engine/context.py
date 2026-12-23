@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from backend.memory.summarize import TOKENS_PER_CHAR, estimate_tokens
 
@@ -147,3 +147,54 @@ def fit_context(messages: list[dict], *, context_tokens: int,
         tool_compressed=tool_compressed,
         dropped_units=dropped,
     )
+
+
+# ---------- 记忆来源标签（第二轮 §10：session / memory / tool） ----------
+
+SOURCE_TAGS: tuple[str, ...] = ("session", "memory", "tool")
+_INTERNAL_TAG_KEYS = frozenset({
+    "source", "source_tag", "layer", "origin_layer", "read_only",
+})
+
+
+def infer_source_tag(message: dict, layer: str = "") -> str:
+    explicit = str(message.get("source") or message.get("source_tag") or "")
+    if explicit in SOURCE_TAGS:
+        return explicit
+    if layer == "memory" or message.get("layer") == "memory" or message.get("_memory_block"):
+        return "memory"
+    if message.get("role") == "tool":
+        return "tool"
+    return "session"
+
+
+def tag_message_source(message: dict, *, layer: str = "active") -> dict:
+    """给上下文消息附上 source / source_tag 与层标签（返回新 dict，不改原 dict）。"""
+    src = infer_source_tag(message, layer)
+    out = {k: v for k, v in message.items() if k not in _INTERNAL_TAG_KEYS}
+    out["source"] = src
+    out["source_tag"] = src
+    out["layer"] = layer if src != "memory" else "memory"
+    if src == "memory":
+        out["read_only"] = True
+    return out
+
+
+def tag_context_sources(messages: list[dict], *, layer: str = "active") -> list[dict]:
+    return [tag_message_source(m, layer=layer) for m in messages]
+
+
+def strip_internal_tags(messages: list[dict]) -> list[dict]:
+    """剥离内部来源/层标签，供 LLM OpenAI 兼容接口只收标准 message 字段。"""
+    return [{k: v for k, v in m.items() if k not in _INTERNAL_TAG_KEYS} for m in messages]
+
+
+def fit_tagged_context(messages: list[dict], *, context_tokens: int,
+                       tool_result_tokens: int,
+                       keep_recent_messages: int) -> ContextFit:
+    """按 token 预算裁剪活跃上下文并确保每条消息带 session/memory/tool 标签。"""
+    tagged = tag_context_sources(messages)
+    fit = fit_context(tagged, context_tokens=context_tokens,
+                      tool_result_tokens=tool_result_tokens,
+                      keep_recent_messages=keep_recent_messages)
+    return replace(fit, messages=tag_context_sources(fit.messages, layer="active"))

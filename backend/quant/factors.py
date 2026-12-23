@@ -208,3 +208,11 @@ def factor_ic_table(price_wide: pd.DataFrame, fundamentals: pd.DataFrame) -> dic
             "ic_decay_composite": decay,
             "ic_series": {c: [None if np.isnan(x) else round(x, 4) for x in df[c]]
                           for c in df.columns}}
+
+
+def compute_alpha158_factors(df: pd.DataFrame,
+                             names: list[str] | None = None) -> pd.DataFrame:
+    """第二轮 §11 兼容层：把 Alpha158 风格 FactorEngine 接入既有因子模块（保留旧 ic_decay 不动）。"""
+    from backend.quant.alpha158 import FactorEngine
+
+    return FactorEngine().compute(df, names=names)

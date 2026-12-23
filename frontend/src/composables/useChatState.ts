@@ -1,6 +1,7 @@
 /** 会话状态（方案 §6.3 + §10）：模块级 store，ChatView 不缓存（keep-alive 白名单外），
  *  切视图/重挂载不丢消息与在途流；页面刷新后由后端 SessionStore（/api/sessions/{sid}/messages）恢复。 */
 import { ref } from 'vue'
+import { normalizeSourcesPayload, type SourcesPayload } from '../sse'
 
 export interface ToolCallItem {
   id: string; name: string; status: string; args: string
@@ -42,6 +43,24 @@ export interface ChatMessage {
   runId?: string
   feedback?: 'up' | 'down'
   stepPause?: StepPausePayload
+  /** 本轮用到的证据来源清单（第二轮 §9.3：sources 事件写入，done 兜底）。 */
+  sources?: SourcesPayload
+}
+
+/** 处理 sources 事件：写入本条助手消息的来源清单（纯函数式字段更新，供视图与测试共用）。 */
+export function applySourcesEvent(m: ChatMessage, payload: any): void {
+  m.sources = normalizeSourcesPayload(payload)
+}
+
+/** done 兜底：若因断流重放等缺少 sources 帧，用 done 上的 evidence_ids 构造来源清单。 */
+export function ensureSourcesOnDone(m: ChatMessage, donePayload: any): void {
+  if (m.sources) return
+  if (donePayload && Array.isArray(donePayload.evidence_ids)) {
+    m.sources = normalizeSourcesPayload({
+      ...donePayload,
+      citations: undefined,
+    })
+  }
 }
 
 export const CHAT_SESSION_KEY = 'finagent_chat_session'

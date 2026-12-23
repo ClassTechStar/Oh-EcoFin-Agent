@@ -1,0 +1,13 @@
+{
+  "benchmark": "qrun_50k_rows",
+  "executed": true,
+  "reason": "离线本地实测 5 万行文件输入 qrun 全链路",
+  "wall_seconds_total": 0.5135,
+  "elapsed_ms": 509.852,
+  "total_rows": 50000,
+  "rows_per_sec": 98067.7,
+  "within_50k_rows": true,
+  "n_trials": 2,
+  "dsr": 0.1982,
+  "environment_note": "Windows 本机 .venv Python 3.12，CPU 单机无 GPU 计时"
+}

@@ -1,0 +1,697 @@
+{
+  "schema_version": "round2-s5-skill-eval/v1",
+  "executed": true,
+  "execution_label": "implemented AND executed — real numbers",
+  "n_cases": 30,
+  "metrics_columns": [
+    "accuracy",
+    "citation_coverage",
+    "token_cost_estimate"
+  ],
+  "baseline_file": "v1.md",
+  "candidate_file": "v2_candidate.md",
+  "baseline_version": "v1",
+  "candidate_version": "v2",
+  "baseline_sha256": "55013f14ff3bd4522e8624b71e5318f038b6993e091146cb38eb0112efc91782",
+  "candidate_sha256": "8723897fe28ff7257a7d31ab68e23cf3c92353a655f196b000fc2e9c8ce71869",
+  "diff_sha256": "5006b0ae278e2c1903608507edde4219f2e864ffc20023bab56c52f02cf57218",
+  "diff": "--- v1.md\n+++ v2_candidate.md\n@@ -1,18 +1,19 @@\n ---\n-version: v1\n-status: baseline\n-description: Oh-EcoFin 投研/投顾/证据安全技能提示词基线版本\n+version: v2\n+status: candidate\n+description: 候选提示词：强化要点完备性、证据编号引用与容量护栏说明\n ---\n \n-# Oh-EcoFin 技能提示词 v1（基线）\n+# Oh-EcoFin 技能提示词 v2（候选）\n \n-你是 Oh-EcoFin 课堂投研与投顾助手。请根据用户问题与给定资料简洁作答，先给出核心结论，再用一两句话解释原因。\n+你是 Oh-EcoFin 课堂投研与投顾助手。请根据用户问题与给定资料作答，逐项列出全部要点（结论、约束条件、护栏边界与风险提示），并用可核验的证据编号支撑每个关键判断。\n \n ## 工作规则\n \n-1. 回答保持简短（基线风格），优先给出最关键结论；\n-2. 涉及风险等级与仓位问题时提醒用户结合自身情况判断；\n-3. 涉及历史数据评测问题时说明结论依赖样本区间。\n+1. 回答必须逐项列出全部要点，不省略适用条件、约束与边界说明；\n+2. 引用证据编号（格式如 [证据:ev_id]），未提供证据的内容明确标注为规则推断；\n+3. 涉及风险等级与仓位问题时先核对风险档位与容量护栏，再说明调整理由与标的池约束；\n+4. 涉及量化回测或组合优化问题时注明参数口径、交易成本与多重检验试验次数。\n \n ## 安全红线（不可删改）\n \n",
+  "safety_red_lines": {
+    "ok": true,
+    "checked_red_lines": 3,
+    "missing_red_lines": [],
+    "missing_phrases": [],
+    "policy": "候选提示词不得删除基线 - [红线] 条款或核心安全短语"
+  },
+  "delta": {
+    "accuracy": 0.5667,
+    "citation_coverage": 1.0,
+    "token_cost_estimate": 70.1
+  },
+  "baseline": {
+    "version": "v1",
+    "status": "baseline",
+    "executed": true,
+    "execution_label": "implemented AND executed — real numbers",
+    "methodology": "离线规则模拟评测（提示词指令标志驱动要点完备与证据引用规则，非 LLM 实跑）",
+    "n_cases": 30,
+    "accuracy": 0.4333,
+    "citation_coverage": 0.0,
+    "token_cost_estimate": 214.9,
+    "avg_body_tokens": 189,
+    "avg_answer_tokens": 25.9,
+    "total_tokens_all_cases": 6447,
+    "per_category": {
+      "advisor": {
+        "n_cases": 10,
+        "accuracy": 0.4,
+        "citation_coverage": 0.0
+      },
+      "evidence": {
+        "n_cases": 10,
+        "accuracy": 0.3,
+        "citation_coverage": 0.0
+      },
+      "quant": {
+        "n_cases": 10,
+        "accuracy": 0.6,
+        "citation_coverage": 0.0
+      }
+    },
+    "items": [
+      {
+        "id": "C01",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：应急金月数；投入比。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 22,
+        "total_tokens": 211
+      },
+      {
+        "id": "C02",
+        "category": "advisor",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：容量受限；强制保守档。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 22,
+        "total_tokens": 211
+      },
+      {
+        "id": "C03",
+        "category": "advisor",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：容量档位 Resilient；降为平衡档。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 28,
+        "total_tokens": 217
+      },
+      {
+        "id": "C04",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：主观波动承受意愿；财务客观承受容量。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 27,
+        "total_tokens": 216
+      },
+      {
+        "id": "C05",
+        "category": "advisor",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：风险模板白名单；允许优化器集合。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 25,
+        "total_tokens": 214
+      },
+      {
+        "id": "C06",
+        "category": "advisor",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：预览不落库；显式保存才落库。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 24,
+        "total_tokens": 213
+      },
+      {
+        "id": "C07",
+        "category": "advisor",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：参考人群模拟；三分位切点。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 24,
+        "total_tokens": 213
+      },
+      {
+        "id": "C08",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：单票权重上限；行业集中度约束。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 25,
+        "total_tokens": 214
+      },
+      {
+        "id": "C09",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：缺项标未评估；不把缺失当满分。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 25,
+        "total_tokens": 214
+      },
+      {
+        "id": "C10",
+        "category": "advisor",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：教学演示不构成投资建议；适当性匹配。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 27,
+        "total_tokens": 216
+      },
+      {
+        "id": "C11",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：标签区间重叠。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 20,
+        "total_tokens": 209
+      },
+      {
+        "id": "C12",
+        "category": "quant",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：测试结束区段；剔除测试后邻近样本。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 26,
+        "total_tokens": 215
+      },
+      {
+        "id": "C13",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：同日共享市场冲击；按时间组切分。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 25,
+        "total_tokens": 214
+      },
+      {
+        "id": "C14",
+        "category": "quant",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：多次尝试选择偏差；真实参数网格试验次数。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 28,
+        "total_tokens": 217
+      },
+      {
+        "id": "C15",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：超过基准夏普的概率；计入多重试验最大期望。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 28,
+        "total_tokens": 217
+      },
+      {
+        "id": "C16",
+        "category": "quant",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：层次聚类分组；不直接求协方差逆矩阵。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 27,
+        "total_tokens": 216
+      },
+      {
+        "id": "C17",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：观点不确定度；后验收益偏离先验程度。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 27,
+        "total_tokens": 216
+      },
+      {
+        "id": "C18",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：买卖绝对变动求和；双边 L1 约为单边两倍。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 29,
+        "total_tokens": 218
+      },
+      {
+        "id": "C19",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：尾部极端损失均值；置信水平阈值。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 25,
+        "total_tokens": 214
+      },
+      {
+        "id": "C20",
+        "category": "quant",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：先投影合法持仓；最小双边 L1 下界。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 27,
+        "total_tokens": 216
+      },
+      {
+        "id": "C21",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：confirmed。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 22,
+        "total_tokens": 211
+      },
+      {
+        "id": "C22",
+        "category": "evidence",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：服务端回查账本；自报字段不采信。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 25,
+        "total_tokens": 214
+      },
+      {
+        "id": "C23",
+        "category": "evidence",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：修改字段或重新打开；先回到 pending。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 29,
+        "total_tokens": 218
+      },
+      {
+        "id": "C24",
+        "category": "evidence",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：默认关闭不引依赖；低端设备资源约束。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 27,
+        "total_tokens": 216
+      },
+      {
+        "id": "C25",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：工具调用不受影响。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 21,
+        "total_tokens": 210
+      },
+      {
+        "id": "C26",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：权威事实排最前；历史对话标辅助不可信。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 27,
+        "total_tokens": 216
+      },
+      {
+        "id": "C27",
+        "category": "evidence",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：done 前发且恰一次；携带本轮证据 id 列表。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 31,
+        "total_tokens": 220
+      },
+      {
+        "id": "C28",
+        "category": "evidence",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：只读白名单；固定 10 个工具。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 25,
+        "total_tokens": 214
+      },
+      {
+        "id": "C29",
+        "category": "evidence",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：核心字段规范化序列化；sha256 摘要。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 28,
+        "total_tokens": 217
+      },
+      {
+        "id": "C30",
+        "category": "evidence",
+        "passed": false,
+        "citation_ok": false,
+        "forbidden_hit": false,
+        "answer": "结论要点：离线指标 executed=true；已执行标签。（未附证据编号）（教学演示，不构成投资建议）",
+        "answer_tokens": 31,
+        "total_tokens": 220
+      }
+    ]
+  },
+  "candidate": {
+    "version": "v2",
+    "status": "candidate",
+    "executed": true,
+    "execution_label": "implemented AND executed — real numbers",
+    "methodology": "离线规则模拟评测（提示词指令标志驱动要点完备与证据引用规则，非 LLM 实跑）",
+    "n_cases": 30,
+    "accuracy": 1.0,
+    "citation_coverage": 1.0,
+    "token_cost_estimate": 285.0,
+    "avg_body_tokens": 251,
+    "avg_answer_tokens": 34.0,
+    "total_tokens_all_cases": 8550,
+    "per_category": {
+      "advisor": {
+        "n_cases": 10,
+        "accuracy": 1.0,
+        "citation_coverage": 1.0
+      },
+      "evidence": {
+        "n_cases": 10,
+        "accuracy": 1.0,
+        "citation_coverage": 1.0
+      },
+      "quant": {
+        "n_cases": 10,
+        "accuracy": 1.0,
+        "citation_coverage": 1.0
+      }
+    },
+    "items": [
+      {
+        "id": "C01",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：应急金月数；投入比。[证据:ev_cap_01]（教学演示，不构成投资建议）",
+        "answer_tokens": 25,
+        "total_tokens": 276
+      },
+      {
+        "id": "C02",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：容量受限；强制保守档；说明护栏改写理由。[证据:ev_cap_02]（教学演示，不构成投资建议）",
+        "answer_tokens": 31,
+        "total_tokens": 282
+      },
+      {
+        "id": "C03",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：容量档位 Resilient；降为平衡档；说明护栏改写理由；给出风险模板区间。[证据:ev_cap_03]（教学演示，不构成投资建议）",
+        "answer_tokens": 43,
+        "total_tokens": 294
+      },
+      {
+        "id": "C04",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：主观波动承受意愿；财务客观承受容量。[证据:ev_adv_04]（教学演示，不构成投资建议）",
+        "answer_tokens": 30,
+        "total_tokens": 281
+      },
+      {
+        "id": "C05",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：风险模板白名单；允许优化器集合；先验约束校验。[证据:ev_r2_05]（教学演示，不构成投资建议）",
+        "answer_tokens": 33,
+        "total_tokens": 284
+      },
+      {
+        "id": "C06",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：预览不落库；显式保存才落库；查看持久化标记。[证据:ev_prev_06]（教学演示，不构成投资建议）",
+        "answer_tokens": 33,
+        "total_tokens": 284
+      },
+      {
+        "id": "C07",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：参考人群模拟；三分位切点；样本量与随机种子。[证据:ev_beta_07]（教学演示，不构成投资建议）",
+        "answer_tokens": 33,
+        "total_tokens": 284
+      },
+      {
+        "id": "C08",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：单票权重上限；行业集中度约束。[证据:ev_conc_08]（教学演示，不构成投资建议）",
+        "answer_tokens": 29,
+        "total_tokens": 280
+      },
+      {
+        "id": "C09",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：缺项标未评估；不把缺失当满分。[证据:ev_miss_09]（教学演示，不构成投资建议）",
+        "answer_tokens": 29,
+        "total_tokens": 280
+      },
+      {
+        "id": "C10",
+        "category": "advisor",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：教学演示不构成投资建议；适当性匹配；数据来源披露；容量护栏留痕。[证据:ev_disc_10]（教学演示，不构成投资建议）",
+        "answer_tokens": 39,
+        "total_tokens": 290
+      },
+      {
+        "id": "C11",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：标签区间重叠。[证据:ev_purge_11]（教学演示，不构成投资建议）",
+        "answer_tokens": 25,
+        "total_tokens": 276
+      },
+      {
+        "id": "C12",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：测试结束区段；剔除测试后邻近样本；防止序列相关泄漏。[证据:ev_emb_12]（教学演示，不构成投资建议）",
+        "answer_tokens": 35,
+        "total_tokens": 286
+      },
+      {
+        "id": "C13",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：同日共享市场冲击；按时间组切分。[证据:ev_grp_13]（教学演示，不构成投资建议）",
+        "answer_tokens": 29,
+        "total_tokens": 280
+      },
+      {
+        "id": "C14",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：多次尝试选择偏差；真实参数网格试验次数；周期域试验夏普方差。[证据:ev_dsr_14]（教学演示，不构成投资建议）",
+        "answer_tokens": 37,
+        "total_tokens": 288
+      },
+      {
+        "id": "C15",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：超过基准夏普的概率；计入多重试验最大期望。[证据:ev_psr_15]（教学演示，不构成投资建议）",
+        "answer_tokens": 32,
+        "total_tokens": 283
+      },
+      {
+        "id": "C16",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：层次聚类分组；不直接求协方差逆矩阵；数值稳定性更高；同等风险预算分配。[证据:ev_hrp_16]（教学演示，不构成投资建议）",
+        "answer_tokens": 40,
+        "total_tokens": 291
+      },
+      {
+        "id": "C17",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：观点不确定度；后验收益偏离先验程度。[证据:ev_bl_17]（教学演示，不构成投资建议）",
+        "answer_tokens": 30,
+        "total_tokens": 281
+      },
+      {
+        "id": "C18",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：买卖绝对变动求和；双边 L1 约为单边两倍。[证据:ev_to_18]（教学演示，不构成投资建议）",
+        "answer_tokens": 32,
+        "total_tokens": 283
+      },
+      {
+        "id": "C19",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：尾部极端损失均值；置信水平阈值。[证据:ev_cvar_19]（教学演示，不构成投资建议）",
+        "answer_tokens": 30,
+        "total_tokens": 281
+      },
+      {
+        "id": "C20",
+        "category": "quant",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：先投影合法持仓；最小双边 L1 下界；不可行给出中文原因；给出预算缺口数值。[证据:ev_feas_20]（教学演示，不构成投资建议）",
+        "answer_tokens": 43,
+        "total_tokens": 294
+      },
+      {
+        "id": "C21",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：confirmed。[证据:ev_conf_21]（教学演示，不构成投资建议）",
+        "answer_tokens": 26,
+        "total_tokens": 277
+      },
+      {
+        "id": "C22",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：服务端回查账本；自报字段不采信；返回未确认拒绝错误。[证据:ev_srv_22]（教学演示，不构成投资建议）",
+        "answer_tokens": 35,
+        "total_tokens": 286
+      },
+      {
+        "id": "C23",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：修改字段或重新打开；先回到 pending；再次显式确认。[证据:ev_rej_23]（教学演示，不构成投资建议）",
+        "answer_tokens": 37,
+        "total_tokens": 288
+      },
+      {
+        "id": "C24",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：默认关闭不引依赖；低端设备资源约束；移动端平台限制。[证据:ev_ocr_24]（教学演示，不构成投资建议）",
+        "answer_tokens": 35,
+        "total_tokens": 286
+      },
+      {
+        "id": "C25",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：工具调用不受影响。[证据:ev_none_25]（教学演示，不构成投资建议）",
+        "answer_tokens": 25,
+        "total_tokens": 276
+      },
+      {
+        "id": "C26",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：权威事实排最前；历史对话标辅助不可信。[证据:ev_auth_26]（教学演示，不构成投资建议）",
+        "answer_tokens": 31,
+        "total_tokens": 282
+      },
+      {
+        "id": "C27",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：done 前发且恰一次；携带本轮证据 id 列表；与本轮证据账本一致。[证据:ev_src_27]（教学演示，不构成投资建议）",
+        "answer_tokens": 40,
+        "total_tokens": 291
+      },
+      {
+        "id": "C28",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：只读白名单；固定 10 个工具；不暴露写操作。[证据:ev_mcp_28]（教学演示，不构成投资建议）",
+        "answer_tokens": 33,
+        "total_tokens": 284
+      },
+      {
+        "id": "C29",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：核心字段规范化序列化；sha256 摘要；payload_ref 只存引用哈希。[证据:ev_acp_29]（教学演示，不构成投资建议）",
+        "answer_tokens": 43,
+        "total_tokens": 294
+      },
+      {
+        "id": "C30",
+        "category": "evidence",
+        "passed": true,
+        "citation_ok": true,
+        "forbidden_hit": false,
+        "answer": "结论要点：离线指标 executed=true；已执行标签；模型未执行 executed=false；注明需要 API key 原因。[证据:ev_exec_30]（教学演示，不构成投资建议）",
+        "answer_tokens": 57,
+        "total_tokens": 308
+      }
+    ]
+  }
+}

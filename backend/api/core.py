@@ -74,7 +74,9 @@ def register_connection_routes(router: APIRouter, ctx: AppContext) -> None:
     @router.get("/api/mcp/connection")
     async def mcp_connection():
         """「连接 AI 客户端」配置：桌面端可复制 stdio 配置（不含密钥），Web/安卓只给下载链接。"""
-        return connection_payload()
+        sup = getattr(ctx, "external_mcp_supervisor", None)
+        ext_status = sup.status() if sup is not None else None
+        return connection_payload(supervisor_status=ext_status)
 
     @router.get("/api/diagnostics")
     async def diagnostics():
@@ -83,6 +85,20 @@ def register_connection_routes(router: APIRouter, ctx: AppContext) -> None:
 
         return build_diagnostics(
             ctx.settings, ctx.db, update_supported=ctx.updater.install_supported)
+
+    @router.get("/api/mcp/supervisor")
+    async def mcp_supervisor_status():
+        """只读查询外部 MCP 客户端监督器状态与本服务内置 10 只读工具白名单（默认空配置）。"""
+        from backend.mcp.adapter import READONLY_TOOLS
+
+        sup = getattr(ctx, "external_mcp_supervisor", None)
+        ext_status = sup.status() if sup is not None else None
+        payload = connection_payload(supervisor_status=ext_status)
+        return {
+            "external_supervisor": payload["external_supervisor"],
+            "builtin_readonly_tools": list(READONLY_TOOLS),
+            "disclaimer": DISCLAIMER,
+        }
 
 
 @dataclass(frozen=True)

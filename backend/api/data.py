@@ -7,17 +7,34 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pandas as pd
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from backend.analysis.models import AnalysisError, AnalysisRunRequest
+from backend.analysis.weekly_demo import (
+    MARKET_DIFF_NOTE,
+    WEEKLY_BANNER,
+    build_weekly_demo,
+    validate_weekly_inputs,
+)
 from backend.api.routing import ANALYSIS, RouteTable
 from backend.catalog.importer import import_financedatabase
 from backend.catalog.models import CatalogError, CatalogQuery
 from backend.config import Settings
+from backend.data.degradation import (
+    SNAPSHOT_NO_DB_NOTE,
+    LocalSnapshotStore,
+    _norm_bars,
+    build_default_online_fetchers,
+    daily_freshness,
+    degrade_daily_bars,
+    validate_ticker,
+)
 from backend.datasets.models import DatasetError, DatasetLimitError, DatasetNotFoundError
 from backend.engine.prompts import DISCLAIMER
 from backend.platform import is_android
@@ -97,6 +114,84 @@ def register_query_assist_route(router: APIRouter, ctx: AppContext,
         return {**result, "rule_only": False, "executed": False,
                 "note": "候选 SQL 尚未执行；确认 diff 后请显式调用 POST /api/query",
                 "disclaimer": DISCLAIMER}
+
+
+class WeeklyDemoRequest(BaseModel):
+    """周度演示卡四输入契约（FinGPT Forecaster 输入形式的教学化本地实现）。"""
+
+    ticker: str = Field("600519", min_length=1, max_length=12, pattern=r"^[0-9A-Za-z]{1,12}$")
+    prediction_date: str = Field("2026-12-18", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    lookback_weeks: int = Field(12, ge=1, le=52)
+    include_fundamentals: bool = False
+    allow_online: bool = False
+
+
+def _snapshot_store_for(settings: Settings) -> LocalSnapshotStore:
+    return LocalSnapshotStore(Path(settings.db_path).resolve().parent / "market_snapshots")
+
+
+def _weekly_card_from_bars(ticker: str, pdate: str, weeks: int, include_fund: bool,
+                           bars: list[dict], source: str, is_demo: bool, as_of: str) -> dict:
+    norm = _norm_bars(bars)
+    return build_weekly_demo(
+        ticker, pdate, weeks, include_fund,
+        daily_bars=pd.DataFrame(norm) if norm else None,
+        source=source, is_demo=is_demo, data_as_of=as_of)
+
+
+def register_weekly_research_routes(router: APIRouter, ctx: AppContext, settings: Settings) -> None:
+    """注册周度演示卡与三档数据源降级状态接口（独立函数避免推高 wire_data 存量跨度预算）。"""
+
+    @router.post("/api/analysis/weekly-demo")
+    async def weekly_demo_card(req: WeeklyDemoRequest):
+        try:
+            ticker, pdate, weeks = validate_weekly_inputs(
+                req.ticker, req.prediction_date, req.lookback_weeks)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        store = _snapshot_store_for(settings)
+        degraded = await asyncio.to_thread(
+            degrade_daily_bars, ticker, trade_date=pdate, snapshot_store=store,
+            allow_online=bool(req.allow_online), online_timeout=2.0)
+        card = _weekly_card_from_bars(
+            ticker, pdate, weeks, bool(req.include_fundamentals), degraded["bars"],
+            degraded["source"], degraded["is_demo"], degraded["as_of"])
+        return {
+            **card,
+            "top_banner_text": WEEKLY_BANNER,
+            "degradation": {k: v for k, v in degraded.items() if k != "bars"},
+            "snapshot_store": store.status(),
+            "market_difference_note": MARKET_DIFF_NOTE,
+            "disclaimer": f"{WEEKLY_BANNER}；不构成投资建议或收益预测。",
+        }
+
+    @router.get("/api/data/source-degradation")
+    async def data_source_degradation(ticker: str = Query("600519", min_length=1, max_length=12),
+                                      probe_online: bool = True):
+        try:
+            sym = validate_ticker(ticker)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        store = _snapshot_store_for(settings)
+        res = await asyncio.to_thread(
+            degrade_daily_bars, sym, snapshot_store=store,
+            online_fetchers=build_default_online_fetchers(),
+            allow_online=bool(probe_online), online_timeout=2.0)
+        store_status = store.status()
+        return {
+            "ok": True, "ticker": sym,
+            "current_tier": res["tier"], "current_tier_index": res["tier_index"],
+            "current_tier_name": res["tier_name"], "source": res["source"],
+            "is_degraded": res["is_degraded"], "is_demo": res["is_demo"],
+            "as_of": res["as_of"], "as_of_semantics": res["as_of_semantics"],
+            "checked_at": res["checked_at"], "degraded_notice": res["degraded_notice"],
+            "tiers": res["tiers"], "freshness": res["freshness"],
+            "daily_freshness": daily_freshness(store_status["latest_as_of"])
+            if store_status["latest_as_of"] else daily_freshness(""),
+            "snapshot_store": store_status,
+            "no_real_db_notice": SNAPSHOT_NO_DB_NOTE,
+            "disclaimer": DISCLAIMER,
+        }
 
 
 def wire_data(ctx: AppContext, settings: Settings) -> RouteTable:
@@ -301,5 +396,5 @@ def wire_data(ctx: AppContext, settings: Settings) -> RouteTable:
             raise HTTPException(status_code=status, detail={
                 "code": e.code, "message": str(e), "hint": e.hint}) from e
         return {**result, "disclaimer": DISCLAIMER}
-
+    register_weekly_research_routes(router, ctx, settings)
     return RouteTable("data", router, stage=ANALYSIS)

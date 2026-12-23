@@ -29,6 +29,7 @@ from backend.reports.models import (
 )
 from backend.reports.portfolio_blocks import render_portfolio_block
 from backend.reports.store import ReportStore
+from backend.trace import AgentMessageStore, current_trace_id, make_payload_ref
 from backend.version import APP_VERSION
 
 MEDIA_TYPES = {
@@ -55,11 +56,22 @@ def _safe_filename(text: str) -> str:
     return clean[:80] or "report"
 
 
+def _audit_blocked_message(spec: dict) -> str:
+    audit = spec.get("audit") or {}
+    base = f"报告数字未通过证据审计：{audit.get('claims_failed', 0)} 个数字缺证据"
+    rp = audit.get("return_promise_scan") or {}
+    if int(rp.get("hit_count") or 0) > 0:
+        prefix = f"报告收益表述合规审查阻断：命中 {rp['hit_count']} 处收益承诺类表述（需人工复核）"
+        return f"{prefix}；另 {base}" if int(audit.get("claims_failed") or 0) > 0 else prefix
+    return base
+
+
 class ReportService:
     def __init__(self, db, settings: Settings, analysis: AnalysisService,
                  query: QueryEngine, audit: AuditService | None = None,
                  documents: DocumentService | None = None):
         self.settings = settings
+        self.db = db
         self.analysis = analysis
         self.query = query
         self.store = ReportStore(db)
@@ -114,7 +126,26 @@ class ReportService:
         spec["audit"] = audit
         status = "ready" if audit["status"] == "passed" else "blocked"
         spec["status"] = status
+        self._record_report_trace(report_id, str(spec.get("trace_id") or ""))
         return self._export_spec(spec, report_id, blocks, status)
+
+    def _record_report_trace(self, report_id: str, trace_id: str) -> None:
+        """trace 上下文内登记报告生成与审计结果的 ACP 信封（失败不阻断报告主流程）。"""
+        if not trace_id:
+            return
+        try:
+            store = AgentMessageStore(self.db)
+            store.append(trace_id=trace_id, sender="orchestrator", recipient="report_service",
+                         msg_type="request",
+                         payload_ref=make_payload_ref("report_request", {"report_id": report_id}))
+            store.append(trace_id=trace_id, sender="report_service", recipient="orchestrator",
+                         msg_type="result", payload_ref=f"report://{report_id}")
+            store.append(trace_id=trace_id, sender="audit_service", recipient="orchestrator",
+                         msg_type="result", payload_ref=f"audit://{report_id}")
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).warning("报告 trace 信封落库失败（忽略）", exc_info=True)
 
     # ---------- 块渲染（text / analysis / sql / extraction） ----------
 
@@ -352,6 +383,11 @@ class ReportService:
             hash_payload["citations"] = spec["citations"]
         spec["spec_hash"] = payload_hash(hash_payload)
         spec["manifest"] = self._build_manifest(spec)
+        # trace_id 属于单次请求元数据，不参与内容 spec_hash/manifest 计算
+        trace_id = current_trace_id()
+        if trace_id:
+            spec["trace_id"] = trace_id
+            spec["metadata"] = {"trace_id": trace_id}
         return spec
 
     def _audit_spec(self, spec: dict) -> dict:
@@ -402,8 +438,7 @@ class ReportService:
             self.store.save(report_id, spec["title"], spec["subtitle"],
                             "blocked", spec)
             raise ReportAuditError(
-                f"报告数字未通过证据审计：{spec['audit']['claims_failed']} 个数字缺证据",
-                report_id, spec["audit"])
+                _audit_blocked_message(spec), report_id, spec["audit"])
         try:
             html_path, docx_path, xlsx_path = self._render_formats(
                 report_dir, blocks, spec)
