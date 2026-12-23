@@ -130,6 +130,7 @@ class LLMGateway:
     def __init__(self, settings: Settings, cost_ledger: CostLedger,
                  glm_key: str, deepseek_key: str):
         cfg = settings.llm
+        self.disabled = bool(getattr(cfg, "disabled", False))
         # 绑定关系（model id / base_url / key_name）唯一来源：LLMConfig.bindings()
         self.bindings = cfg.bindings()
         self.models = {tier: b["model"] for tier, b in self.bindings.items()}
@@ -180,6 +181,8 @@ class LLMGateway:
                    stream_cb: StreamCallback | None = None,
                    temperature: float = 0.3) -> LLMResult:
         """统一入口：连接池并发上限 2 + tier 路由 + 成本熔断 + 降级链。"""
+        if self.disabled:
+            raise RecoverableLLMError("离线场景禁用 LLM（llm.disabled=True），请使用确定性规则基线")
         async with self._pool_slot():
             return await self._chat_impl(
                 messages, tools, tier, session_id=session_id, role=role,

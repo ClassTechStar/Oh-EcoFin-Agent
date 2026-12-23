@@ -90,6 +90,8 @@ class LLMConfig(BaseSettings):
     primary_key_name: str = "glm_key"
     economy_key_name: str = "deepseek_key"
     timeout_seconds: int = 60
+    #: offline 场景显式禁 LLM：网关拒绝外部调用，交确定性规则基线（默认 False 不变）
+    disabled: bool = False
     max_rounds: int = 12
     debate_rounds: int = 2
     #: 辩论质量分低于该值时只标记补轮/置信度下调，不自动追加模型调用。
@@ -204,6 +206,8 @@ class MemoryConfig(BaseSettings):
     retrieval_mode: str = "lexical_rag"
     #: lexical_rag 默认 top-k（1–20，默认 4）
     retrieval_top_k: int = 4
+    #: research 场景显式开启 Lessons 可见（默认 True 保持旧行为）
+    lessons_visible: bool = True
 
 
 class CatalogConfig(BaseSettings):
@@ -281,6 +285,8 @@ class ReportsConfig(BaseSettings):
     pptx_max_bytes: int = 5242880
     #: 合规场景开启：报告禁止买入评级等荐股词汇（默认 False 不改常规报告行为）
     forbid_rating_terms: bool = False
+    #: research 场景开启：报告不可变，禁止重跑覆盖（默认 False 保持既有重跑行为）
+    immutable: bool = False
 
 
 class ComplianceConfig(BaseSettings):
@@ -293,6 +299,8 @@ class ComplianceConfig(BaseSettings):
 class AgentConfig(BaseSettings):
     """Agent 编排（M6）：上下文预算与工具结果预算（轮次沿用 llm.max_rounds）。"""
 
+    #: research 场景显式开启证据预算守护
+    evidence_budget: bool = False
     context_token_budget: int = 32000
     keep_recent_messages: int = 12
     tool_result_token_budget: int = 2000
@@ -360,6 +368,38 @@ class UpdateConfig(BaseSettings):
     allowed_hosts: list[str] = Field(default_factory=list)
 
 
+class UIConfig(BaseSettings):
+    """界面场景开关（classroom/low_end 显式启用，默认保持原界面）。"""
+
+    elder_mode: bool = False
+    hide_cost: bool = False
+    max_table_rows: int = 1000
+
+
+class EvalConfig(BaseSettings):
+    """评测随机种子场景开关（classroom 固定 42）。"""
+
+    fixed_seed: int | None = None
+
+
+class MCPConfig(BaseSettings):
+    """MCP 场景开关（offline 仅本地只读）。"""
+
+    local_only: bool = False
+
+
+class DebateConfig(BaseSettings):
+    """辩论场景开关（offline 降级单视角 + 风险清单）。"""
+
+    single_view_with_risk_list: bool = False
+
+
+class StartupConfig(BaseSettings):
+    """启动策略开关（low_end 分阶段冷启动）。"""
+
+    staged: bool = False
+
+
 class Settings(BaseSettings):
     """根配置对象。优先级：config.yaml（显式实参）> 环境变量 > .env > 默认值。"""
 
@@ -388,6 +428,11 @@ class Settings(BaseSettings):
     reports: ReportsConfig = Field(default_factory=ReportsConfig)
     compliance: ComplianceConfig = Field(default_factory=ComplianceConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
+    ui: UIConfig = Field(default_factory=UIConfig)
+    eval: EvalConfig = Field(default_factory=EvalConfig)
+    mcp: MCPConfig = Field(default_factory=MCPConfig)
+    debate: DebateConfig = Field(default_factory=DebateConfig)
+    startup: StartupConfig = Field(default_factory=StartupConfig)
     audit: AuditConfig = Field(default_factory=AuditConfig)
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     update: UpdateConfig = Field(default_factory=UpdateConfig)

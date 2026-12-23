@@ -501,6 +501,10 @@ class ReportService:
         }
 
     def rerun(self, report_id: str) -> dict:
+        if bool(getattr(self.settings.reports, "immutable", False)):
+            raise ReportError(
+                "research 场景已开启报告不可变（reports.immutable=True），禁止重跑覆盖",
+                code="report_immutable", hint="如需对照请新建会话生成新报告，而非覆盖既有审计快照")
         payload = self.store.get(report_id)
         if payload is None:
             raise ReportError(f"报告不存在: {report_id}", code="report_not_found")

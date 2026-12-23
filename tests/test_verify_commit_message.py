@@ -163,6 +163,7 @@ def test_other_types_validate_task_line_when_present():
 
 @pytest.mark.parametrize(("task_id", "section"), [
     ("R2-S1-T03", "6.2"), ("R2-S6-T02", "11"), ("R2-S8-T03", "13"), ("R2-S14-T04", "14"),
+    ("R2-S15-T01", "15"),
 ])
 def test_round2_task_namespace_is_accepted_when_registered(task_id, section):
     body = VALID.replace("S0-T01（方案 §9）", f"{task_id}（方案 §{section}）")

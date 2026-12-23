@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **第二轮跨模块全链路联调与五场景适配（§15 / S15-T01）**：新增 `tests/test_round2_e2e.py` 五条跨模块链路（容量护栏→合规人工复核→优化器报告→四图/PPTX；qrun→purged/DSR→158 因子/IC 衰减/健康红黄绿；文档 pending→confirmed→G1–G5→SSE sources/trace；无密钥规则基线→ACP 信封→BL 观点→技能金样；情绪/周度卡/三档降级/MCP 隔离），逐项验证 classroom/research/offline/low_end/compliance 五场景真实生效与五条红线，覆盖 7 条异常/边界路径；补充 `Settings` 的 `ui`/`eval`/`mcp`/`debate`/`startup` 配置组与 `reports.immutable`、`llm.disabled`，使场景配置真正作用于 Settings（offline 网关禁 LLM、research 报告不可变重跑拒绝），修复外部 MCP 监督器 `_make_client` 工厂异常未标 failed 的故障隔离缺口。
+  默认：所有新增配置字段保持原行为默认值（immutable=False、llm.disabled=False、ui.elder_mode=False 等），仅显式选择场景时生效；迁移：无数据库表变更；回滚：回退对应提交即可；平台：三端（e2e 全链路 hermetic 零密钥零网络验证）。
+
 - **prose_gate、链接/锚点门禁与 CI 双工作流（§14 收官）**：新增只读 `tools/prose_gate.py` 校验 README/docs 关键数字与代码常量/JSON 一致（版本 1.1.6、风险带切点 14/16、158 因子、20 检索题、30 技能金样、100 情绪样本、10 MCP 只读工具、106 路由、5 预设、8 优化器、<300KB / P95<2000ms / PPTX 预算）、营销夸大禁词（合规反例/代码块/行内代码/带理由行内豁免可免判，空豁免与绝对安全承诺仍拦截）、CHANGELOG 四要素与 TASKS 台账一致、paper manifest 哈希不变、RESULTS.md 执行标签与 raw SHA256 一致、全仓链接零断链；新增 `scripts/verify_docs_links.py` 递归校验 35 份 Markdown 的 63 个相对链接与文件内 GitHub 风格锚点；更新 `round2_traceability.json` 固化源文档 SHA256 与闭环状态并补全可读矩阵；`.github/workflows/ci.yml` 路径过滤纳入根文档/skills/paper/tools 并接入 prose_gate 与链接门禁，新增 `.github/workflows/docs.yml` 形成 ci+docs 双工作流（外部 codecov/CodeFactor 无账号未启用如实说明）。
   默认：门禁均为只读校验，不改文档、不自动修数；迁移：无数据库变更与新增依赖；回滚：回退对应提交即可；平台：三端（CI 工作流仅作用于仓库治理）。
 

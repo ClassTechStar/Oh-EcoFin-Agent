@@ -32,7 +32,7 @@ BEHAVIOR_TYPES = ("feat", "fix", "perf", "refactor")
 SCOPES = ("backend", "frontend", "mobile", "eval", "mcp", "docs", "ci", "release", "test")
 BODY_PARTS = ("背景", "解决手段", "收益")
 HEADER = re.compile(r"^(?P<type>[a-z]+)(?:\((?P<scope>[^()]*)\))?(?P<breaking>!)?: (?P<subject>.+)$")
-TASK_LINE = re.compile(r"^任务：((?:R2-)?S(?:[0-8]|14)-T\d{2})（方案 §\d+(?:\.\d+)?）$")
+TASK_LINE = re.compile(r"^任务：((?:R2-)?S(?:[0-8]|1[45])-T\d{2})（方案 §\d+(?:\.\d+)?）$")
 SKIPPED_PREFIXES = ("Merge ", "Revert ")
 TASK_EXAMPLE = "任务：S0-T01（方案 §9）"
 
@@ -44,7 +44,7 @@ def known_task_ids(text: str | None = None) -> set[str]:
             text = TASKS.read_text(encoding="utf-8")
         except OSError:
             return set()
-    return set(re.findall(r"^#### ((?:R2-)?S(?:[0-8]|14)-T\d{2}) ", text, re.M))
+    return set(re.findall(r"^#### ((?:R2-)?S(?:[0-8]|1[45])-T\d{2}) ", text, re.M))
 
 
 def check_body_parts(body: list[str]) -> list[str]:
