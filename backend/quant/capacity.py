@@ -16,7 +16,16 @@
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
+
+from backend.quant.compliance import EQUITY_CAPS, SINGLE_CAPS
+
+RISK_BANDS_FILE = Path(__file__).resolve().parent / "risk_bands.json"
+S3_OPTIMIZER_MODES = (
+    "max_sharpe", "min_volatility", "hrp", "herc", "cvar", "bl", "min_turnover", "max_assets",
+)
 
 EMERGENCY_MONTHS_CAP = 6.0
 SURPLUS_RATE_CAP = 0.50
@@ -188,3 +197,93 @@ def adjust_for_capacity(willingness: str, capacity: str | dict) -> dict:
         "rewritten": rewritten, "guardrail_applied": rewritten,
         "unassessed": band == "unknown", "reason": reason,
     }
+
+
+# ---------- R2–R5 策略模板（方案 §6.5，参考 ma_robo 并接入 S3 选择树） ----------
+
+def _ranges(eq: tuple[float, float], bond: tuple[float, float],
+            cash: tuple[float, float]) -> dict[str, list[float]]:
+    return {"equity": [eq[0], eq[1]], "bond": [bond[0], bond[1]], "cash": [cash[0], cash[1]]}
+
+
+def _template(level: str, label: str, pool: str, eq, bond, cash, modes: tuple[str, ...],
+              note: str) -> dict:
+    return {
+        "level": level, "label": label, "pool_scope": pool, "universe": pool,
+        "equity_cap": EQUITY_CAPS[level], "single_cap": SINGLE_CAPS[level],
+        "asset_ranges": _ranges(eq, bond, cash), "stock_bond_cash": _ranges(eq, bond, cash),
+        "allowed_optimizers": list(modes), "note": note,
+    }
+
+
+RISK_TEMPLATES: dict[str, dict] = {
+    "R1": _template("R1", "保守", "货币工具/现金管理类教学标的（不配置股票）",
+                    (0.0, 0.0), (0.0, 0.0), (1.0, 1.0), ("min_volatility",),
+                    "权益上限 0%，不进入股票组合优化。"),
+    "R2": _template("R2", "稳健", "利率债/国债 ETF 为主、少量宽基低波权益",
+                    (0.0, 0.10), (0.50, 1.0), (0.05, 0.50), ("min_volatility", "hrp", "min_turnover"),
+                    "优先控制回撤，权益暴露严格不超过 10%。"),
+    "R3": _template("R3", "平衡", "宽基指数/红利低波与利率债均衡配置",
+                    (0.15, 0.35), (0.35, 0.80), (0.05, 0.30), ("max_sharpe", "min_volatility", "hrp", "cvar", "min_turnover"),
+                    "股债均衡，允许尾部风险约束与换手约束。"),
+    "R4": _template("R4", "成长", "宽基与行业龙头组合、辅以债券缓冲",
+                    (0.30, 0.45), (0.20, 0.60), (0.05, 0.20), ("max_sharpe", "hrp", "cvar", "bl", "min_turnover"),
+                    "可纳入课堂辩论观点形成 BL 配置，仍受单票与权益上限约束。"),
+    "R5": _template("R5", "进取", "宽基、风格与行业标的多元组合（允许较高波动）",
+                    (0.35, 0.50), (0.10, 0.50), (0.0, 0.20), ("max_sharpe", "bl", "hrp", "cvar", "herc", "max_assets", "min_turnover"),
+                    "权益上限 50%（项目教学合规上限），支持全部课堂优化器族。"),
+}
+
+
+def template_for_level(level: str) -> dict:
+    """读取 R1–R5 模板（深拷贝防调用方改坏常量）。"""
+    import copy
+
+    if level not in RISK_TEMPLATES:
+        raise ValueError(f"未知风险等级: {level!r}（可选 R1-R5）")
+    return copy.deepcopy(RISK_TEMPLATES[level])
+
+
+def load_risk_bands(path: str | Path | None = None) -> dict:
+    """读取并校验校准 JSON（校验失败显式报错，不静默退回手写阈值）。"""
+    target = Path(path or RISK_BANDS_FILE)
+    data = json.loads(target.read_text(encoding="utf-8"))
+    for field in ("methodology", "n_samples", "seed", "target_split", "cutoffs"):
+        if field not in data:
+            raise ValueError(f"risk_bands.json 缺少字段: {field}")
+    cut = data["cutoffs"]
+    t1, t2 = float(cut["conservative_upper"]), float(cut["balanced_upper"])
+    if not (math.isfinite(t1) and math.isfinite(t2) and 0 < t1 < t2):
+        raise ValueError("risk_bands.json 切点非法：须满足有限数且 conservative_upper < balanced_upper")
+    return data
+
+
+def calibrated_willingness_band(score: float, bands: dict | None = None) -> dict:
+    """按 risk_bands.json 校准切点把 5–25 意愿分映射到 保守 / 平衡 / 激进 三带。"""
+    value = float(score)
+    if not math.isfinite(value) or not (5.0 <= value <= 25.0):
+        raise ValueError(f"意愿分须在 [5, 25] 有限区间内，收到: {score!r}")
+    data = bands or load_risk_bands()
+    t1 = float(data["cutoffs"]["conservative_upper"])
+    t2 = float(data["cutoffs"]["balanced_upper"])
+    band = "保守" if value < t1 else ("平衡" if value < t2 else "激进")
+    label = {"保守": "稳健保守意愿带", "平衡": "均衡意愿带", "激进": "进取意愿带"}[band]
+    return {
+        "score": round(value, 4), "willingness_band": band, "band_label": label,
+        "cutoffs": {"conservative_upper": t1, "balanced_upper": t2},
+        "methodology": data["methodology"],
+    }
+
+
+#: 意愿带 → 组合建议 R 等级（组合接口 R2–R5 可优化；R1 权益=0 仅返回防御提示）
+RECOMMENDED_LEVEL_BY_WILLINGNESS = {
+    "保守": "R2", "稳健": "R2", "平衡": "R3", "成长": "R4", "激进": "R5",
+}
+
+
+def recommended_level_for(adjusted_willingness: str, capacity_band: str) -> str:
+    """根据护栏后意愿带给出组合建议等级；未评估容量时最高给 R4 保守处理。"""
+    level = RECOMMENDED_LEVEL_BY_WILLINGNESS.get(adjusted_willingness, "R3")
+    if capacity_band == "unknown" and level == "R5":
+        return "R4"
+    return level
