@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from backend.api.routing import AGENT, RouteTable
 from backend.config import Settings
 from backend.data.calendar import now_cst
+from backend.engine.events import TurnSourcesGuard, extract_evidence_ids
 from backend.engine.prompts import DISCLAIMER, PROMPT_VERSION
 from backend.engine.react import ChatTask
 from backend.memory.attribution import AttributionStore
@@ -509,6 +510,7 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
 
         async def gen():
             q = stream.subscribe()
+            guard = TurnSourcesGuard(stream)
             runner: asyncio.Task | None = None
             assistant_saved = False
             try:
@@ -527,8 +529,9 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
                     except TimeoutError:
                         yield stream.publish("ping", {}).sse_format()
                         continue
-                    yield ev.sse_format()
-                    # M6：只有 done 是终态；error 是过程告警
+                    for out_ev in guard.before_event(ev):
+                        yield out_ev.sse_format()
+                    # M6：只有 done 是终态；error 是过程告警（guard 保证 done 前 sources 恰一次）
                     if ev.event == "done":
                         done_seen = True
                 if runner is not None:
@@ -617,6 +620,8 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
             "rounds": result["debate"].get("rounds", 0) + 1,
             "tool_stats": {"calls": len(result["raw_tool_results"])},
             "mode": "debate",
+            "evidence_ids": extract_evidence_ids(result.get("raw_tool_results")),
+            "citations": report.get("citations"),
             "debate_run_id": result.get("debate_run_id", ""),
             "debate_metrics": result.get("debate_metrics"),
             "needs_extra_round": result["debate"].get("needs_extra_round", False),

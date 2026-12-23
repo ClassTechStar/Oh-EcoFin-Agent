@@ -501,9 +501,9 @@
       ],
       "security": "所有 SQL 参数化；confirmed_by 白名单长度与字符校验防日志伪造；quote 逐字回原文定位校验不放宽；禁止未确认文本借 extraction 块绕过证据来源；报告导出文件名防路径穿越沿用既有逻辑。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "1479d912c342ea3e21cb1a6bf966f7b3431b7581",
+      "test_record": "docs/reports/round2-s4-tests.json"
     },
     {
       "id": "R2-S4-T02",
@@ -540,9 +540,9 @@
       ],
       "security": "检索内容来自本地库只读查询（参数化 LIMIT）；用户历史中的提示注入文本标 untrusted/history 不当作系统指令；设置非法模式/越界 top_k 拒绝。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "f762f269309bb46433cbb6f68c763f547e0e42d3",
+      "test_record": "docs/reports/round2-s4-tests.json"
     },
     {
       "id": "R2-S4-T03",
@@ -582,9 +582,9 @@
       ],
       "security": "SSE JSON 序列化由框架处理防事件流注入（event/data 中换行编码）；证据 id 仅来自已登记证据集合不接受客户端伪造；折叠块内容插值渲染。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s4-tests.json"
     },
     {
       "id": "R2-S5-T01",

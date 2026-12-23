@@ -5,7 +5,7 @@
  *  - 消息流 / 工具时间线 / 图表 / 报告 / ask_user 挂起 / 成本摘要（done 事件）
  */
 import { ref, nextTick, onMounted, watch } from 'vue'
-import { api, chatStream, resumeStream } from '../sse'
+import { api, chatStream, normalizeSourcesPayload, resumeStream } from '../sse'
 import MdButton from '../components/MdButton.vue'
 import MdChip from '../components/MdChip.vue'
 import MdTextField from '../components/MdTextField.vue'
@@ -22,6 +22,8 @@ import DisclaimerFooter from '../components/DisclaimerFooter.vue'
 import {
   CHAT_SESSION_KEY,
   activeOnEvent,
+  applySourcesEvent,
+  ensureSourcesOnDone,
   lastEventIdRef,
   messages,
   mode,
@@ -94,8 +96,10 @@ function mapHistory(rows: any[]): ChatMessage[] {
           text: String(parsed.final_text ?? parsed.text ?? ''),
           report: parsed.final_report || parsed.report,
           debateMetrics: parsed.debate_metrics,
-          meta: parsed.meta,
-        })
+            meta: parsed.meta,
+            sources: Array.isArray(parsed.evidence_ids)
+              ? normalizeSourcesPayload(parsed) : undefined,
+          })
         continue
       }
     } catch { /* 非 JSON 历史：按纯文本展示 */ }
@@ -202,7 +206,11 @@ function handleEvent(stream: ChatMessage, event: string, payload: any) {
     case 'budget':
       stream.budget = payload
       break
+    case 'sources':
+      applySourcesEvent(stream, payload)
+      break
     case 'done': {
+      ensureSourcesOnDone(stream, payload)
       stream.state = payload.state
       stream.runId = payload.run_id
       const stop = payload.stop_reason && payload.stop_reason !== 'answer'
@@ -405,6 +413,28 @@ function toggleVoice() {
           <ReportView v-if="m.report" :report="m.report" :debate-metrics="m.debateMetrics" />
           <DebateMetrics v-else :metrics="m.debateMetrics" />
           <div v-if="m.text" class="bubble-assistant md-card--outlined">{{ m.text }}</div>
+          <!-- 来源清单（第二轮 §9.3）：sources 事件在 done 前到达，折叠展示，与报告 [n] 点验并存 -->
+          <details v-if="m.sources" class="chat-sources md-card--outlined" data-testid="chat-sources">
+            <summary class="chat-sources__summary">
+              <MdIcon name="info" :size="13" />
+              <span class="chat-sources__title">{{ m.sources.title || '来源（本次用到的证据清单）' }}</span>
+              <span class="muted num">（{{ m.sources.count }}）</span>
+            </summary>
+            <ul v-if="m.sources.sources.length" class="chat-sources__list">
+              <li v-for="s in m.sources.sources" :key="s.id" class="chat-sources__item">
+                <span class="chat-sources__n num">[{{ s.n }}]</span>
+                <span class="chat-sources__label">{{ s.label }}</span>
+                <span v-if="s.tool" class="chat-sources__tool muted">{{ s.tool }}</span>
+                <span class="chat-sources__id muted num">{{ s.id }}</span>
+              </li>
+            </ul>
+            <p v-else class="chat-sources__empty muted">{{ m.sources.empty_note }}</p>
+            <div v-if="m.sources.citation_numbers.length" class="chat-sources__cites muted num">
+              报告引用编号：
+              <span v-for="n in m.sources.citation_numbers" :key="n" class="chat-sources__cite">[{{ n }}]</span>
+              （点击上方报告内 [n] 可核验）
+            </div>
+          </details>
           <details v-if="m.selfCritique" class="critique md-card--outlined">
             <summary><MdIcon name="spark" :size="13" /> 过程反思（self_critique）</summary>
             <div class="raw">{{ m.selfCritique }}</div>
@@ -603,6 +633,33 @@ function toggleVoice() {
 .step-tool--bad { color: var(--md-error); }
 .step-tool em { font-style: normal; color: var(--text-muted); }
 .step-card__actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.chat-sources {
+  padding: var(--space-2) var(--space-3); border-radius: var(--md-radius-m);
+  font-size: 12px; color: var(--text-primary);
+}
+.chat-sources__summary {
+  display: flex; align-items: center; gap: 6px; cursor: pointer;
+  color: var(--text-secondary); font-weight: 600; user-select: none;
+}
+.chat-sources__list {
+  margin: 6px 0 2px; padding: 0; list-style: none;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.chat-sources__item {
+  display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
+  padding: 4px 6px; border-radius: var(--md-radius-s);
+  background: var(--md-surface-container);
+}
+.chat-sources__n { color: var(--accent-dark); font-weight: 700; }
+.chat-sources__label { color: var(--text-primary); font-weight: 500; }
+.chat-sources__tool { font-size: 11px; }
+.chat-sources__id { font-family: var(--font-mono); font-size: 11px; word-break: break-all; }
+.chat-sources__empty { margin: 6px 0 0; font-size: 12px; }
+.chat-sources__cites { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.chat-sources__cite {
+  padding: 0 5px; border-radius: var(--md-radius-full);
+  background: var(--accent-50); color: var(--accent-dark); font-weight: 600;
+}
 .composer {
   max-width: 920px; margin: 0 auto;
   display: flex; align-items: flex-end; gap: var(--space-2);

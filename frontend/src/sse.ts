@@ -72,6 +72,64 @@ export async function resumeStream(
   finally { clearTimeout(timer) }
 }
 
+/** 来源清单事件（第二轮 §9.3）：done 前恰一次，前端在回答下方可折叠展示。 */
+export const SOURCES_TITLE_TEXT = '来源（本次用到的证据清单）'
+
+export interface SourcesItem {
+  id: string
+  n: number
+  label: string
+  tool?: string
+}
+
+export interface SourcesPayload {
+  type: 'sources'
+  title: string
+  run_id?: string
+  evidence_ids: string[]
+  labels: string[]
+  citation_numbers: number[]
+  sources: SourcesItem[]
+  count: number
+  empty: boolean
+  empty_note: string
+}
+
+/** 把后端 sources（或 done.evidence_ids 兜底）归一化为稳定结构，纯插值展示使用。 */
+export function normalizeSourcesPayload(payload: any): SourcesPayload {
+  const raw = payload && typeof payload === 'object' ? payload : {}
+  const ids: string[] = []
+  const seen = new Set<string>()
+  const rawIds = Array.isArray(raw.evidence_ids) ? raw.evidence_ids : []
+  for (const v of rawIds) {
+    const s = String(v ?? '').trim()
+    if (s && !seen.has(s)) { seen.add(s); ids.push(s) }
+  }
+  const listRaw = Array.isArray(raw.sources) ? raw.sources
+    : (Array.isArray(raw.items) ? raw.items : [])
+  const labels = Array.isArray(raw.labels) ? raw.labels : []
+  const items: SourcesItem[] = ids.map((id, i) => {
+    const found = listRaw.find((it: any) => it && String(it.id) === id) || listRaw[i] || {}
+    const label = String(found.label || labels[i] || `证据 ${id.slice(0, 16)}`)
+    return { id, n: i + 1, label, tool: found.tool ? String(found.tool) : '' }
+  })
+  const citationNumbers = (Array.isArray(raw.citation_numbers) ? raw.citation_numbers : [])
+    .filter((n: any) => typeof n === 'number' && Number.isInteger(n))
+  return {
+    type: 'sources',
+    title: String(raw.title || SOURCES_TITLE_TEXT),
+    run_id: raw.run_id ? String(raw.run_id) : '',
+    evidence_ids: items.map(it => it.id),
+    labels: items.map(it => it.label),
+    citation_numbers: citationNumbers,
+    sources: items,
+    count: items.length,
+    empty: items.length === 0,
+    empty_note: String(raw.empty_note ||
+      (items.length ? '' : '本次回答未产生可核验工具证据（纯文本作答、未调用工具或异常提前结束）。')),
+  }
+}
+
 async function consume(body: ReadableStream<Uint8Array>, onEvent: SSEHandler) {
   const reader = body.getReader()
   const decoder = new TextDecoder()
@@ -82,12 +140,12 @@ async function consume(body: ReadableStream<Uint8Array>, onEvent: SSEHandler) {
     buf += decoder.decode(value, { stream: true })
     const frames = buf.split('\n\n')
     buf = frames.pop() ?? ''
-    for (const frame of frames) parseFrame(frame, onEvent)
+    for (const frame of frames) parseSseFrame(frame, onEvent)
   }
-  if (buf.trim()) parseFrame(buf, onEvent)
+  if (buf.trim()) parseSseFrame(buf, onEvent)
 }
 
-function parseFrame(frame: string, onEvent: SSEHandler) {
+export function parseSseFrame(frame: string, onEvent: SSEHandler) {
   let id = 0, event = 'message', data = ''
   for (const line of frame.split('\n')) {
     if (line.startsWith('id:')) id = parseInt(line.slice(3).trim(), 10)

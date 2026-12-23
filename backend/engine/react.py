@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from backend.engine.askuser import AskUserManager
 from backend.engine.compactor import pack as compact_result
 from backend.engine.context import fit_context
-from backend.engine.events import SessionStream
+from backend.engine.events import SessionStream, SourcesTracker, build_sources_payload
 from backend.engine.gateway import LLMGateway, RecoverableLLMError
 from backend.engine.prompts import DISCLAIMER, SYSTEM_PROMPT
 from backend.engine.run_state import (
@@ -100,6 +100,8 @@ class _TurnState:
     total_rounds: int = 0
     #: 本轮工具摘要（逐步确认暂停卡展示：工具调用 + 取到的数字/来源摘要）
     round_tools: list[dict] = field(default_factory=list)
+    #: 本轮证据来源收集器（第二轮 §9.3：done 前恰发一次 sources）
+    sources_tracker: SourcesTracker | None = None
 
 
 #: plan 事件生成（economy，1 次调用，≤3 步 ≤100 token）
@@ -162,6 +164,7 @@ class ReActEngine:
         self.research_store = research_store
         self.on_round = on_round
         self._last_report: dict | None = None
+        self._run_sources: dict[str, SourcesTracker] = {}
 
     # ---------- 主循环 ----------
 
@@ -188,6 +191,9 @@ class ReActEngine:
             },
             charts_emitted=[],
         )
+        tracker = SourcesTracker(run_id=run.run_id)
+        state.sources_tracker = tracker
+        self._run_sources[run.run_id] = tracker
         self._last_report: dict | None = None
         start_round = self._restore_research_session(state, task)
 
@@ -234,6 +240,7 @@ class ReActEngine:
                 charts=state.charts_emitted, truncated=True,
                 context_tokens=state.last_context_tokens)
         finally:
+            self._run_sources.pop(run.run_id, None)
             if self.run_store is not None:
                 critique = ""
                 # L2 自我批评：仅自然作答（stop_reason=answer）的 run 产出过程教训
@@ -384,6 +391,8 @@ class ReActEngine:
         if new_ids:
             state.evidence_ids.update(new_ids)
             state.empty_rounds = 0
+            if state.sources_tracker is not None:
+                state.sources_tracker.register_ids(sorted(new_ids))
         else:
             state.empty_rounds += 1
 
@@ -713,8 +722,7 @@ class ReActEngine:
             "disclaimer": DISCLAIMER,
             "prompt_tokens_est": context_tokens,
         }
-        run.done_payload = payload
-        self._emit(stream, "done", payload)
+        self._emit_terminal_with_sources(run, stream, payload)
         return payload
 
     def _wrap_up(self, last_text: str) -> str:
@@ -743,6 +751,25 @@ class ReActEngine:
 
     def _emit(self, stream: SessionStream, event: str, payload: dict) -> None:
         stream.publish(event, payload)
+
+    def _annotate_sources(self, run_id: str, tool_name: str, result: dict) -> None:
+        tracker = self._run_sources.get(run_id)
+        if tracker is not None:
+            tracker.annotate_tool_result(tool_name, result)
+
+    def _emit_terminal_with_sources(self, run: AgentRun, stream: SessionStream,
+                                    payload: dict) -> None:
+        """终态收口：先发且只发一次 sources，再发唯一 done（两者 evidence_ids 一致）。"""
+        tracker = self._run_sources.pop(run.run_id, None)
+        report = payload.get("final_report")
+        citations = report.get("citations") if isinstance(report, dict) else None
+        src_payload = (tracker.payload(citations=citations)
+                       if tracker is not None
+                       else build_sources_payload([], citations=citations, run_id=run.run_id))
+        payload["evidence_ids"] = list(src_payload["evidence_ids"])
+        run.done_payload = payload
+        self._emit(stream, "sources", src_payload)
+        self._emit(stream, "done", payload)
 
     # ---------- 工具调度 ----------
 
@@ -831,6 +858,7 @@ class ReActEngine:
             # ④ 结构化输出：报告以工具调用形式提交
             if tc.name == "submit_research_report" and result.get("ok"):
                 self._last_report = result.get("report")
+            self._annotate_sources(run.run_id, tc.name, result)
             compact = compact_result(tc.name, result)
             content = json.dumps(compact, ensure_ascii=False, default=str)
             tokens = estimate_tokens(content)

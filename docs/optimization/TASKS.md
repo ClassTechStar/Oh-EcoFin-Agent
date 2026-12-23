@@ -614,15 +614,15 @@ S2 阶段（演示数据）可独立启动。
 - 方案：§8、§2.3#5,#12 | 验收：前端构建通过、首屏 JS+CSS gzip<300KB（实测留档）、UI 铁律门禁过；组件包含所有图表空态/加载态/错误态；每 mode≥3 金样与 S3 新增测试全过；整体覆盖率≥基线且新增模块覆盖率达标，S3 全量 pytest 100% 通过后进入 S4。
 
 #### R2-S4-T01 实现 extraction_items 状态机、降级链与 confirmed 报告门禁
-- 状态：☐ 待执行 | 优先级：P0 | 预估：8h | 依赖：R2-S3-T03
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s4-tests.json）
 - 方案：§9.1 | 验收：test_extraction_state.py 覆盖合法/非法状态迁移、confirmed_by/at 记录、未确认项不进报告（手工构造块无 confirmed 也拒绝）、confirmed 进报告且 G1–G5 审计通过、文本层优先于 LLM、OCR 默认不调用与注入兜底调用、字段级确认、前端徽标/来源文本；test_extraction.py 下游导出断言保留并通过（仅按新前置条件显式确认 fixture）。
 
 #### R2-S4-T02 实现检索三模式、权威档案优先与 20 题检索自评
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S4-T01
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s4-tests.json）
 - 方案：§9.2、§2.1#7,#8,#12 | 验收：三种模式输出形状稳定（mode/authoritative/retrieved/history_items/token_estimate）；top-4 上限生效；权威事实永远排最前且带权威标签；none 下 ReAct 工具仍可调用；retrieval_eval 恰好20题、离线指标 executed=true、模型相关项 executed=false+reason。
 
 #### R2-S4-T03 实现流式 sources 事件、前端来源折叠块与 S4 门禁
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S4-T02
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s4-tests.json）
 - 方案：§9.3、§2.1#9 | 验收：每条完成回答事件序列中 sources 在 done 前且恰一次、evidence_ids 与本轮证据一致；前端构建通过、UI 铁律过；S4 测试全过且 G2_EVIDENCE 语义未变、MCP 仍只读 10 工具；全量 pytest 100% 通过、总覆盖率≥基线。
 
 #### R2-S5-T01 实现 trace_id 贯穿、ACP 消息信封与运行记录聚合
