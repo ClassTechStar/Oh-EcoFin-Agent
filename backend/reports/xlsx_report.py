@@ -183,6 +183,10 @@ def _source_text(block: dict) -> str:
         return (f"来源：文本证据 · 文档 {source.get('doc_name')}"
                 f" · sha256 {str(source.get('doc_sha256'))[:16]}…"
                 f" · result_hash {source.get('result_hash')}")
+    if source.get("type") == "portfolio":
+        text = (f"来源：组合优化确定性计算 · 输入快照 sha256 {str(source.get('dataset_sha256'))[:16]}…"
+                f" · result_hash {source.get('result_hash')}")
+        return text + (f" · {source['notice']}" if source.get("notice") else "")
     return "来源：叙述文本（非统计证据）"
 
 

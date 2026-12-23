@@ -98,7 +98,7 @@ function points(): ExtractionPointItem[] {
     </div>
   </div>
 
-  <!-- analysis（默认） -->
+  <!-- analysis / portfolio（含表格与观点提示） -->
   <div v-else-if="block.data?.table" class="block-table-wrap">
     <table class="block-table">
       <thead><tr><th v-for="c in block.data.table.columns" :key="c">{{ c }}</th></tr></thead>
@@ -108,11 +108,13 @@ function points(): ExtractionPointItem[] {
         </tr>
       </tbody>
     </table>
+    <p v-if="block.type === 'portfolio' && block.views_disclaimer" class="views-note">{{ block.views_disclaimer }}</p>
   </div>
 </template>
 
 <style scoped>
 .block-text { margin: 0; white-space: pre-wrap; line-height: 1.7; font-size: 13px; color: var(--text-primary); }
+.views-note { margin: 8px 0 0; font-size: 12px; color: var(--md-error); font-weight: 600; }
 .block-table-wrap { overflow: auto; max-height: 420px; }
 .block-table { border-collapse: collapse; width: 100%; font-size: 12px; }
 .block-table th, .block-table td { border-bottom: 1px solid var(--border-subtle); padding: 6px 8px; text-align: left; white-space: nowrap; }

@@ -26,6 +26,7 @@ from backend.reports.models import (
     ReportComposeRequest,
     ReportError,
 )
+from backend.reports.portfolio_blocks import render_portfolio_block
 from backend.reports.store import ReportStore
 from backend.version import APP_VERSION
 
@@ -124,6 +125,8 @@ class ReportService:
             rendered, source = self._render_analysis_block(block, block_id, datasets)
         elif block.type == "extraction":
             rendered, source = self._render_extraction_block(block, block_id, citation_start)
+        elif block.type == "portfolio":
+            rendered, source = render_portfolio_block(block, block_id)
         else:
             rendered, source = self._render_sql_block(block, block_id, datasets)
         if block.citations:

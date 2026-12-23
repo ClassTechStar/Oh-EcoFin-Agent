@@ -187,8 +187,19 @@ class ReportExtractionBlock(ReportCitationBlock):
     points: list[ExtractionPoint] = Field(..., min_length=1, max_length=20)
 
 
+class ReportPortfolioBlock(ReportCitationBlock):
+    """组合优化诊断块（第二轮 §8）：服务端按权重/换手/漂移渲染图表与表格并入证据账本。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["portfolio"] = "portfolio"
+    title: str = Field("", max_length=120)
+    view: Literal["weights_pie", "drift_heatmap", "turnover_compare"]
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
 ReportBlock = Annotated[
-    Union[ReportAnalysisBlock, ReportSqlBlock, ReportTextBlock, ReportExtractionBlock],
+    Union[ReportAnalysisBlock, ReportSqlBlock, ReportTextBlock, ReportExtractionBlock, ReportPortfolioBlock],
     Field(discriminator="type"),
 ]
 

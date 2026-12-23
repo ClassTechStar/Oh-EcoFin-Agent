@@ -85,6 +85,21 @@ PROFILES = {
 }
 
 
+def _apply_defensive_sleeve(raw_point: dict, level: str, caps: dict) -> tuple[dict, set[str]]:
+    """权益合计超上限时按比例缩放权益，余量放国债 511010 兜底仓（与原逻辑完全一致）。"""
+    point = dict(raw_point)
+    equity_sum = sum(w for s, w in point.items() if is_equity(s))
+    defensive: set[str] = set()
+    if equity_sum > caps[level] + 1e-9:
+        scale = caps[level] / equity_sum
+        point = {s: round(w * scale, 6) for s, w in point.items() if is_equity(s)}
+        bond_w = round(1.0 - sum(point.values()), 6)
+        if bond_w > 1e-6:
+            point["511010"] = bond_w
+            defensive.add("511010")
+    return point, defensive
+
+
 def profile_for_level(level: str) -> dict:
     profile = PROFILES.get(level)
     if profile is None:
@@ -157,6 +172,11 @@ class PortfolioParams(BaseModel):
     symbols: list[str] = Field(..., min_length=3, max_length=10,
                                description="候选标的池（6位代码），3-10 只")
     level: str = Field(..., description="风险等级 R1-R5（由测评得出）")
+    mode: str | None = None
+    auto_select: bool = False
+    risk_model: str = "ledoit_wolf"
+    max_turnover: float | None = None
+    max_assets: int | None = None
 
     @field_validator("symbols")
     @classmethod
@@ -200,42 +220,104 @@ class AdvisorTools:
             raise ValueError(f"价格矩阵过短: {prices.shape[0]} 行")
         return prices
 
-    async def portfolio_optimize(self, symbols: list[str], level: str) -> dict:
-        """优化 + 合规审查链（确定性代码）+ 前沿缓存。
+    async def portfolio_optimize(self, symbols: list[str], level: str, *,
+                                 mode: str | None = None, auto_select: bool = False,
+                                 risk_model: str = "ledoit_wolf",
+                                 w_prev: dict | None = None,
+                                 max_turnover: float | None = None,
+                                 max_assets: int | None = None,
+                                 portfolio_value: float | None = None,
+                                 debate_consensus=None, include_drift: bool = False) -> dict:
+        """优化器族 + 选择树 + 合规审查链 + 风险/换手/漂移诊断。
 
-        权益上限语义：标的池全为权益时，权益权重按 equity_cap 等比缩放，
-        余量自动分配为国债兜底仓（511010），剩余权重经合规链复核。
+        默认（不传 mode 且 auto_select=False）严格保留旧 Markowitz 点位权重与前沿，
+        仅附加诊断字段；传 mode 或 auto_select=True 时按选择树/指定 mode 生成点位。
         """
+        from backend.quant.optimizer_modes import (
+            BL_VIEWS_DISCLAIMER,
+            SUPPORTED_MODES,
+            optimize_portfolio,
+            portfolio_metrics_for,
+            risk_contributions,
+            risk_covariance,
+            rolling_weight_stability,
+        )
+        from backend.quant.optimizer_selection import (
+            build_turnover_comparison,
+            correlation_regime_for,
+            select_optimizer,
+            views_from_debate,
+        )
+
         caps = {"R1": 0.0, "R2": 0.10, "R3": 0.35, "R4": 0.45, "R5": 0.50}
         singles = {"R1": 0.0, "R2": 0.10, "R3": 0.20, "R4": 0.25, "R5": 0.30}
+        if level not in caps:
+            raise ValueError(f"未知风险等级: {level}")
+        corr_regime, corr_val = ("medium", 0.0)
         if level == "R1":
+            sel_r1 = select_optimizer(level, max(1, len(symbols)), correlation="low")
             return {"ok": False, "reason": "R1 等级不配置股票（权益上限 0%）",
-                    "hint": "建议货币基金/存款类资产（演示不涉及）"}
+                    "hint": "建议货币基金/存款类资产（演示不涉及）",
+                    "level": level, "selection_tree": sel_r1, "disclaimer": DISCLAIMER_TEXT}
         prices = await self.build_price_matrix(symbols)
-        frontier = self.optimizer.efficient_frontier(
-            prices, level, caps[level], singles[level])
+        corr_regime, corr_val = correlation_regime_for(prices)
+        views = views_from_debate(debate_consensus, list(prices.columns))
+        selection = select_optimizer(
+            level, len(prices.columns), corr_regime, has_views=bool(views),
+            has_turnover_budget=(w_prev is not None and max_turnover is not None))
 
-        point = dict(frontier["point"]["weights"])
-        equity_sum = sum(w for s, w in point.items() if is_equity(s))
-        defensive: set[str] = set()
-        if equity_sum > caps[level] + 1e-9:
-            scale = caps[level] / equity_sum
-            point = {s: round(w * scale, 6) for s, w in point.items() if is_equity(s)}
-            bond_w = round(1.0 - sum(point.values()), 6)
-            if bond_w > 1e-6:
-                point["511010"] = bond_w
-                defensive.add("511010")
-        portfolio = Portfolio(weights=point, disclaimer=DISCLAIMER_TEXT,
-                              defensive=defensive)
+        frontier = self.optimizer.efficient_frontier(prices, level, caps[level], singles[level])
+        explicit_mode = str(mode or "").strip()
+        chosen: str | None = None
+        if explicit_mode and explicit_mode != "auto":
+            if explicit_mode not in SUPPORTED_MODES:
+                raise ValueError(f"未知优化器模式 {explicit_mode!r}，可选 {SUPPORTED_MODES}")
+            chosen = explicit_mode
+        elif auto_select:
+            chosen = str(selection["recommended_mode"])
+
+        if chosen is None:
+            raw_point = dict(frontier["point"]["weights"])
+            opt_extra: dict = {}
+            point_mode = str(frontier["point"].get("mode", "max_sharpe"))
+        else:
+            opt_res = optimize_portfolio(
+                prices, level, caps[level], singles[level], mode=chosen,
+                risk_model=risk_model, w_prev=w_prev, max_turnover=max_turnover,
+                max_assets=max_assets, portfolio_value=portfolio_value,
+                views=views or None)
+            raw_point, opt_extra, point_mode = opt_res.weights, opt_res.extra, opt_res.mode
+
+        point, defensive = _apply_defensive_sleeve(raw_point, level, caps)
+        if chosen is None:
+            ret, vol, sharpe = (frontier["point"]["ret"], frontier["point"]["vol"],
+                                frontier["point"]["sharpe"])
+        else:
+            ret, vol, sharpe = portfolio_metrics_for(prices, point, risk_model)
+        point_info = {"weights": point, "ret": ret, "vol": vol, "sharpe": sharpe,
+                      "mode": point_mode, "level": level}
+        portfolio = Portfolio(weights=point, disclaimer=DISCLAIMER_TEXT, defensive=defensive)
         violations = compliance_check(portfolio, level)
+        tc = build_turnover_comparison(prices, level, caps[level], singles[level], point_mode,
+                                       w_prev, point, opt_extra, risk_model=risk_model)
+        rc = risk_contributions(point, risk_covariance(prices, risk_model))
+        drift: dict = {}
+        if include_drift:
+            roll_mode = point_mode if point_mode in ("max_sharpe", "min_volatility", "hrp", "herc", "cvar") else "hrp"
+            drift = rolling_weight_stability(prices, level, caps[level], singles[level],
+                                             mode=roll_mode, risk_model=risk_model,
+                                             views=(views or None) if roll_mode == "bl" else None)
+            drift["rolling_mode"] = roll_mode
         return {
-            "ok": not violations,
-            "level": level,
-            "weights": point,
-            "point": {**frontier["point"], "weights": point},
-            "frontier": frontier["frontier"],
-            "tickers": frontier["tickers"],
+            "ok": not violations, "level": level, "mode": point_mode,
+            "weights": point, "point": point_info,
+            "frontier": frontier["frontier"], "tickers": frontier["tickers"],
             "defensive_sleeve": sorted(defensive),
             "compliance": [f"{v.rule}: {v.detail}" for v in violations],
+            "selection_tree": {**selection, "correlation_value_measured": corr_val},
+            "risk_model": risk_model, "turnover_comparison": tc, "turnover_comparison_note": tc["comparison_note"],
+            "risk_contributions": rc, "rolling_stability": drift,
+            "optimizer_extra": opt_extra,
+            "views_disclaimer": BL_VIEWS_DISCLAIMER if point_mode == "bl" else "",
             "disclaimer": DISCLAIMER_TEXT,
         }

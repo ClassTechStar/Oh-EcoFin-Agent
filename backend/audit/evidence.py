@@ -118,10 +118,26 @@ def _add_extraction_evidence(add, report_id: str, block: dict) -> bool:
     return False
 
 
+def _add_portfolio_evidence(add, report_id: str, block: dict) -> bool:
+    """组合块证据：chart spec 哈希与 data.table 全部数值单元格登记为工具证据（参与 G3 比对）。"""
+    block_id = block.get("id", "")
+    chart = block.get("chart") or {}
+    source = f"portfolio:{block.get('view', '')}"
+    if chart.get("spec_hash"):
+        if not add(_make_evidence(report_id, block_id, "chart", f"{block_id}/chart",
+                                  f"{block.get('title', '')} chart_spec={chart['spec_hash']}",
+                                  None, str(chart["spec_hash"]))):
+            return True
+    table = (block.get("data") or {}).get("table") or {}
+    return _add_table_rows(add, report_id, block_id, source,
+                           table.get("columns") or [], table.get("rows") or [])
+
+
 _EVIDENCE_BUILDERS = {
     "analysis": _add_analysis_evidence,
     "sql": _add_sql_evidence,
     "extraction": _add_extraction_evidence,
+    "portfolio": _add_portfolio_evidence,
 }
 
 

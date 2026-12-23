@@ -123,26 +123,33 @@ def _add_extraction(doc, block: dict) -> None:
         _east_asia(quote_run)
 
 
-def _source_line(doc, block: dict) -> None:
-    source = block.get("source") or {}
-    if source.get("type") == "analysis":
+def _source_text_for_kind(kind, source: dict) -> str:
+    """并列分支生成来源说明（避免 elif 嵌套抬高 AST 嵌套深度）。"""
+    if kind == "analysis":
         text = (
             f"数据来源：{source.get('dataset_name')} v{source.get('dataset_version')}"
             f" · sha256 {str(source.get('dataset_sha256'))[:16]}…"
             f" · 模块 {source.get('module')}"
             f" · result_hash {source.get('result_hash')}"
         )
-        if source.get("chart_spec_hash"):
-            text += f" · chart_spec {source.get('chart_spec_hash')}"
-    elif source.get("type") == "sql":
-        text = (f"SQL 只读查询 · sql_hash {source.get('sql_hash')}"
-                f" · result_hash {source.get('result_hash')}")
-    elif source.get("type") == "extraction":
-        text = (f"文本证据 · 文档 {source.get('doc_name')}"
+        return text + (f" · chart_spec {source.get('chart_spec_hash')}" if source.get("chart_spec_hash") else "")
+    if kind == "sql":
+        return f"SQL 只读查询 · sql_hash {source.get('sql_hash')} · result_hash {source.get('result_hash')}"
+    if kind == "extraction":
+        return (f"文本证据 · 文档 {source.get('doc_name')}"
                 f" · sha256 {str(source.get('doc_sha256'))[:16]}…"
                 f" · result_hash {source.get('result_hash')}")
-    else:
-        text = "叙述文本（非统计证据，数字审计见 M7）"
+    if kind == "portfolio":
+        base = (f"组合优化确定性计算 · 输入快照 sha256 {str(source.get('dataset_sha256'))[:16]}…"
+                f" · result_hash {source.get('result_hash')} · chart_spec {source.get('chart_spec_hash')}")
+        return base + (f" · {source['notice']}" if source.get("notice") else "")
+    return "叙述文本（非统计证据，数字审计见 M7）"
+
+
+def _source_line(doc, block: dict) -> None:
+    source = block.get("source") or {}
+    kind = source.get("type")
+    text = _source_text_for_kind(kind, source)
     paragraph = doc.add_paragraph()
     run = paragraph.add_run(text)
     run.font.size = Pt(7.5)

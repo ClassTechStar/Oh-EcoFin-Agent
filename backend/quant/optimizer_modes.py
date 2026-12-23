@@ -570,6 +570,14 @@ def optimize_portfolio(prices: pd.DataFrame, level: str, equity_cap: float, sing
     return PortfolioResult(raw_w, ret, vol, sharpe, level, effective_mode, extra=extra)
 
 
+def portfolio_metrics_for(prices: pd.DataFrame, weights: dict[str, float],
+                          risk_model: str = "ledoit_wolf") -> tuple[float, float, float]:
+    """给定最终权重（如加防御兜底仓后）重算组合预期收益/波动/夏普（均走 pypfopt）。"""
+    _assert_prices(prices)
+    tickers = list(prices.columns)
+    return _perf(expected_mu(prices), risk_covariance(prices, risk_model), weights, tickers)
+
+
 def risk_contributions(weights: dict[str, float], cov_matrix: pd.DataFrame) -> dict:
     """资产风险贡献 RC_i = w_i(Σw)_i / σ_p 及风险贡献占比 %（组合层面风险归因，非协方差估计）。"""
     tickers = list(cov_matrix.columns)
@@ -596,7 +604,7 @@ def risk_contributions(weights: dict[str, float], cov_matrix: pd.DataFrame) -> d
 def rolling_weight_stability(prices: pd.DataFrame, level: str, equity_cap: float, single_cap: float,
                              *, mode: str = "hrp", lookback_days: int = 244,
                              max_months: int = 12, step_days: int = 21,
-                             min_window_days: int = 60) -> dict:
+                             min_window_days: int = 60, **opt_kwargs) -> dict:
     """滚动 12 个月窗口月度调仓权重漂移矩阵（供 ECharts 热力图直接使用）。
 
     每个调仓点 t_i 用截至 t_i 的过去 `lookback_days`（默认 244≈12 个月）价格估计权重，
@@ -621,7 +629,7 @@ def rolling_weight_stability(prices: pd.DataFrame, level: str, equity_cap: float
     for r_idx, pos in enumerate(starts):
         start_pos = max(0, pos - lookback_days + 1)
         window_prices = clean_prices.iloc[start_pos:pos + 1]
-        result = optimize_portfolio(window_prices, level, equity_cap, single_cap, mode=mode)
+        result = optimize_portfolio(window_prices, level, equity_cap, single_cap, mode=mode, **opt_kwargs)
         w = {s: float(result.weights.get(s, 0.0)) for s in syms}
         label = str(dates[pos])[:10]
         matrix_rows.append({"date": label, "weights": {s: round(w[s], 6) for s in syms}})
