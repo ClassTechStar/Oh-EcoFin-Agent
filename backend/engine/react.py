@@ -39,6 +39,13 @@ from backend.engine.runs import RunStore
 from backend.engine.tool_calls import ToolCallStore
 from backend.memory.summarize import TOKENS_PER_CHAR, estimate_tokens
 from backend.tools.registry import ToolRegistry
+from backend.trace import (
+    AgentMessageStore,
+    current_trace_id,
+    make_payload_ref,
+    new_trace_id,
+    trace_context,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +86,8 @@ class ChatTask:
     last_self_critique: str = ""                        # 上次过程教训注入（L2 进化）
     #: 逐步确认模式（方案 §6.1，默认关）：每轮工具结束后暂停，等「继续 / 停止并出阶段小结」
     step_mode: bool = False
+    #: 请求级 trace_id（第二轮 §10）：由 /api/chat 注入，贯穿 run/工具/消息/报告/审计
+    trace_id: str = ""
 
 
 @dataclass
@@ -152,7 +161,8 @@ class ReActEngine:
                  plan_enabled: bool = True,
                  self_critique_enabled: bool = True,
                  research_store=None,
-                 on_round=None):
+                 on_round=None,
+                 message_store=None):
         self.gw = gateway
         self.registry = registry
         self.ask_manager = ask_manager
@@ -165,12 +175,21 @@ class ReActEngine:
         self.on_round = on_round
         self._last_report: dict | None = None
         self._run_sources: dict[str, SourcesTracker] = {}
+        self.message_store = message_store
 
     # ---------- 主循环 ----------
 
     async def run(self, task: ChatTask, stream: SessionStream) -> dict:
-        """执行一次完整会话轮；返回 done payload（同时发且只发一次 done 事件）。"""
+        """执行一次完整会话轮（在独立 trace_context 内运行，子任务/工具继承且不串号）。"""
+        trace_id = task.trace_id or current_trace_id() or new_trace_id()
+        with trace_context(trace_id):
+            return await self._run_traced(task, stream, trace_id)
+
+    async def _run_traced(self, task: ChatTask, stream: SessionStream,
+                         trace_id: str) -> dict:
+        """返回 done payload（同时发且只发一次 done 事件）。"""
         run = AgentRun.create(task.session_id, task.mode)
+        run.trace_id = trace_id  # AgentRun 非 slots dataclass，供 RunStore.start 读取
         if self.run_store is not None:
             try:
                 self.run_store.start(run)
@@ -768,8 +787,53 @@ class ReActEngine:
                        else build_sources_payload([], citations=citations, run_id=run.run_id))
         payload["evidence_ids"] = list(src_payload["evidence_ids"])
         run.done_payload = payload
+        tid = str(getattr(run, "trace_id", "") or current_trace_id() or "")
+        self._append_trace_envelope(tid, "orchestrator", "user", "result",
+                                    f"run://{run.run_id}")
         self._emit(stream, "sources", src_payload)
         self._emit(stream, "done", payload)
+
+    def _messages_store(self) -> AgentMessageStore | None:
+        if self.message_store is not None:
+            return self.message_store
+        db = getattr(self.run_store, "db", None)
+        if db is not None:
+            self.message_store = AgentMessageStore(db)
+        return self.message_store
+
+    def _append_trace_envelope(self, trace_id: str, sender: str, recipient: str,
+                               msg_type: str, payload_ref: str) -> None:
+        store = self._messages_store()
+        if store is None or not trace_id:
+            return
+        try:
+            store.append(trace_id=trace_id, sender=sender, recipient=recipient,
+                         msg_type=msg_type, payload_ref=payload_ref)
+        except Exception:
+            logger.warning("ACP 消息信封落库失败（忽略）", exc_info=True)
+
+    def _record_tool_io(self, run, session_id: str, tool_name: str, raw_args: str,
+                        result: dict, ms: int) -> None:
+        tc_id: int | None = None
+        trace_id = str(getattr(run, "trace_id", "") or current_trace_id() or "")
+        if self.tool_store is not None:
+            try:
+                tc_id = self.tool_store.record(
+                    session_id, tool_name, raw_args, result, ms,
+                    bool(result.get("ok")), bool(result.get("cached")), trace_id=trace_id)
+            except Exception:
+                logger.exception("工具原始结果落库失败")
+        if trace_id:
+            ref = f"tool_call://{tc_id}" if tc_id else make_payload_ref(
+                "tool_call", {"tool": tool_name})
+            self._append_trace_envelope(trace_id, "orchestrator", f"tool:{tool_name}",
+                                        "request", ref)
+            self._append_trace_envelope(trace_id, f"tool:{tool_name}", "orchestrator",
+                                        "result", ref)
+            report_id = str((result or {}).get("report_id") or "")
+            if report_id:
+                self._append_trace_envelope(trace_id, f"tool:{tool_name}",
+                                            "report_service", "result", f"report://{report_id}")
 
     # ---------- 工具调度 ----------
 
@@ -831,13 +895,7 @@ class ReActEngine:
                     result = result2
 
             ms = int((time.perf_counter() - t0) * 1000)
-            if self.tool_store is not None:
-                try:
-                    self.tool_store.record(
-                        task.session_id, tc.name, tc.arguments, result, ms,
-                        bool(result.get("ok")), bool(result.get("cached")))
-                except Exception:
-                    logger.exception("工具原始结果落库失败")
+            self._record_tool_io(run, task.session_id, tc.name, tc.arguments, result, ms)
             run.tool_calls += 1
             tool_stats["calls"] += 1
             tool_stats["ms_total"] += ms

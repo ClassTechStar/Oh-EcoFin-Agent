@@ -40,6 +40,15 @@ from backend.memory.summarize import (
     should_summarize,
 )
 from backend.security.logmask import mask_result_for_storage
+from backend.trace import (
+    AgentMessageStore,
+    TraceValidationError,
+    aggregate_trace,
+    make_payload_ref,
+    reset_trace_id,
+    resolve_trace_id,
+    set_trace_id,
+)
 
 if TYPE_CHECKING:
     from backend.app import AppContext
@@ -292,6 +301,82 @@ def _persist_event(db, session_id: str):
     return fn
 
 
+async def _maybe_summarize_history(ctx: AppContext, settings: Settings,
+                                   history: list[dict]) -> list[dict]:
+    """触发条件：tokens > 20k 或轮次 > 20 → 分层摘要（economy）+ 事实回读校验。"""
+    msgs = [{"role": m["role"], "content": m["content"]} for m in history]
+    total_chars = sum(len(str(m["content"])) for m in msgs)
+    n_tokens = estimate_tokens("x" * total_chars)
+    n_rounds = sum(1 for m in msgs if m["role"] == "user")
+    if not should_summarize(n_tokens, n_rounds,
+                            token_trigger=settings.memory.summarize_trigger_tokens,
+                            round_trigger=settings.memory.summarize_trigger_rounds):
+        return msgs
+    try:
+        conv_text, recent = keep_recent(msgs, settings.memory.keep_recent_rounds)
+        if not conv_text:
+            return recent
+        summary_text = await ctx.gateway.simple(
+            [{"role": "user", "content": build_summary_prompt(conv_text)}],
+            "economy", role="summarize", max_tokens=800)
+        summary = fact_readback_verify(parse_summary_json(summary_text), conv_text)
+        return render_history(summary, recent)
+    except Exception:
+        logger.exception("分层摘要失败，降级原文")
+        return msgs
+
+
+def _resolve_http_trace_id(request: Request | None) -> str:
+    header = request.headers.get("x-trace-id") if request is not None else None
+    try:
+        return resolve_trace_id(header, policy="reject")
+    except TraceValidationError as e:
+        raise HTTPException(status_code=400, detail={
+            "code": e.code, "message": str(e),
+            "hint": "X-Trace-ID 可留空自动生成，或传 8–64 位字母/数字/下划线/短横线"}) from e
+
+
+def _create_trace_task(coro, trace_id: str) -> asyncio.Task:
+    token = set_trace_id(trace_id)
+    try:
+        return asyncio.create_task(coro)
+    finally:
+        reset_trace_id(token)
+
+
+def _record_user_prompt_envelope(ctx: AppContext, trace_id: str, message: str) -> None:
+    try:
+        AgentMessageStore(ctx.db).append(
+            trace_id=trace_id, sender="user", recipient="orchestrator",
+            msg_type="request", payload_ref=make_payload_ref("prompt", message))
+    except Exception:
+        logger.warning("用户请求 ACP 信封落库失败（忽略）", exc_info=True)
+
+
+def _record_final_turn_envelope(ctx: AppContext, trace_id: str, result: dict) -> None:
+    """非 ReAct 路径（如辩论）补充终局结果信封；ReAct 已在引擎内写 run:// 信封。"""
+    if not isinstance(result, dict) or result.get("run_id"):
+        return
+    ref = result.get("debate_run_id") or "done"
+    try:
+        AgentMessageStore(ctx.db).append(
+            trace_id=trace_id, sender="orchestrator", recipient="user",
+            msg_type="result", payload_ref=f"turn:{str(ref)[:80]}")
+    except Exception:
+        logger.warning("终局 ACP 信封落库失败（忽略）", exc_info=True)
+
+
+def _trace_export_payload(ctx: AppContext, trace_id: str) -> dict:
+    try:
+        data = aggregate_trace(ctx.db, trace_id, limit=200)
+    except TraceValidationError as e:
+        raise HTTPException(status_code=400, detail={"code": e.code, "message": str(e)}) from e
+    if sum(v for k, v in data["counts"].items() if k != "audit_events") == 0 and not data["audit_events"]:
+        raise HTTPException(status_code=404, detail={
+            "code": "trace_not_found", "message": f"trace_id 不存在: {trace_id}"})
+    return data
+
+
 def _validated_retrieval_params(req: ChatRequest, settings: Settings) -> tuple[str, int]:
     try:
         retrieval_mode = normalize_retrieval_mode(
@@ -469,7 +554,8 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
     # ---------- 主入口：POST /api/chat → SSE v2 ----------
 
     @router.post("/api/chat")
-    async def chat(req: ChatRequest):
+    async def chat(req: ChatRequest, request: Request = None):
+        trace_id = _resolve_http_trace_id(request)
         sid = req.session_id or uuid.uuid4().hex[:16]
         session = ctx.sessions.get(sid)
         if session is None:
@@ -492,7 +578,7 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
         history_block_text = await _build_chat_memory_block(
             ctx, req, settings, mode=mode, session_id=sid)
 
-        rendered = await _maybe_summarize(history)
+        rendered = await _maybe_summarize_history(ctx, settings, history)
 
         # L2 进化注入：上次同类任务的过程教训（self_critique）
         last_critique = ""
@@ -505,8 +591,9 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
         task = ChatTask(session_id=sid, user_message=req.message,
                         history=rendered, history_block=history_block_text,
                         mode=mode, last_self_critique=last_critique,
-                        step_mode=bool(req.step_mode))
+                        step_mode=bool(req.step_mode), trace_id=trace_id)
         ctx.sessions.insert_message(sid, "user", req.message)
+        _record_user_prompt_envelope(ctx, trace_id, req.message)
 
         async def gen():
             q = stream.subscribe()
@@ -516,11 +603,11 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
             try:
                 if mode == "debate":
                     symbol = _extract_symbol(req.message)
-                    runner = asyncio.create_task(
+                    runner = _create_trace_task(
                         _run_debate_guarded(sid, symbol, req.message, stream,
-                                            history_block=history_block_text))
+                                            history_block=history_block_text), trace_id)
                 else:
-                    runner = asyncio.create_task(ctx.react.run(task, stream))
+                    runner = _create_trace_task(ctx.react.run(task, stream), trace_id)
                 done_seen = False
                 while not done_seen:
                     try:
@@ -541,6 +628,7 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
                             sid, "assistant",
                             json.dumps(result, ensure_ascii=False, default=str)[:8000])
                         assistant_saved = True
+                        _record_final_turn_envelope(ctx, trace_id, result)
                     except Exception:
                         logger.exception("引擎任务异常")
             finally:
@@ -551,7 +639,7 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
                     pass  # done 事件已含结果，消息落库尽力而为
 
         return StreamingResponse(gen(), media_type="text/event-stream",
-                                 headers=_sse_headers())
+                                 headers={**_sse_headers(), "X-Trace-ID": trace_id})
 
     async def _run_debate_guarded(sid: str, symbol: str, question: str, stream,
                                   history_block: str = ""):
@@ -637,29 +725,6 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
                 "verification_required": result.get("verification_required", False),
                 "debate_run_id": result.get("debate_run_id", "")}
 
-    async def _maybe_summarize(history: list[dict]) -> list[dict]:
-        """触发条件：tokens > 20k 或轮次 > 20 → 分层摘要（economy）+ 事实回读校验。"""
-        msgs = [{"role": m["role"], "content": m["content"]} for m in history]
-        total_chars = sum(len(str(m["content"])) for m in msgs)
-        n_tokens = estimate_tokens("x" * total_chars)
-        n_rounds = sum(1 for m in msgs if m["role"] == "user")
-        if not should_summarize(n_tokens, n_rounds,
-                                token_trigger=settings.memory.summarize_trigger_tokens,
-                                round_trigger=settings.memory.summarize_trigger_rounds):
-            return msgs
-        try:
-            conv_text, recent = keep_recent(msgs, settings.memory.keep_recent_rounds)
-            if not conv_text:
-                return recent
-            summary_text = await ctx.gateway.simple(
-                [{"role": "user", "content": build_summary_prompt(conv_text)}],
-                "economy", role="summarize", max_tokens=800)
-            summary = fact_readback_verify(parse_summary_json(summary_text), conv_text)
-            return render_history(summary, recent)
-        except Exception:
-            logger.exception("分层摘要失败，降级原文")
-            return msgs
-
     # ---------- resume ----------
 
     @router.post("/api/chat/resume")
@@ -721,6 +786,11 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
                 "confidence_penalty": result.get("confidence_penalty", 0.0),
                 "verification_note": result.get("verification_note", ""),
                 "verification_required": result.get("verification_required")}
+
+    @router.get("/api/traces/{trace_id}")
+    async def trace_export(trace_id: str):
+        """只读按 trace 聚合导出运行/信封/工具/报告记录（限 200 条，脱敏）。"""
+        return await asyncio.to_thread(_trace_export_payload, ctx, trace_id)
 
     register_research_job_routes(router, ctx)
 

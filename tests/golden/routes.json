@@ -1,6 +1,6 @@
 {
   "note": "拆分 create_app 前的路由清单金样（深度优化 §10.1）；由 tests/test_route_contract.py 守护。",
-  "count": 96,
+  "count": 97,
   "routes": [
     {"path": "/api/advisor/assess", "methods": ["POST"], "name": "advisor_assess"},
     {"path": "/api/advisor/goal", "methods": ["POST"], "name": "advisor_goal"},
@@ -94,6 +94,7 @@
     {"path": "/api/settings/keys", "methods": ["POST"], "name": "secret_keys_save"},
     {"path": "/api/signals/history", "methods": ["GET"], "name": "signal_history"},
     {"path": "/api/signals/{symbol}", "methods": ["GET"], "name": "signal_preview"},
+    {"path": "/api/traces/{trace_id}", "methods": ["GET"], "name": "trace_export"},
     {"path": "/api/update/apply", "methods": ["POST"], "name": "update_apply"},
     {"path": "/api/update/check", "methods": ["GET"], "name": "update_check"},
     {"path": "/api/update/open", "methods": ["POST"], "name": "update_open"},

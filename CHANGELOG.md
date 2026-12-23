@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **trace_id 贯穿与 ACP 消息信封**：一次 `/api/chat` 生成（或合法透传 `X-Trace-ID`）统一 `trace_id`，贯穿 `agent_runs`、`tool_calls`、ACP 消息 `agent_messages`（`hash=sha256(canonical core)`，`payload_ref` 仅存脱敏哈希/内部引用）、报告 spec 与审计 metadata；新增只读 `GET /api/traces/{trace_id}` 聚合导出（限条数、logmask 脱敏），运行记录面板默认按 trace 分组并支持导出单 trace JSON。
+  默认：无头自动生成 trace_id，非法 X-Trace-ID 拒绝 400，路由新增只读导出接口；迁移：幂等为 agent_runs/tool_calls/reports/audit_events 增加 trace_id 列与新表 agent_messages，无手工数据迁移；回滚：回退对应提交即可，新增列保留不影响旧代码；平台：三端。
+
 - **流式 sources 事件与来源折叠块**：`/api/chat` 每条回答在 `done` 前发且只发一次 `sources`（含本轮 `evidence_ids`、可展示标签与报告 `[n]` 引用编号，异常/辩论阻断路径给出已产生证据或明确空列表）；前端回答下方新增可折叠「来源（本次用到的证据清单）」，与报告 `[n]` 点击核验并存。
   默认：所有完成与异常终止回答均发 sources，纯文本回答为空列表；迁移：仅新增 SSE 事件类型与前端消息可选字段，旧客户端忽略该事件不受影响；回滚：前端忽略 sources 即可回退展示，服务端回滚对应提交；平台：三端。
 

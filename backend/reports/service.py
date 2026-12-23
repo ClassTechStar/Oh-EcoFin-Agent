@@ -29,6 +29,7 @@ from backend.reports.models import (
 )
 from backend.reports.portfolio_blocks import render_portfolio_block
 from backend.reports.store import ReportStore
+from backend.trace import AgentMessageStore, current_trace_id, make_payload_ref
 from backend.version import APP_VERSION
 
 MEDIA_TYPES = {
@@ -60,6 +61,7 @@ class ReportService:
                  query: QueryEngine, audit: AuditService | None = None,
                  documents: DocumentService | None = None):
         self.settings = settings
+        self.db = db
         self.analysis = analysis
         self.query = query
         self.store = ReportStore(db)
@@ -114,7 +116,26 @@ class ReportService:
         spec["audit"] = audit
         status = "ready" if audit["status"] == "passed" else "blocked"
         spec["status"] = status
+        self._record_report_trace(report_id, str(spec.get("trace_id") or ""))
         return self._export_spec(spec, report_id, blocks, status)
+
+    def _record_report_trace(self, report_id: str, trace_id: str) -> None:
+        """trace 上下文内登记报告生成与审计结果的 ACP 信封（失败不阻断报告主流程）。"""
+        if not trace_id:
+            return
+        try:
+            store = AgentMessageStore(self.db)
+            store.append(trace_id=trace_id, sender="orchestrator", recipient="report_service",
+                         msg_type="request",
+                         payload_ref=make_payload_ref("report_request", {"report_id": report_id}))
+            store.append(trace_id=trace_id, sender="report_service", recipient="orchestrator",
+                         msg_type="result", payload_ref=f"report://{report_id}")
+            store.append(trace_id=trace_id, sender="audit_service", recipient="orchestrator",
+                         msg_type="result", payload_ref=f"audit://{report_id}")
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).warning("报告 trace 信封落库失败（忽略）", exc_info=True)
 
     # ---------- 块渲染（text / analysis / sql / extraction） ----------
 
@@ -352,6 +373,11 @@ class ReportService:
             hash_payload["citations"] = spec["citations"]
         spec["spec_hash"] = payload_hash(hash_payload)
         spec["manifest"] = self._build_manifest(spec)
+        # trace_id 属于单次请求元数据，不参与内容 spec_hash/manifest 计算
+        trace_id = current_trace_id()
+        if trace_id:
+            spec["trace_id"] = trace_id
+            spec["metadata"] = {"trace_id": trace_id}
         return spec
 
     def _audit_spec(self, spec: dict) -> dict:

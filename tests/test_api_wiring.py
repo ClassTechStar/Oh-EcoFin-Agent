@@ -85,6 +85,7 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
             "memory_attribution_stats", "decisions_calendar", "decision_history",
             "chat_stream", "chat", "resume", "chat_step", "cost_preview",
             "debate_detail", "debate_resume",
+            "trace_export",
             "create_research_job", "research_job_events", "cancel_research_job",
         ],
         "/api/feedback/summary",

@@ -17,15 +17,18 @@ class RunStore:
     def __init__(self, db: Database):
         self.db = db
 
-    def start(self, run: AgentRun) -> None:
+    def start(self, run: AgentRun, trace_id: str = "") -> None:
+        from backend.trace import current_trace_id
+
+        tid = trace_id or str(getattr(run, "trace_id", "") or "") or current_trace_id()
         self.db.execute(
             "INSERT OR REPLACE INTO agent_runs(id, session_id, mode, state,"
             " stop_reason, rounds, tool_calls, tool_errors, tool_blocked,"
             " tokens_in, tokens_out, cost_cents, summary, self_critique,"
-            " started_at, ended_at)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " started_at, ended_at, trace_id)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (run.run_id, run.session_id, run.mode, run.state.value, "",
-             0, 0, 0, 0, 0, 0, 0, "", "", run.started_at, ""))
+             0, 0, 0, 0, 0, 0, 0, "", "", run.started_at, "", tid))
 
     def finish(self, run: AgentRun, *, summary: str = "",
                self_critique: str = "") -> None:
@@ -63,6 +66,12 @@ class RunStore:
             f"SELECT self_critique FROM agent_runs {where}"
             " ORDER BY started_at DESC, id DESC LIMIT 1", params)
         return str(row["self_critique"]) if row else ""
+
+    def for_trace(self, trace_id: str, limit: int = 200) -> list[dict]:
+        return self.db.query(
+            "SELECT * FROM agent_runs WHERE trace_id=?"
+            " ORDER BY started_at ASC, id ASC LIMIT ?",
+            (str(trace_id or ""), max(1, min(int(limit), 500))))
 
     def count(self) -> int:
         row = self.db.query_one("SELECT COUNT(*) AS c FROM agent_runs")

@@ -16,13 +16,13 @@ class ToolCallStore:
         self.db = db
 
     def record(self, session_id: str, name: str, raw_args: str, result: dict,
-               ms: int, ok: bool, cached: bool = False) -> int:
+               ms: int, ok: bool, cached: bool = False, trace_id: str = "") -> int:
         try:
             args = json.loads(raw_args or "{}")
         except (TypeError, json.JSONDecodeError):
             args = {"raw": raw_args}
         return self.db.insert_tool_call(
-            session_id, name, args, result, ms, ok, cached)
+            session_id, name, args, result, ms, ok, cached, trace_id=trace_id)
 
     def recent(self, session_id: str = "", limit: int = 50) -> list[dict]:
         if session_id:

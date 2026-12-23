@@ -20,10 +20,10 @@ class ReportStore:
              spec: dict) -> None:
         self.db.execute(
             "INSERT OR REPLACE INTO reports(id, title, subtitle, status, spec_json,"
-            " created_at) VALUES(?,?,?,?,?,?)",
+            " created_at, trace_id) VALUES(?,?,?,?,?,?,?)",
             (report_id, title, subtitle, status,
              json.dumps(spec, ensure_ascii=False, default=str),
-             spec.get("created_at") or _now()))
+             spec.get("created_at") or _now(), str(spec.get("trace_id") or "")))
 
     def add_file(self, report_id: str, fmt: str, filename: str, path: str,
                  sha256: str, size: int) -> None:

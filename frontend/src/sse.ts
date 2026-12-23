@@ -452,6 +452,7 @@ export const api = {
     }),
   runs: (limit = 50) => rest<any>(`/runs?limit=${limit}`),
   runDetail: (runId: string) => rest<any>(`/runs/${encodeURIComponent(runId)}`),
+  traceExport: (traceId: string) => rest<any>(`/traces/${encodeURIComponent(traceId)}`),
   analysisModules: () => rest<any>('/analysis/modules'),
   analysisRun: (body: any) =>
     rest<any>('/analysis/run', {

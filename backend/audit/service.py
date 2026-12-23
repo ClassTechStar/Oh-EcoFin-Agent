@@ -14,6 +14,7 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 
 from backend.audit.evidence import build_evidence
+from backend.audit.models import persist_audit_with_trace
 from backend.audit.numbers import claim_candidates, extract_claims
 from backend.audit.store import AuditStore
 from backend.config import Settings
@@ -214,8 +215,8 @@ class AuditService:
             "evidence_truncated": evidence_truncated,
             "claims_truncated": claims_truncated,
         }
-        self.store.replace(report_id, evidence, claims, violations[:500])
-        return audit
+        return persist_audit_with_trace(self.store, audit, spec, evidence, claims,
+                                        violations[:500], report_id)
 
     def get(self, report_id: str) -> dict:
         data = self.store.get(report_id)
