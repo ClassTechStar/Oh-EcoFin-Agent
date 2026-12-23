@@ -47,7 +47,7 @@
 
 - 路由清单真源：`tests/golden/routes.json`（当前 106 条）；公开 API 摘要由 `scripts/sync_api_docs.py` 生成，测试 `tests/test_public_api.py` 钉住三方一致。
 - 报告产物：`report spec` + `manifest` + `HTML/DOCX/XLSX/PPTX` + `charts/*.png`，每文件带流式 SHA256；G1–G5 独立审计。
-- 执行标签与性能实测汇总见 `eval/results/meta.json`、[eval/results/sentiment_benchmark.json](../eval/results/sentiment_benchmark.json) 与 `docs/reports/round2-s8-tests.json`（`eval/results/package/RESULTS.md` 由 S14-T03 生成）。
+- 执行标签与性能实测汇总见 [eval/results/package/RESULTS.md](../eval/results/package/RESULTS.md)、`eval/results/meta.json`、[eval/results/sentiment_benchmark.json](../eval/results/sentiment_benchmark.json) 与 `docs/reports/round2-s8-tests.json`。
 
 ## 6. 相关文档
 

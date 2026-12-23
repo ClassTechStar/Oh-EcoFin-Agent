@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: 若在教学或研究中引用本软件，请按下列元数据引用。
+title: Oh EcoFin Agent
+version: 1.1.6
+type: software
+license: Apache-2.0
+repository-code: https://github.com/ClassTechStar/Oh-EcoFin-Agent
+abstract: 面向 A 股投研投顾教学的三端确定性智能体（FastAPI + Vue 3 + SQLite/DuckDB），默认离线演示、实盘关闭、证据账本与 G1–G5 审计。
+authors:
+  - name: Oh EcoFin Agent Classroom Contributors
+keywords:
+  - financial education
+  - deterministic agent
+  - evidence ledger
+  - portfolio optimization
+  - backtesting

@@ -1,0 +1,35 @@
+{
+  "status": "passed",
+  "total_cases": 1951,
+  "counts": {
+    "passed": 1950,
+    "failed": 0,
+    "error": 0,
+    "skipped": 1
+  },
+  "coverage": {
+    "ok": true,
+    "actual_percent": 85.783639,
+    "baseline_percent": 83.123145,
+    "num_statements": 24718,
+    "missing_lines": 3514
+  },
+  "frontend_bundle": {
+    "method": "gzip -c (same as CI)",
+    "js_gzip": 123846,
+    "css_gzip": 19786,
+    "total_gzip": 143632,
+    "limit_bytes": 307200,
+    "ok": true
+  },
+  "git_head_at_test": "fe6f2453cf53c8337754740017fdf7e88679afbd",
+  "generated_at_epoch": 1798041045,
+  "bundle": {
+    "method": "gzip -c (same as CI)",
+    "js_gzip": 123846,
+    "css_gzip": 19786,
+    "total_gzip": 143632,
+    "limit_bytes": 307200,
+    "ok": true
+  }
+}

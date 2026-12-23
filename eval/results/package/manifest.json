@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "read_only": true,
+  "note": "研究成果包原始文件与图表的 SHA256 固定清单，与 RESULTS.md 逐行绑定。",
+  "raw": {
+    "ablation_meta.json": {
+      "sha256": "ee186623b9025b7ed0a016cc9380f6273fba60cf9e64fbd66bda6c21460182ab",
+      "bytes": 2274
+    },
+    "capacity_calibration.json": {
+      "sha256": "c6f1fd4262ea24399b524bfdea6d2fbc76f3e69a1de6f7493a38528046d81cbf",
+      "bytes": 4795
+    },
+    "microbench.json": {
+      "sha256": "e850979762d42f2a8a5d24823b66dbf23ea5740bef162f89519eb1f2c47cbd15",
+      "bytes": 922
+    },
+    "public_ts_golden.json": {
+      "sha256": "7e46701a08db2830dbdf18ef01fac39a5b8e902ca61b9448cbea63b7373ec03c",
+      "bytes": 4150
+    },
+    "qrun_perf_50k.json": {
+      "sha256": "f4ec76a02accfa0b80e0049f921b8dc2af4042d0f25a1c0832c26b319a597361",
+      "bytes": 391
+    },
+    "retrieval_eval.json": {
+      "sha256": "46324404a370be799bd791cb8ecf9093e4421c903438a4ad83e4aea1fa10f66c",
+      "bytes": 75383
+    },
+    "risk_bands.json": {
+      "sha256": "889e41e1592eef9f5fae4ed4f5123a9ad766d234d71a0ba516c9fbcfe358d32e",
+      "bytes": 2891
+    },
+    "round2_s8_summary.json": {
+      "sha256": "2b1de5403af19638bc16619354d6aa6850bb0498582ece6822388fcca93cfe0f",
+      "bytes": 785
+    },
+    "sentiment_benchmark.json": {
+      "sha256": "9bf9cae24357d9d4195c1b523753b18203269c9cfb5224fe0f4cbd649d29f44a",
+      "bytes": 2960
+    },
+    "skill_eval.json": {
+      "sha256": "22c3b6b684a953cddf548c175fd73dfda348e015d861d72b46080dbac14f21d7",
+      "bytes": 26963
+    }
+  },
+  "charts": {
+    "calibration_shares.png": {
+      "sha256": "94cacebf480f0453303fd2a7ea25a546887fb654088e9e3dbc0301bf2947bd78",
+      "bytes": 30986
+    },
+    "coverage_progression.png": {
+      "sha256": "f2784603651527a262349e4bcf435a2a98b1ee64eca13d49ac8e4dcddc143a05",
+      "bytes": 33888
+    },
+    "sentiment_confusion.png": {
+      "sha256": "ed92ca1ab8aa9b63645dddfe2d5b2818b195cabf7421bde2871f63d47eee88e0",
+      "bytes": 27146
+    }
+  }
+}

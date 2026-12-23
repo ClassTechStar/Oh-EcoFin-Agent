@@ -1,7 +1,7 @@
 # TUTORIAL.md — 2026 Tutorial（按步骤编号）
 
 > 本教程是 **2026 课堂编号教程**，全程零密钥、零网络、使用临时目录与 hermetic 配置，不读写生产数据或用户密钥。
-> 顺序参照 PyPortfolioOpt cookbook 五步，与投顾页五步教程组件同源。
+> 顺序参照 PyPortfolioOpt cookbook 五步，与投顾页五步教程组件同源；可顺序执行的入门练习见 [Beginner Notebook](oh_ecofin_beginner.ipynb)。
 
 ## Step 1：风险收益模型（估计 μ 与 Σ）
 

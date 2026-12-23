@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **完整版 SKILL、公开 API 三方钉子、文档代码块 e2e 与研究成果包（§14）**：`skills/ohecofin/SKILL.md` 扩充至完整工作规范（purged CV/evaluation_times、8 种优化器选择树、证据账本 confirmed 规则、检索三模式与风险红线），同步 `llms-full.txt`；新增 `scripts/sync_api_docs.py` 从 106 条路由金样确定性生成 `docs/api.md` 与 README 公开 API 摘要表（逐格一致），`tests/test_public_api.py` 钉住三方并自检临时新增路由可被检出；新增 `scripts/verify_doc_examples.py` 在隔离临时 DB + 清空密钥 + 禁网新子进程执行 8 份文档 11 个 Python 代码块（单块 ≤30s）；新增 `scripts/microbench.py`（容量/purged/158 因子/检索四项微基准）、`scripts/competitor_benchmark.py`（明确「桌面研究已执行/外部库运行性能未实测」）、`scripts/sync_citation.py` 与 `CITATION.cff`；新增可顺序执行的 `docs/oh_ecofin_beginner.ipynb` 与 `scripts/build_results_package.py` 生成的 `eval/results/package/`（RESULTS.md 12 行已实现已执行均绑定 raw 原始文件与 SHA256、5 行已实现未执行带原因、10 份 raw JSON 与 3 张实测图）。
+  默认：公开 API 钉子与文档校验均为只读门禁，运行行为不变；迁移：新增 `docs/api.md`、`CITATION.cff`、`eval/results/package/` 与 `docs/bench/` 产物，无数据库变更；回滚：回退对应提交即可；平台：三端（纯文档、Python 门禁与离线研究成果包）。
+
 - **五层设计文档、双决策树、离线架构预览与 paper 只读库（§14）**：新增 `docs/DESIGN.md`（五层框架与单向依赖、extensive yet extensible 设计取向、六 Agent 分工表、FinRL-X 与 FinRL 差异对照）、可编辑 `docs/architecture.mmd` 与零外部 CDN 的内联 SVG `docs/architecture.html`、优化器决策树 `docs/choosing-an-optimizer.md`（覆盖 8 种 mode 与 R1–R5）、`USE_CASES.md`（含 Papers/Publications 参考文献表）/`FAQ.md`/`SETUP.md`/`TUTORIAL.md`（2026 Tutorial 编号 Step 1–7）/`PROJECTS.md`/`resume-bullets.md`（仅写有实测证据的工程要点）；新增 `paper/` 只读研究产物（意愿带校准与消融执行标签边界）由 `paper/manifest.json` 固定 SHA256 并声明不随库改动编辑；新增本地可校验 `marketplace.json` 与 `skills/ohecofin/.claude-plugin/plugin.json`（明确未上架公共市场、无远程脚本自动执行）；README 内嵌 Mermaid 图并链接架构源文件。
   默认：纯文档与研究产物新增，运行行为不变；迁移：`paper/manifest.json` 固定当前三份只读文档哈希，后续改动须新建版本文件并显式更新清单；回滚：回退对应提交即可；平台：三端（离线 HTML 与 Markdown 不依赖外部 CDN）。
 

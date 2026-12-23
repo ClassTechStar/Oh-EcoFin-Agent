@@ -1,0 +1,95 @@
+{
+  "schema_version": "1.0",
+  "task": "chinese_financial_news_sentiment_small_benchmark",
+  "n_samples": 100,
+  "samples_canonical_sha256": "3830639b54021c76f4e80b93af4119d09996b0f30d7b2adc889b1ddd0fdab622",
+  "sample_fetched_at": "2026-12-23T12:23:54.493708+00:00",
+  "labeling_protocol": {
+    "rule_version": "dual_rule_review_v1.1.0",
+    "method": "双独立规则审阅器等价复核（分歧/歧义显式 neutral），非外部真人众包、非被测基线自标"
+  },
+  "boundary_disclosure": "教学小基准边界：金样即评测集；固定词典基线不根据这 100 条标签调参。指标仅用于课堂观察词典与标签规则差异，不代表通用金融 NLP 模型排行榜结论。",
+  "lexicon_baseline": {
+    "executed": true,
+    "execution_status_label": "已实现已执行",
+    "reason": "本地固定词典+否定/程度规则在 100 条去标识金样上真实运行完成，零网络零密钥。",
+    "method": "transparent_financial_lexicon_with_negation_and_intensifier",
+    "lexicon_version": "fin_lex_v1.0.0",
+    "labels": [
+      "positive",
+      "negative",
+      "neutral"
+    ],
+    "confusion_matrix_rows_are_gold": [
+      [
+        33,
+        1,
+        0
+      ],
+      [
+        0,
+        33,
+        0
+      ],
+      [
+        3,
+        2,
+        28
+      ]
+    ],
+    "accuracy": 0.94,
+    "agreement": 0.94,
+    "cohen_kappa": 0.91,
+    "macro_f1": 0.9391,
+    "per_class": {
+      "positive": {
+        "precision": 0.9167,
+        "recall": 0.9706,
+        "f1": 0.9429,
+        "support": 34,
+        "predicted": 36
+      },
+      "negative": {
+        "precision": 0.9167,
+        "recall": 1.0,
+        "f1": 0.9565,
+        "support": 33,
+        "predicted": 36
+      },
+      "neutral": {
+        "precision": 1.0,
+        "recall": 0.8485,
+        "f1": 0.918,
+        "support": 33,
+        "predicted": 28
+      }
+    }
+  },
+  "model_scorer": {
+    "executed": false,
+    "execution_status_label": "已实现未执行",
+    "reason": "needs your API key：未配置模型网关与 API Key，模型情绪打分未执行；词典基线结果独立可复现。",
+    "method": "llm_model_sentiment_scorer_reserved",
+    "agreement": null,
+    "accuracy": null,
+    "confusion_matrix": null
+  },
+  "summary_table": [
+    {
+      "method": "金融情感词典基线 (fin_lex_v1.0.0)",
+      "executed": true,
+      "status_label": "已实现已执行",
+      "agreement": 0.94,
+      "macro_f1": 0.9391,
+      "reason": "本地规则已真实执行"
+    },
+    {
+      "method": "LLM 模型情绪打分（预留接口）",
+      "executed": false,
+      "status_label": "已实现未执行",
+      "agreement": null,
+      "macro_f1": null,
+      "reason": "needs your API key：未配置模型网关与 API Key，模型情绪打分未执行；词典基线结果独立可复现。"
+    }
+  ]
+}
