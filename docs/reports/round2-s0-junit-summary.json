@@ -1,0 +1,230 @@
+{
+  "module": "s0",
+  "mode": "sharded_full_suite",
+  "expect_shards": 12,
+  "returncode": 0,
+  "exit_ok": true,
+  "total_cases": 1479,
+  "counts": {
+    "passed": 1478,
+    "failed": 0,
+    "error": 0,
+    "skipped": 1
+  },
+  "failures": [],
+  "pass_rate_percent": 99.9324,
+  "shards": [
+    {
+      "shard_index": 0,
+      "returncode": 0,
+      "counts": {
+        "passed": 180,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0
+      },
+      "duration_seconds": 33.08,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s00-917a8311",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s00-917a8311\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    },
+    {
+      "shard_index": 1,
+      "returncode": 0,
+      "counts": {
+        "passed": 93,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0
+      },
+      "duration_seconds": 29.79,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s01-abe1c624",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s01-abe1c624\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    },
+    {
+      "shard_index": 2,
+      "returncode": 0,
+      "counts": {
+        "passed": 102,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0
+      },
+      "duration_seconds": 35.84,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s02-8b1087d5",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s02-8b1087d5\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    },
+    {
+      "shard_index": 3,
+      "returncode": 0,
+      "counts": {
+        "passed": 144,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0
+      },
+      "duration_seconds": 29.59,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s03-d4a8ada6",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s03-d4a8ada6\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    },
+    {
+      "shard_index": 4,
+      "returncode": 0,
+      "counts": {
+        "passed": 84,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0
+      },
+      "duration_seconds": 60.52,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s04-0a6ee0b8",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s04-0a6ee0b8\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    },
+    {
+      "shard_index": 5,
+      "returncode": 0,
+      "counts": {
+        "passed": 142,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0
+      },
+      "duration_seconds": 67.91,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s05-2237a04d",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s05-2237a04d\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    },
+    {
+      "shard_index": 6,
+      "returncode": 0,
+      "counts": {
+        "passed": 130,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0
+      },
+      "duration_seconds": 50.79,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s06-b3b15ba0",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s06-b3b15ba0\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    },
+    {
+      "shard_index": 7,
+      "returncode": 0,
+      "counts": {
+        "passed": 118,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0
+      },
+      "duration_seconds": 51.81,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s07-9838fe55",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s07-9838fe55\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    },
+    {
+      "shard_index": 8,
+      "returncode": 0,
+      "counts": {
+        "passed": 72,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0
+      },
+      "duration_seconds": 31.58,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s08-dd32c97a",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s08-dd32c97a\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    },
+    {
+      "shard_index": 9,
+      "returncode": 0,
+      "counts": {
+        "passed": 251,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0
+      },
+      "duration_seconds": 44.47,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s09-be16de6e",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s09-be16de6e\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    },
+    {
+      "shard_index": 10,
+      "returncode": 0,
+      "counts": {
+        "passed": 95,
+        "failed": 0,
+        "error": 0,
+        "skipped": 0
+      },
+      "duration_seconds": 47.45,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s10-bd1368bd",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s10-bd1368bd\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    },
+    {
+      "shard_index": 11,
+      "returncode": 0,
+      "counts": {
+        "passed": 67,
+        "failed": 0,
+        "error": 0,
+        "skipped": 1
+      },
+      "duration_seconds": 19.84,
+      "environment": {
+        "run_dir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s11-760f030a",
+        "temp_subdir": "C:\\Users\\18948\\AppData\\Local\\Temp\\oe-pt-s0-s11-760f030a\\t",
+        "python": "3.12.10",
+        "platform": "win32"
+      }
+    }
+  ],
+  "coverage": {
+    "percent_covered": 83.12314540059347,
+    "num_statements": 18872,
+    "missing_lines": 3185,
+    "shard_data_files_count": 12,
+    "coverage_json": "C:\\Users\\18948\\WorkBuddy\\2026-12-23-14-28-36\\gate_runs\\s0\\cov\\merged-coverage.json"
+  },
+  "junit_xml": "C:\\Users\\18948\\WorkBuddy\\2026-12-23-14-28-36\\staging_s0_merged_junit.xml"
+}

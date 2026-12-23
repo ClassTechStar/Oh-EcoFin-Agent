@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "bench": "startup",
+  "rounds": 5,
+  "cold_start_ms": 212.79,
+  "cold_start_min_ms": 93.61,
+  "cold_start_max_ms": 620.42,
+  "rss_mb": "not_available",
+  "memory": {
+    "rss_mb": "not_available",
+    "android_peak_target_mb": 300,
+    "source": "psapi",
+    "pid": 40696
+  },
+  "stage": "S3",
+  "ready": {
+    "demo": true,
+    "analysis": true,
+    "agent": false
+  },
+  "targets": {
+    "s2_seconds": 8,
+    "s4_seconds": 30,
+    "android_peak_rss_mb": 300
+  },
+  "honesty": {
+    "android_emulator": "not_measured_without_emulator",
+    "note": "本文件为当前主机后端冷启动/RSS 实测；Android 模拟器指标须在安卓构建环境补测，不得编造。"
+  }
+}

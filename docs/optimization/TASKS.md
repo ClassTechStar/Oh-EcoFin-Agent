@@ -566,11 +566,11 @@ S2 阶段（演示数据）可独立启动。
 ## 第二轮深度优化任务（R2-*，源方案 2026-12-23，SHA256 见 ROUND2_TASKS.md）
 
 #### R2-S0-T01 恢复治理台账、修复断链与统一版本/提交守卫口径
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：无
+- 状态：☑ 已完成（记录 docs/reports/round2-s0-tests.json） | 优先级：P0 | 预估：6h | 依赖：无
 - 方案：§16 S0、§5 | 验收：CHANGELOG/TASKS 存在且 test_changelog_format、test_verify_commit_message 真实文件用例全过；历史任务 ID 与 R2-* ID 均登记且 S0-T99 仍未登记；Markdown 相对链接零断链；APP_VERSION/pyproject/backend.__version__/报告/MCP/前端 package 版本口径一致；不创建不存在的 Release 下载链接。
 
 #### R2-S0-T02 修复基线门禁、重建复杂度基线并留存覆盖率与性能基准
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S0-T01
+- 状态：☑ 已完成（记录 docs/reports/round2-s0-tests.json） | 优先级：P0 | 预估：6h | 依赖：R2-S0-T01
 - 方案：§16 S0、§17 | 验收：许可证扫描与复杂度门禁退出码 0；pytest 零失败零错误（基线删除文件问题已修）；全量 backend 覆盖率精确值（初始实测基准 83.12135665%）写入棘轮基线；Ruff、能力矩阵、健康检查、未来函数、前视审计、消融校验、五场景、UI 铁律、提交信息检查全绿；bench_core 各指标 P95<2000ms 且记录 report_compose 800ms 参考目标；bench_startup 记录冷启动与内存；后续每模块覆盖率不得低于基线。
 
 #### R2-S1-T01 实现容量分/封顶纯函数、独立意愿题与金样

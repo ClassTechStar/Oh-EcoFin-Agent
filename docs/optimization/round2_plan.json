@@ -47,8 +47,8 @@
       ],
       "security": "提交守卫仅放宽明确登记的新任务命名空间，不放松 scope/type/三段正文/空行/未登记 ID 校验；恢复历史文件不含密钥或凭据（逐文件 diff 检查）；前端 package-lock 仅同步根版本不改依赖树。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
+      "status": "completed",
+      "commit": "810cbfde64748fe4c2a53f6cf07fa2e844a3df94",
       "test_record": ""
     },
     {
@@ -92,9 +92,9 @@
       ],
       "security": "许可证扫描不放宽 LICENSE 分类规则或给未知包加白名单，仅限定到声明依赖闭包；基线生成前核对 git diff 不含新增超预算函数；基准使用临时目录数据库与 hermetic settings，不读写生产数据或密钥。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s0-tests.json"
     },
     {
       "id": "R2-S1-T01",
