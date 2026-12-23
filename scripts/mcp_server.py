@@ -20,7 +20,23 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from backend.config import load_settings  # noqa: E402
-from backend.mcp.adapter import McpAdapter  # noqa: E402
+from backend.mcp.adapter import (  # noqa: E402
+    OPEN_WORLD_TOOLS,
+    READONLY_TOOLS,
+    McpAdapter,
+)
+
+EXPECTED_READONLY_WHITELIST = (
+    "catalog_search", "dataset_list", "dataset_profile",
+    "analysis_modules", "analysis_run", "sql_query",
+    "report_get", "report_verify", "decisions_get", "documents_list",
+)
+
+
+def assert_readonly_whitelist_intact() -> None:
+    """启动自检：本 MCP 服务端白名单恒为原 10 个只读工具，外部监督器工具绝不混入。"""
+    if tuple(READONLY_TOOLS) != EXPECTED_READONLY_WHITELIST or OPEN_WORLD_TOOLS:
+        raise RuntimeError(f"MCP 只读工具白名单被意外修改: {READONLY_TOOLS} / {OPEN_WORLD_TOOLS}")
 from backend.version import APP_VERSION  # noqa: E402
 
 SERVER_INFO = {"name": "oh-ecofin-agent", "version": APP_VERSION}
@@ -118,6 +134,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Oh-EcoFin-Agent MCP stdio server")
     parser.add_argument("--db", default="", help="覆盖 SQLite 元数据库路径")
     args = parser.parse_args()
+    assert_readonly_whitelist_intact()
     assert_no_llm_or_secrets()
     settings = load_settings()
     if args.db:

@@ -148,6 +148,42 @@ Windows 安装版可一键下载 → SHA-256 校验 → 静默覆盖安装 → �
   - 导入本地 CSV/JSON：`python scripts/update_market_snapshot.py --import-file your_bars.csv --symbol 600519`（写入内容寻址不可变 JSON 快照，SHA256 相同幂等，附带数据健康红黄绿元数据）；
   - 查询每日时效（可挂 Windows 计划任务 / cron 每日定时执行）：`python scripts/update_market_snapshot.py --daily-status --json`，输出 `as_of`、`age_days`、`updated_today`、`is_stale`、`next_due_date`、`freshness_label`；`--demo-snapshot` 会明确写入 `source="demo_snapshot"`，绝不冒充真实库更新。
 
+#### 社区 MCP 数据工具目录（FinGPT 清单风格；除第一项外均为外部服务、非内置能力）
+
+本项目自身（`scripts/mcp_server.py`）是 **MCP 服务端**，固定只暴露 **10 个只读工具**（`catalog_search`、`dataset_list`、`dataset_profile`、`analysis_modules`、`analysis_run`、`sql_query`、`report_get`、`report_verify`、`decisions_get`、`documents_list`），`OPEN_WORLD_TOOLS` 恒为空，不暴露交易/写库/密钥读取。下方社区目录供课堂选型参考，**列出某社区工具不代表本项目内置或背书它**；接入前务必自行核验其只读声明、许可证与密钥保管。
+
+| 工具 / 服务器名称 | 用途 | 只读或写入 | 是否需要密钥 | 与本项目关系 |
+|---|---|---|---|---|
+| `oh-ecofin-agent`（本仓库 `scripts/mcp_server.py`） | 查询本地标的目录、数据集画像、只读 SQL/分析、报告核验、决策与文档列表 | **只读（内置白名单 10 个工具）** | **否**（本地只读运行） | **本项目内置 MCP 服务端**；配置入口 `GET /api/mcp/connection` |
+| 社区 `akshare-mcp` 类财经数据服务 | A 股行情、指数与宏观指标查询（封装 AKShare 公共接口） | 只读（取决于第三方实现，需自行核验） | 通常**否**（公共接口有频率限制） | 社区外部服务，**非内置**；可作为外部只读 MCP 课堂演示对象（需自行安装并配置启动命令） |
+| Yahoo Finance 社区 MCP（如 `yfinance` 封装类） | 美股/港股报价、历史 K 线与财务摘要 | 通常只读（以具体仓库声明为准） | 通常**否**（非官方公开接口可能限流） | 社区外部服务，**非内置**；偏美股数据，A 股需换源（见上方 FinGPT 市场差异说明） |
+| Tushare 数据 MCP / 社区封装 | A 股日线、财务报表、交易日历 | 只读 | **需要 Tushare Token（密钥）** | 社区外部服务，**非内置**；本项目另有可选 `tushare_token` 配置项与 `TushareSource`（见数据基座），Token 不得写入 README 或提交库 |
+| 同花顺 Financial-API MCP / 客户端接入 | A 股实时/财务只读接口调用 | 只读分组工具 | **需要 API Key（密钥）** | **非独立内置 MCP 服务**；本项目以 `hithink` Provider 与可选工具接入（默认关闭，见「同花顺金融数据接入」） |
+| `@modelcontextprotocol/server-postgres`（官方参考实现） | 连接 PostgreSQL 查询库表结构与行数据 | **只读模式（需以只读连接串/权限启动）** | **需要数据库连接串凭据** | 官方社区参考外部服务，**非内置**；课堂演示建议仅连只读副本库 |
+| `@modelcontextprotocol/server-filesystem`（官方参考实现） | 本地目录文件读取与写入 | **含写入工具（非纯只读！）** | 否（需本机路径权限） | 社区参考外部服务，**非内置、不推荐课堂只读接入**；本项目监督器会拦截 `readOnlyHint=false` 的工具 |
+| `@modelcontextprotocol/server-brave-search`（官方参考实现） | 网页检索补充新闻/公开资料 | 只读 | **需要 Brave Search API Key** | 社区参考外部服务，**非内置**；搜索文本同样属于不可信外部输入，需防提示注入 |
+
+> 提示：任何外部 MCP 工具的描述与返回内容都可能包含提示注入文本，必须按**不可信输入**处理，不能直接拼进系统提示充当指令。
+
+#### 多数据源支持表（对照 FinRL 数据源表形式）
+
+| 数据源 | 市场 / 数据类型 | 是否需密钥 | 获取方式 / 代理与超时约束 | 在降级链中的位置 | 当前状态 |
+|---|---|---|---|---|---|
+| 东方财富公开行情接口 | A 股日 K / 行情 K 线 | 否（公开接口） | httpx `trust_env=False`（禁代理）、超时 ≤2.5s、响应 ≤2MB | **第 1 档在线源**（三家并发探测之一） | 已实现（`backend/data/degradation.py`）；另在 `AkshareProvider` 支持东财→新浪快照源切换 |
+| AKShare（包内封装东财/新浪等） | A 股日线与快照 | 否（公共接口） | 环境安装了 `akshare` 时调用，未安装如实报不可用原因 | **第 1 档在线源**（优先探测位） | 适配器已实现（`backend/data/providers/akshare_provider.py`）；未安装时明确标不可用，不静默假装成功 |
+| 同花顺 Financial-API | A 股行情 / 财务分组只读接口 | **是（API Key）** | 默认关闭；开启后走既有客户端超时与缓存 | **第 1 档在线源**（第三顺位，未配置 Key 如实报不可用） | Provider 已实现（`backend/integrations/hithink/`）；无 Key 环境未执行真实调用 |
+| 新浪财经公开行情接口 | A 股全市场快照（东财快照备用源） | 否 | `AkshareProvider` 内东财快照失败 3 次降级切换 | 快照层备用在线源（含在 `AkshareProvider` 快照内） | 已实现（`backend/data/providers/akshare_provider.py`） |
+| Tushare | A 股日线/基本面补充 | **是（Tushare Token）** | 未配置 Token 直接跳过，不发匿名请求 | 可选补充源（不单独突破三档顺序） | 可选已实现（`backend/data/providers/tushare_source.py`） |
+| 本地不可变快照库（Parquet / JSON） | 已落盘的标的日线 / 数据集快照 | 否 | 内容寻址 SHA256 只增不改，`as_of` 记录数据时点 | **第 2 档本地不可变快照**（在线源全挂时命中） | 已实现（`DatasetService` Parquet 与 `LocalSnapshotStore` JSON） |
+| DEMO 冻结卡带 / 确定性合成数据 | 课堂演示标的 K 线与快照 | 否 | 零网络零密钥本地生成，强制 `is_demo` / 降级标识 | **第 3 档 DEMO 演示数据**（保底） | 已实现（`OfflineProvider` 与 `demo_daily_bars`）；**不用于伪造真实回测** |
+
+#### 外部 MCP 客户端启动监督器（故障隔离与只读安全）
+
+- `backend/mcp/supervisor.py` 的 `ExternalMcpSupervisor` 是**外部只读 MCP 客户端监督器**（不是本服务的 MCP 服务端）：默认配置为空，不自动拉起任何子进程。可用配置项 `name/command/args/startup_timeout/call_timeout/allowed_tools/enabled` 显式声明外部 server（也可用环境变量 `FINAGENT_EXTERNAL_MCP_JSON` 提供 JSON 数组）。
+- **安全红线**：stdio 子进程只使用参数数组（`args` 必须是字符串数组，字符串命令拼接会被直接拒绝）且绝不使用 shell；超时范围限制在 0.2–30 秒；外部 server 数量上限 8、全局并发调用上限 8；重连退避封顶且最大尝试次数 ≤5，绝不无限重连。
+- **故障隔离**：单个外部 server 启动抛错或握手超时只记录 `failed` / `timeout` 状态并跳过，其他 server 正常握手，主应用正常启动。`readOnlyHint=false` 的外部工具禁止通过监督器调用；外部工具描述经去控制字符与 200 字截断并标记 `untrusted=true`，只作展示元数据，绝不拼入系统提示。
+- **状态只读查询**：`GET /api/mcp/supervisor` 返回监督器状态与内置 10 只读工具清单，`GET /api/mcp/connection` 响应的 `external_supervisor` 字段同步展示该状态。外部工具始终以 `ext:<server>:<tool>` 命名空间隔离，**不会混入**本服务 `READONLY_TOOLS`。
+
 ## 数据基座（M1–M3）
 
 | 层 | 能力 | 入口 |

@@ -39,7 +39,7 @@ DOMAINS: dict[str, tuple[Callable, list[str], str]] = {
             load_key=lambda *a, **k: "", missing_required_keys=lambda *a, **k: [],
             loopback_clients=lambda: frozenset({"testclient"}))),
         [
-            "health", "capabilities", "mcp_connection", "diagnostics",
+            "health", "capabilities", "mcp_connection", "diagnostics", "mcp_supervisor_status",
             "update_check", "update_apply", "update_status", "update_open",
             "create_session", "list_sessions", "get_messages",
             "llm_bindings", "secret_keys_status", "secret_keys_save",

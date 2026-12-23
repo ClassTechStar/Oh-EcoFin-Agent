@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **社区 MCP 目录与外部 MCP 启动故障隔离**：README 新增社区 MCP 数据工具目录（逐项标明用途、只读或写入、是否需密钥、外部非内置属性）与多数据源支持表；新增 `backend/mcp/supervisor.py` 默认空配置的外部只读 MCP 客户端启动监督器（stdio 参数数组禁 shell、逐 server 超时与故障隔离、退避与重连次数封顶、全局并发上限、`readOnlyHint=false` 拦截、描述按不可信元数据截断且不拼系统提示，外部工具不混入本服务固定 10 个只读 MCP 工具）；`scripts/mcp_server.py` 启动自检只读白名单不变；新增只读状态接口 `GET /api/mcp/supervisor` 并在 `GET /api/mcp/connection` 响应附 `external_supervisor` 字段。
+  默认：外部监督器默认空配置不启动任何外部子进程，本服务 MCP 服务端 10 个只读工具与拒绝写工具行为完全不变；迁移：无数据库变更与环境变量必填变更；回滚：回退对应提交即可；平台：三端（外部子进程客户端演示面向桌面/服务端 Python 环境）。
+
 - **周度演示卡与三档数据源降级表**：新增 `POST /api/analysis/weekly-demo`（入参 `ticker`/`prediction_date`/`lookback_weeks`/`include_fundamentals`，本地快照或确定性演示数据零密钥无网可跑，顶部红字「教学演示，不构成预测」并附 FinGPT 美股训练与 A 股 T+1/涨跌停制度差异说明）与 `GET /api/data/source-degradation`（AKShare/东财/同花顺并发探测任一可用即命中第 1 档 → 最近不可变快照第 2 档 → DEMO 第 3 档，逐档给出可用/命中/原因/`as_of`/检查时间，绝不 500 白屏）。新增 `LocalSnapshotStore` 内容寻址不可变快照库与 `scripts/update_market_snapshot.py` 本地导入/每日时效脚本；数据页新增 `WeeklyDemoCard.vue` 与 `DataSourceDegradation.vue` 组件展示状态表、当前生效档与「无真实数据库/快照时仅 DEMO 可跑，真实回测不伪造」声明。
   默认：周度卡默认 `allow_online=false` 不联网；降级状态接口在线源探测超时上限 2s（并发总等待有界），DEMO 恒标 `is_demo=true`；迁移：无既有数据库表变更，仅在数据库同级目录按需新增 `market_snapshots/` 不可变快照文件夹；回滚：回退对应提交即可，新增目录保留不影响旧代码；平台：三端（组件纯前端插值渲染，无 HTML 注入）。
 

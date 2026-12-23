@@ -971,9 +971,9 @@
       ],
       "security": "样本不含个人隐私信息；词典与规则固定版本不根据测试标签过拟合调参（说明金样即评测集的教学边界）；采集失败不得生成假数据冒充公开样本。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "dc64f7d20d1977bcdc745be61800a981c5c1d9db",
+      "test_record": "docs/reports/round2-s7-tests.json"
     },
     {
       "id": "R2-S7-T02",
@@ -1014,9 +1014,9 @@
       ],
       "security": "降级不伪造实时性（快照/DEMO 强制显示 as_of 与降级标识）；外部 ticker/日期输入校验防路径注入；公开数据请求禁用代理且设置超时与最大响应字节。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "dde48dd8f269038d56b737beb2bc42abbea179d1",
+      "test_record": "docs/reports/round2-s7-tests.json"
     },
     {
       "id": "R2-S7-T03",
@@ -1054,9 +1054,9 @@
       ],
       "security": "MCP 外部工具描述按不可信输入处理，不拼进系统提示当指令；stdio 子进程参数数组传参禁 shell=True；连接超时与最大并发限制防资源耗尽。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s7-tests.json"
     },
     {
       "id": "R2-S8-T01",
