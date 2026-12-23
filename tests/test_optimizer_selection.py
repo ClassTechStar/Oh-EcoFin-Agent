@@ -127,6 +127,14 @@ def test_portfolio_api_modes_and_auto_select(api):
     assert auto["ok"] is True and auto["mode"] == auto["selection_tree"]["recommended_mode"]
     assert auto["rolling_stability"]["dates"] and len(auto["rolling_stability"]["dates"]) <= 12
 
+    # 换手 L1 并集校验：防御仓 511010 不在原股票池 columns 内，也必须计入 L1
+    # 用持仓并集独立复算 L1 必须与接口值精确一致（验证没有漏掉防御仓 511010）
+    from backend.quant.optimizer_modes import _turnover_l1
+
+    tc = auto["turnover_comparison"]
+    direct = _turnover_l1(auto["weights"], dict.fromkeys(auto["tickers"], 0.2))
+    assert abs(direct - tc["after_l1"]) < 1e-5
+
     bl = client.post("/api/advisor/portfolio", json={
         "symbols": SYMS[:5], "level": "R4", "mode": "bl",
         "debate_consensus": {"600519": 0.8, "000001": -0.6}, "include_drift": True,
@@ -156,6 +164,7 @@ def test_portfolio_report_blocks_audit_and_files(api, mode):
     assert r.status_code == 200, r.text
     spec = r.json()
     assert spec["status"] == "ready" and spec["audit"]["status"] == "passed"
+    assert spec["portfolio_result"]["weights"] and spec["portfolio_result"]["mode"] == mode
     gate_map = {g["gate"]: g["status"] for g in spec["audit"]["gates"]}
     for gate in ("G1_SOURCE", "G2_EVIDENCE", "G3_NUMBERS", "G4_CHART", "G5_MANIFEST"):
         assert gate_map.get(gate) == "pass", gate_map
@@ -173,6 +182,16 @@ def test_portfolio_report_blocks_audit_and_files(api, mode):
         assert "观点来自课堂辩论" in html
     audit_info = ctx.audit.get(spec["report_id"])
     assert any(item["source"].startswith("portfolio:") for item in audit_info["evidence"])
+
+
+def test_bl_prior_only_does_not_claim_debate_views(api):
+    client, _ = api
+    r = client.post("/api/advisor/portfolio", json={"symbols": SYMS[:5], "level": "R4", "mode": "bl"})
+    assert r.status_code == 200
+    data = r.json()
+    assert "观点来自课堂辩论" not in data["views_disclaimer"]
+    assert "先验" in data["views_disclaimer"]
+    assert data["optimizer_extra"]["views_source"] == "prior_equilibrium_no_views"
 
 
 def test_portfolio_report_r1_rejected_cleanly(api):

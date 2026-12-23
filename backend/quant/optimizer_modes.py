@@ -218,8 +218,10 @@ def _select_subset(mu: pd.Series, S: pd.DataFrame, tickers: list[str],
     return chosen, mu.loc[chosen], S.loc[chosen, chosen]
 
 
-def _turnover_l1(w_a: dict[str, float], w_b: dict[str, float], tickers: list[str]) -> float:
-    return round(float(sum(abs(w_a.get(t, 0.0) - w_b.get(t, 0.0)) for t in tickers)), 6)
+def _turnover_l1(w_a: dict[str, float], w_b: dict[str, float], tickers: list[str] | None = None) -> float:
+    """双边 L1：在持仓键集并集上求和（含防御兜底仓 511010，绝不漏掉某向量独有的标的）。"""
+    keys = sorted(set(w_a) | set(w_b)) if tickers is None else sorted(set(tickers) | set(w_a) | set(w_b))
+    return round(float(sum(abs(float(w_a.get(t, 0.0)) - float(w_b.get(t, 0.0))) for t in keys)), 6)
 
 
 def _solve_frontier(base_mode: str, mu: pd.Series, S: pd.DataFrame, tickers: list[str],
@@ -290,7 +292,7 @@ def _run_min_turnover(ctx: dict) -> tuple[dict, float, float, float, dict]:
         raise ValueError(f"换手约束不可行（max_turnover={max_to} 与单票/权重约束冲突）: {type(e).__name__}") from e
     clean = _clean_normalize(w, ctx["tickers"], ctx["bounds"])
     ret, vol, sharpe = _perf(ctx["mu"], ctx["S"], clean, ctx["tickers"])
-    l1_after = _turnover_l1(prev_dict, clean, ctx["tickers"])
+    l1_after = _turnover_l1(prev_dict, clean)
     extra = {
         "w_prev_source": prev_source, "base_mode": base_mode,
         "turnover_before_l1": l1_before, "turnover_after_l1": l1_after,
@@ -472,7 +474,10 @@ def _run_bl(ctx: dict) -> tuple[dict, float, float, float, dict]:
     ef.max_sharpe(risk_free_rate=RISK_FREE)
     clean = _clean_normalize(ef.clean_weights(cutoff=0.0), tickers, ctx["bounds"])
     ret, vol, sharpe = _perf(mu_use, S_use, clean, tickers)
-    extra["views_disclaimer"] = BL_VIEWS_DISCLAIMER
+    extra["views_disclaimer"] = (
+        BL_VIEWS_DISCLAIMER if raw_views
+        else "未提供课堂辩论观点，BL 使用先验均衡收益（非观点驱动）"
+    )
     return clean, ret, vol, sharpe, extra
 
 

@@ -294,6 +294,12 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     }),
+  advisorPortfolioReport: (body: any) =>
+    rest<any>('/advisor/portfolio/report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
   advisorStatement: (text: string) =>
     rest<any>('/advisor/statement', {
       method: 'POST',

@@ -244,9 +244,11 @@ def build_turnover_comparison(prices: pd.DataFrame, level: str, equity_cap: floa
         else:
             base_w = {s: 1.0 / len(prices.columns) for s in prices.columns}
             baseline_label = "等权基线（未提供上期持仓）"
-        before = round(sum(abs(float(ref_w.get(s, 0.0)) - base_w.get(s, 0.0)) for s in prices.columns), 6)
-        after = round(sum(abs(float(final_weights.get(s, 0.0)) - base_w.get(s, 0.0)) for s in prices.columns), 6)
-        note = "非换手约束模式展示目标组合相对基准的换手敞口（只有 min_turnover 以压低换手为直接约束目标）"
+        union_keys = sorted(set(ref_w) | set(final_weights) | set(base_w))
+        before = round(sum(abs(float(ref_w.get(s, 0.0)) - float(base_w.get(s, 0.0))) for s in union_keys), 6)
+        after = round(sum(abs(float(final_weights.get(s, 0.0)) - float(base_w.get(s, 0.0))) for s in union_keys), 6)
+        note = ("非换手约束模式展示目标组合相对基准的换手敞口；L1 在持仓键并集（含 511010 防御仓）上计算，"
+                "单边换手约为一半（只有 min_turnover 以压低换手为直接约束目标）")
     return {
         "before_l1": before, "after_l1": after,
         "turnover_before_l1": before, "turnover_after_l1": after,

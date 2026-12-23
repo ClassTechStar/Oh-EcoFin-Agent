@@ -10,6 +10,7 @@ import MdTextField from '../components/MdTextField.vue'
 import MdEmptyState from '../components/MdEmptyState.vue'
 import MdIcon from '../components/MdIcon.vue'
 import GoalPlanner from '../components/GoalPlanner.vue'
+import OptimizerDiagnostics from '../components/OptimizerDiagnostics.vue'
 
 const { show } = useToast()
 
@@ -29,6 +30,8 @@ const symbols = ref('600519,000001,601318,300750,510300')
 const level = ref('R3')
 const portfolio = ref<any>(null)
 const loadingPortfolio = ref(false)
+const portfolioReport = ref<any>(null)
+const reportLoading = ref(false)
 
 const statement = ref('')
 const statementResult = ref<any>(null)
@@ -175,12 +178,12 @@ async function submitAssessment() {
   } finally { assessing.value = false }
 }
 
-async function buildPortfolio() {
+async function buildPortfolio(opts: Record<string, any> = {}) {
   if (symbolError.value) { show(symbolError.value, 'error'); return }
   loadingPortfolio.value = true
   try {
     portfolio.value = await api.advisorPortfolio({
-      symbols: parsedSymbols.value, level: level.value
+      symbols: parsedSymbols.value, level: level.value, include_drift: true, ...opts
     })
     if (!portfolio.value.ok) {
       show(`组合建议：${portfolio.value.reason || '未通过前置条件'}`, 'error', 5000)
@@ -188,6 +191,26 @@ async function buildPortfolio() {
   } catch (e) {
     show(`组合生成失败：${errText(e)}`, 'error')
   } finally { loadingPortfolio.value = false }
+}
+
+async function runOptimizer(opts: Record<string, any>) {
+  await buildPortfolio(opts)
+}
+
+async function exportPortfolioReport(opts: Record<string, any>) {
+  if (symbolError.value) { show(symbolError.value, 'error'); return }
+  reportLoading.value = true
+  try {
+    portfolioReport.value = await api.advisorPortfolioReport({
+      symbols: parsedSymbols.value, level: level.value, include_drift: true, ...opts,
+    })
+    if (portfolioReport.value?.portfolio_result) {
+      portfolio.value = portfolioReport.value.portfolio_result  // 保证面板与所导出报告同源
+    }
+    show(`组合报告已生成（审计 ${portfolioReport.value.audit?.status}）`, 'success')
+  } catch (e) {
+    show(`组合报告生成失败：${errText(e)}`, 'error', 5000)
+  } finally { reportLoading.value = false }
 }
 
 async function checkStatement() {
@@ -402,6 +425,10 @@ onBeforeUnmount(() => { if (liveTimer) clearTimeout(liveTimer) })
         </p>
       </MdCard>
     </div>
+
+    <OptimizerDiagnostics :result="portfolio" :loading="loadingPortfolio"
+                          :report="portfolioReport" :report-loading="reportLoading"
+                          @run="runOptimizer" @export-report="exportPortfolioReport" />
 
     <GoalPlanner />
   </div>

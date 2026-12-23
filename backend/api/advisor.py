@@ -138,7 +138,7 @@ def register_portfolio_report_routes(router: APIRouter, ctx: AppContext) -> None
         except Exception as e:
             code = getattr(e, "code", "portfolio_report_error")
             raise HTTPException(status_code=400, detail=f"{code}: {e}") from e
-        return {**spec, "disclaimer": DISCLAIMER, "disclaimer_source": DISCLAIMER}
+        return {**spec, "portfolio_result": result, "disclaimer": DISCLAIMER}
 
 
 def register_advisor_capacity_routes(router: APIRouter, ctx: AppContext) -> None:

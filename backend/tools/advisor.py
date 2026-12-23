@@ -318,6 +318,7 @@ class AdvisorTools:
             "risk_model": risk_model, "turnover_comparison": tc, "turnover_comparison_note": tc["comparison_note"],
             "risk_contributions": rc, "rolling_stability": drift,
             "optimizer_extra": opt_extra,
-            "views_disclaimer": BL_VIEWS_DISCLAIMER if point_mode == "bl" else "",
+            "views_disclaimer": (opt_extra.get("views_disclaimer", BL_VIEWS_DISCLAIMER)
+                                 if point_mode == "bl" else ""),
             "disclaimer": DISCLAIMER_TEXT,
         }

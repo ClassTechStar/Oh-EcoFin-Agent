@@ -387,9 +387,9 @@
       ],
       "security": "价格矩阵仍过 _assert_prices；mode/risk_model 白名单校验拒绝任意类名反射；w_prev 权重长度/非负/和校验防 NaN 注入优化器；禁止引入未声明重型依赖。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "5cf299818169634765d6de545d1fea70bd916cfe",
+      "test_record": "docs/reports/round2-s3-tests.json"
     },
     {
       "id": "R2-S3-T02",
@@ -423,9 +423,9 @@
       ],
       "security": "辩论文本不直接作为代码执行，先经数值化信号映射并做置信度 [0,1] 截断；报告标签显式注明‘观点来自课堂辩论，非真实投研观点’，实盘开关不变。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "06f0db1085dd131990801139cb9631ba91304366",
+      "test_record": "docs/reports/round2-s3-tests.json"
     },
     {
       "id": "R2-S3-T03",
@@ -461,9 +461,9 @@
       ],
       "security": "图表标签与 tooltip 纯文本转义防 XSS；不为图表新增加 npm 依赖；大矩阵限制最大渲染单元防止低端设备卡死。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s3-tests.json"
     },
     {
       "id": "R2-S4-T01",
