@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **回测四图、PPTX 导出与投顾五步教程**：安装并锁定 `python-pptx==1.0.2` 与新增传递依赖 `xlsxwriter==3.3.7`（`requirements.txt`、`requirements.lock.txt`、PyInstaller `hiddenimports` 与 Android Chaquopy pip 同步声明，许可证扫描通过）。新增 `backtest_charts.py` 四图纯函数（净值对比、恒 ≤0 水下回撤、按自然月复利 `prod(1+r)-1` 的 12 列月度收益热力矩阵、风险收益拆解），新增 `POST /api/advisor/backtest-four-charts` 接口与报告 `nav_comparison`/`underwater`/`monthly_heatmap`/`risk_return` 四种组合视图块（走 `_finalize` 保留 spec_hash/result_hash 过 G1–G5 审计）。新增 `pptx_report.py` 与 `GET /api/reports/{report_id}/export/{fmt}` 的 `pptx` 格式（按需生成不改动默认 html/docx/xlsx 三文件契约，响应带 `X-Report-Sha256` 流式哈希头，文本防公式注入，`ReportsConfig.pptx_max_bytes` 默认 5 MiB 超预算返回 `pptx_budget_exceeded`），`mobile/apk-size-budget.json` 增 `pptx_budget` 预算条目。投顾页新增五步教程组件（风险收益模型→均值方差→进阶约束→BL→HRP）、回测四图 ECharts 组件（低端关动画/降采样）与组合报告 PPTX 下载按钮，报告中心增 PPTX 导出入口。
+  默认：`POST /api/reports` 与 `POST /api/advisor/portfolio/report` 默认仍只生成 html/docx/xlsx 三个文件（旧测试契约不变），PPTX 在用户点击导出或请求 `/export/pptx` 时才生成并缓存到该报告目录的 `report.pptx`；迁移：`ReportsConfig` 新增带默认值的 `pptx_max_bytes=5242880`，无数据库表结构变更；回滚：回退对应提交并从依赖清单移除 `python-pptx` 即可；平台：三端（桌面/服务端完整支持，Android Chaquopy 已声明纯 Python `python-pptx`+`xlsxwriter` 依赖并纳入 APK 体积预算约束，缺包环境明确报 `pptx_unavailable`）。
+
 - **R1–R5 两策略推荐卡、金额区间回测与本地信号消息中心**：新增 `strategy_recommend.py`（每个风险等级固定两条教学策略，权益类权重不超对应上限，支持输入金额与起止区间本地回测并直接以 `metrics_from_returns` 同源口径给出年化、波动、最大回撤、夏普四项指标，金额纯线性缩放净值，t-1 信号 shift(1) 因果对齐）；新增 SQLite `strategy_signals` 表（CHECK 约束强制 `is_simulation=1` 且 `live_order_sent=0`）与推荐、回测、信号生成、分页查询历史、标记已读五个接口；投顾页首次进入未测评时自动展开测评向导（无账号下 localStorage + 服务端已存档案双判断），新增 `StrategyRecommendCards.vue` 展示两策略卡、金额/区间表单与分页消息中心（全部标记「教学模拟，非交易指令」）。
   默认：不改变原 `/api/advisor/portfolio` 与测评接口响应语义，信号只写本地 `strategy_signals` 表、绝不调用 execution router 或券商网关；迁移：`Database` 启动时幂等 `CREATE TABLE IF NOT EXISTS strategy_signals` 与索引，旧库自动建表无需手工迁移；回滚：回退对应提交即可（`strategy_signals` 表保留不影响旧版）；平台：三端（Android 本地 SQLite 同样支持）。
 

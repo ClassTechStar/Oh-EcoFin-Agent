@@ -197,10 +197,87 @@ def _risk_control_render(block, block_id: str) -> tuple[dict, dict]:
                      {"simulation_only": True, "risk_rows": rows})
 
 
+def _four_source(payload: dict) -> dict:
+    return payload.get("four") or payload
+
+
+def _nav_comparison_render(block, block_id: str) -> tuple[dict, dict]:
+    four = _four_source(block.payload or {})
+    nav = four.get("nav_comparison") or {}
+    rows = [[d, s, b] for d, s, b in zip(
+        nav.get("dates") or [], nav.get("strategy") or [], nav.get("benchmark") or [], strict=False)][:600]
+    table = {"columns": ["日期", "策略净值", "基准净值"], "rows": rows}
+    opt = dict(nav.get("option") or {})
+    opt["animation"] = bool((block.payload or {}).get("animation", opt.get("animation", True)))
+    return _finalize(block, block_id, table, "line", "净值对比", opt, {"points": len(rows)})
+
+
+def _underwater_render(block, block_id: str) -> tuple[dict, dict]:
+    four = _four_source(block.payload or {})
+    uw = four.get("underwater") or {}
+    rows = [[d, v] for d, v in zip(uw.get("dates") or [], uw.get("drawdown") or [], strict=False)][:600]
+    table = {"columns": ["日期", "水下回撤（≤0）"], "rows": rows}
+    opt = dict(uw.get("option") or {})
+    opt["animation"] = bool((block.payload or {}).get("animation", opt.get("animation", True)))
+    return _finalize(block, block_id, table, "line", "水下回撤曲线", opt,
+                     {"max_drawdown": uw.get("max_drawdown"), "non_positive": True})
+
+
+def _monthly_heatmap_render(block, block_id: str) -> tuple[dict, dict]:
+    four = _four_source(block.payload or {})
+    mh = four.get("monthly_heatmap") or {}
+    years = list(mh.get("years") or [])
+    matrix = mh.get("matrix") or []
+    cols = ["年份"] + [f"{m}月" for m in range(1, 13)]
+    rows = []
+    cells = []
+    vals = []
+    for y_idx, y in enumerate(years):
+        row_src = matrix[y_idx] if y_idx < len(matrix) else []
+        out_row = [y]
+        for m in range(12):
+            v = row_src[m] if m < len(row_src) else None
+            pv = round(float(v) * 100.0, 4) if v is not None else None
+            out_row.append(pv)
+            if pv is not None:
+                cells.append([m, y_idx, pv])
+                vals.append(pv)
+        rows.append(out_row)
+    lim = max(1.0, max((abs(v) for v in vals), default=1.0))
+    mh_labels = [f"{m}月" for m in range(1, 13)]
+    option = {
+        "title": {"text": "月度收益热力图（复利，单位 %）"},
+        "tooltip": {},
+        "xAxis": {"type": "category", "data": mh_labels},
+        "yAxis": {"type": "category", "data": [str(y) for y in years]},
+        "visualMap": {"min": round(-lim, 2), "max": round(lim, 2), "calculable": True},
+        "series": [{"type": "heatmap", "name": "月收益率%", "data": cells}],
+    }
+    table = {"columns": cols, "rows": rows}
+    return _finalize(block, block_id, table, "heatmap", "月度收益热力图", option,
+                     {"years": years, "matrix": rows})
+
+
+def _risk_return_render(block, block_id: str) -> tuple[dict, dict]:
+    four = _four_source(block.payload or {})
+    rr = four.get("risk_return") or {}
+    labels = list(rr.get("labels") or [])
+    sv = list(rr.get("strategy") or [])
+    bv = list(rr.get("benchmark") or [])
+    rows = [[labels[i], sv[i], bv[i] if i < len(bv) else 0.0] for i in range(min(len(labels), len(sv)))]
+    table = {"columns": ["风险收益维度", "策略", "基准"], "rows": rows}
+    opt = dict(rr.get("option") or {})
+    opt["animation"] = bool((block.payload or {}).get("animation", opt.get("animation", True)))
+    return _finalize(block, block_id, table, "bar", "风险收益拆解", opt,
+                     {"summary": rr.get("strategy_stats") or {}})
+
+
 _RENDERERS = {
     "weights_pie": _pie_render, "turnover_compare": _turnover_render,
     "drift_heatmap": _drift_render, "ic_decay": _ic_decay_render,
-    "risk_control": _risk_control_render,
+    "risk_control": _risk_control_render, "nav_comparison": _nav_comparison_render,
+    "underwater": _underwater_render, "monthly_heatmap": _monthly_heatmap_render,
+    "risk_return": _risk_return_render,
 }
 
 

@@ -92,6 +92,7 @@ reports:
   max_blocks: 30
   max_table_rows: 200        # HTML/Word/Excel 中每块展示行数
   chart_dpi: 150
+  pptx_max_bytes: 5242880    # PPTX 单文件导出体积预算（5 MiB），超限拒绝并返回 pptx_budget_exceeded
 
 agent:
   context_token_budget: 32000    # 上下文预算（轮次沿用 llm.max_rounds）

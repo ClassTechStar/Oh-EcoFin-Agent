@@ -265,6 +265,12 @@ export const api = {
     rest<any>(`/advisor/signals?page=${page}&page_size=${pageSize}&unread_only=${unreadOnly}`),
   markStrategySignalRead: (signalId: string) =>
     rest<any>(`/advisor/signals/${encodeURIComponent(signalId)}/read`, { method: 'POST' }),
+  backtestFourCharts: (body: Record<string, any>) =>
+    rest<any>('/advisor/backtest-four-charts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
   weeklyDemo: (body: Record<string, any>) =>
     rest<any>('/analysis/weekly-demo', {
       method: 'POST',

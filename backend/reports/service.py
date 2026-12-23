@@ -36,6 +36,7 @@ MEDIA_TYPES = {
     "html": "text/html; charset=utf-8",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 
 
@@ -584,6 +585,8 @@ class ReportService:
         payload = self.store.get(report_id)
         if payload is None:
             raise ReportError(f"报告不存在: {report_id}", code="report_not_found")
+        if fmt == "pptx":
+            return self._pptx_export_path(report_id, payload)
         row = next((f for f in payload["files"] if f["format"] == fmt), None)
         if row is None:
             raise ReportError(f"报告没有 {fmt} 导出", code="export_not_found")
@@ -594,3 +597,42 @@ class ReportService:
             raise ReportError("报告文件路径非法", code="export_not_found")
         filename = f"{_safe_filename(payload['title'])}.{fmt}"
         return path, filename
+
+    def _pptx_export_path(self, report_id: str, payload: dict) -> tuple[Path, str]:
+        """按需懒生成 PPTX（不影响 compose 的 html/docx/xlsx 三格式契约），严格校验体积预算与目录边界。"""
+        import os
+
+        budget = max(1, int(getattr(self.settings.reports, "pptx_max_bytes", 5242880)))
+        report_dir = (self.report_dir / report_id).resolve()
+        if not report_dir.is_relative_to(self.report_dir.resolve()):
+            raise ReportError("报告目录路径非法", code="export_path_invalid")
+
+        cached_row = next((f for f in payload.get("files", []) if f["format"] == "pptx"), None)
+        if cached_row is not None:
+            cached_path = Path(cached_row["path"])
+            if cached_path.is_file() and cached_path.resolve().is_relative_to(self.report_dir.resolve()):
+                if cached_path.stat().st_size <= budget:
+                    return cached_path, f"{_safe_filename(payload['title'])}.pptx"
+
+        from backend.reports.pptx_report import render_pptx
+
+        report_dir.mkdir(parents=True, exist_ok=True)
+        tmp_out = report_dir / f".{report_id}.pptx.part"
+        render_pptx({**(payload.get("spec") or {}), "title": payload["title"],
+                     "subtitle": payload.get("subtitle") or ""}, report_dir, tmp_out)
+        size = tmp_out.stat().st_size if tmp_out.is_file() else 0
+        if size <= 0 or size > budget:
+            tmp_out.unlink(missing_ok=True)
+            raise ReportError(
+                f"PPTX 文件体积 {size} 字节超出 pptx_max_bytes 预算 {budget} 字节",
+                code="pptx_budget_exceeded",
+                hint="减少报告块数/图表数量，或在 reports.pptx_max_bytes 调高预算后重试")
+
+        final_path = (report_dir / "report.pptx").resolve()
+        if not final_path.is_relative_to(self.report_dir.resolve()):
+            tmp_out.unlink(missing_ok=True)
+            raise ReportError("PPTX 目标路径越界", code="export_path_invalid")
+        os.replace(tmp_out, final_path)
+        digest = _sha256_file(final_path)
+        self.store.add_file(report_id, "pptx", "report.pptx", str(final_path), digest, size)
+        return final_path, f"{_safe_filename(payload['title'])}.pptx"

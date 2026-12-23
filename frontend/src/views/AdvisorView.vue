@@ -12,6 +12,8 @@ import MdIcon from '../components/MdIcon.vue'
 import GoalPlanner from '../components/GoalPlanner.vue'
 import OptimizerDiagnostics from '../components/OptimizerDiagnostics.vue'
 import StrategyRecommendCards from '../components/StrategyRecommendCards.vue'
+import BacktestFourCharts from '../components/BacktestFourCharts.vue'
+import AdvisorFiveSteps from '../components/AdvisorFiveSteps.vue'
 import { ASSESSED_STORAGE_KEY, shouldAutoOpenRiskWizard } from '../composables/useAdvisorOnboarding'
 
 const { show } = useToast()
@@ -228,6 +230,11 @@ async function exportPortfolioReport(opts: Record<string, any>) {
   } catch (e) {
     show(`组合报告生成失败：${errText(e)}`, 'error', 5000)
   } finally { reportLoading.value = false }
+}
+
+function openPortfolioPptx() {
+  if (!portfolioReport.value?.report_id) return
+  window.open(api.reportFileUrl(portfolioReport.value.report_id, 'pptx'), '_blank')
 }
 
 async function checkStatement() {
@@ -456,10 +463,24 @@ onBeforeUnmount(() => { if (liveTimer) clearTimeout(liveTimer) })
     <GoalPlanner />
 
     <StrategyRecommendCards :initial-level="level" />
+
+    <div v-if="portfolioReport?.report_id" class="pptx-export-bar" data-testid="advisor-pptx-export">
+      <span>组合报告已生成（审计 {{ portfolioReport.audit?.status }}，含权重饼图与权重漂移数据）：</span>
+      <MdButton variant="tonal" small icon="report" data-action="advisor-download-pptx"
+                @click="openPortfolioPptx">下载 PPTX（带 SHA256 响应头）</MdButton>
+    </div>
+
+    <AdvisorFiveSteps />
+    <BacktestFourCharts />
   </div>
 </template>
 
 <style scoped>
+.pptx-export-bar {
+  display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-4);
+  padding: 10px 14px; border-radius: var(--md-radius-m); font-size: 12px;
+  background: var(--md-surface-container-low); border: 1px solid var(--border-subtle);
+}
 .wizard-toolbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
 .wizard-auto-text { font-size: 12px; color: var(--md-primary); font-weight: 600; }
 

@@ -277,6 +277,8 @@ class ReportsConfig(BaseSettings):
     max_blocks: int = 30
     max_table_rows: int = 200
     chart_dpi: int = 150
+    #: PPTX 单文件导出字节预算（超出即拒绝落盘并报 pptx_budget_exceeded，默认 5 MiB）
+    pptx_max_bytes: int = 5242880
 
 
 class AgentConfig(BaseSettings):

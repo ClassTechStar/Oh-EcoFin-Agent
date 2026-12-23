@@ -3,5 +3,10 @@
   "baseline_bytes": 116725265,
   "tolerance_ratio": 0.02,
   "max_bytes": 119059770,
-  "note": "S5-T11 APK 体积预算：基线取 v1.1.6 发布包，允许小幅增长 2%；新增重依赖须先过本预算，超出即禁止分发。"
+  "note": "S5-T11 APK 体积预算：基线取 v1.1.6 发布包，允许小幅增长 2%；新增重依赖须先过本预算，超出即禁止分发。",
+  "pptx_budget": {
+    "pptx_max_bytes": 5242880,
+    "package_delta_max_bytes": 3145728,
+    "note": "第二轮 §13/§17 PPTX 导出预算：pptx_max_bytes 与 reports.pptx_max_bytes 对齐（单份 PPTX 文件上限 5 MiB）；package_delta_max_bytes 约束 python-pptx+XlsxWriter 纯 Python 包在 APK 中的体积增量预算 3 MiB。"
+  }
 }

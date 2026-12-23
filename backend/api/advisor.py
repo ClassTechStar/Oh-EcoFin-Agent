@@ -201,6 +201,19 @@ class SignalGenerateRequest(BaseModel):
     end_date: str = Field("2026-12-18", pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
+class BacktestFourChartsRequest(BaseModel):
+    risk_level: str = Field("R3", pattern=r"^[Rr][1-5]$")
+    strategy_id: str = Field("", max_length=64)
+    amount: float = Field(100000, gt=0, le=1e12, allow_inf_nan=False)
+    start_date: str = Field("2025-01-02", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    end_date: str = Field("2026-12-18", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    returns: list[float] | None = Field(None, max_length=5000)
+    benchmark_returns: list[float] | None = Field(None, max_length=5000)
+    dates: list[str] | None = Field(None, max_length=5000)
+    max_points: int = Field(500, ge=10, le=2000)
+    animation: bool = True
+
+
 def _pick_strategy_for_request(level: str, strategy_id: str) -> dict:
     candidates = get_strategies_for_level(level)
     sid = str(strategy_id or "").strip()
@@ -275,6 +288,31 @@ def register_strategy_recommend_routes(router: APIRouter, ctx: AppContext) -> No
         if row is None:
             raise HTTPException(status_code=404, detail="模拟信号不存在或 signal_id 格式非法")
         return {"ok": True, "signal": row, "disclaimer": DISCLAIMER}
+
+    @router.post("/api/advisor/backtest-four-charts")
+    async def advisor_backtest_four_charts(req: BacktestFourChartsRequest):
+        from backend.quant.backtest_charts import backtest_four_series
+
+        try:
+            if req.returns is not None:
+                four = await asyncio.to_thread(
+                    backtest_four_series, req.returns, req.benchmark_returns,
+                    dates=req.dates, max_points=req.max_points, animation=req.animation)
+                return {**four, "source_mode": "custom_returns", "disclaimer": DISCLAIMER}
+            st = _pick_strategy_for_request(req.risk_level.upper(), req.strategy_id)
+            bt = await asyncio.to_thread(
+                simulate_strategy, st, req.amount, req.start_date, req.end_date)
+            four = await asyncio.to_thread(
+                backtest_four_series, bt["daily_returns"], None,
+                dates=bt["dates"], max_points=req.max_points, animation=req.animation)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {
+            **four, "source_mode": "strategy_simulation",
+            "strategy": {"id": st["id"], "name": st["name"], "risk_level": st["risk_level"]},
+            "backtest_metrics": bt["metrics"], "amount": bt["amount"],
+            "disclaimer": DISCLAIMER,
+        }
 
 
 def wire_advisor(ctx: AppContext, settings: Settings) -> RouteTable:

@@ -190,7 +190,18 @@ def _heatmap(option: dict, title: str):
     cmap = LinearSegmentedColormap.from_list(
         "corr", ["#2e7d6f", "#f2f2f2", "#c0392b"])
     fig, ax = plt.subplots(figsize=(8.4, 6.2))
-    image = ax.imshow(matrix, cmap=cmap, vmin=-1, vmax=1, aspect="auto")
+    vm = option.get("visualMap") or {}
+    finite = matrix[np.isfinite(matrix)]
+    if vm.get("min") is not None and vm.get("max") is not None:
+        vmin, vmax = float(vm["min"]), float(vm["max"])
+        if vmin >= vmax:
+            vmin, vmax = vmin - 1.0, vmin + 1.0
+    elif finite.size and float(np.nanmax(np.abs(finite))) > 1.0:
+        lim = float(np.nanmax(np.abs(finite)))
+        vmin, vmax = -lim, lim
+    else:
+        vmin, vmax = -1.0, 1.0
+    image = ax.imshow(matrix, cmap=cmap, vmin=vmin, vmax=vmax, aspect="auto")
     ax.set_xticks(range(len(x_labels)))
     ax.set_xticklabels(x_labels, rotation=45, ha="right", fontsize=8)
     ax.set_yticks(range(len(y_labels)))
