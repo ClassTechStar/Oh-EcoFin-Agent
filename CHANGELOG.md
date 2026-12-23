@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **R1–R5 两策略推荐卡、金额区间回测与本地信号消息中心**：新增 `strategy_recommend.py`（每个风险等级固定两条教学策略，权益类权重不超对应上限，支持输入金额与起止区间本地回测并直接以 `metrics_from_returns` 同源口径给出年化、波动、最大回撤、夏普四项指标，金额纯线性缩放净值，t-1 信号 shift(1) 因果对齐）；新增 SQLite `strategy_signals` 表（CHECK 约束强制 `is_simulation=1` 且 `live_order_sent=0`）与推荐、回测、信号生成、分页查询历史、标记已读五个接口；投顾页首次进入未测评时自动展开测评向导（无账号下 localStorage + 服务端已存档案双判断），新增 `StrategyRecommendCards.vue` 展示两策略卡、金额/区间表单与分页消息中心（全部标记「教学模拟，非交易指令」）。
+  默认：不改变原 `/api/advisor/portfolio` 与测评接口响应语义，信号只写本地 `strategy_signals` 表、绝不调用 execution router 或券商网关；迁移：`Database` 启动时幂等 `CREATE TABLE IF NOT EXISTS strategy_signals` 与索引，旧库自动建表无需手工迁移；回滚：回退对应提交即可（`strategy_signals` 表保留不影响旧版）；平台：三端（Android 本地 SQLite 同样支持）。
+
 - **收益表述正则增强与人工复核标志**：`compliance.py` 在保留原词表基础上补年化数字必达/保底、百分比保底、承诺保本、排除「保证金」的保证句式与只赚不亏等正则（有界量词防 ReDoS，单段截断 20000 字防回显攻击，`无风险利率` 学术参数不误伤）；`review_advice` 新增 `needs_human_review` 与 `human_review_reasons`（违规或杠杆/代客等敏感触发场景均附可解释原因）。报告生成接入独立收益表述扫描：命中时报告 `status` 与 `audit.status` 置 `blocked` 并抛 `audit_blocked`（G1–G5 门禁定义与五条结果保持不变），trace 元数据写入 `metadata.compliance_return_promise` 并落 `audit_events` 的 `RETURN_PROMISE` 事件。
   默认：正常非承诺文本与组合生成行为不变；迁移：无数据库 schema 变更（复用 `audit_events` 表）；回滚：回退对应提交即可；平台：三端（本地确定性扫描，不调用外部模型）。
 

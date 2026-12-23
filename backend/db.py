@@ -463,6 +463,24 @@ CREATE TABLE IF NOT EXISTS app_secrets(
   value_enc TEXT,
   updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS strategy_signals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  signal_id TEXT NOT NULL UNIQUE,
+  strategy_id TEXT NOT NULL,
+  strategy_name TEXT NOT NULL,
+  risk_level TEXT NOT NULL,
+  signal_type TEXT NOT NULL CHECK(signal_type IN ('rebalance','risk_alert','hold','info')),
+  symbol TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  action_hint TEXT NOT NULL DEFAULT '',
+  is_read INTEGER NOT NULL DEFAULT 0 CHECK(is_read IN (0,1)),
+  is_simulation INTEGER NOT NULL DEFAULT 1 CHECK(is_simulation=1),
+  live_order_sent INTEGER NOT NULL DEFAULT 0 CHECK(live_order_sent=0),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_strategy_signals_created ON strategy_signals(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_strategy_signals_unread ON strategy_signals(is_read, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_toolcalls_session ON tool_calls(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_llmcalls_created ON llm_calls(created_at);

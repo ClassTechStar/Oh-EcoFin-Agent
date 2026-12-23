@@ -243,6 +243,28 @@ const UPDATE_HEADERS = { 'X-Requested-With': 'oh-ecofin-update' }
 
 export const api = {
   health: () => rest<any>('/health'),
+  strategyRecommend: (body: Record<string, any>) =>
+    rest<any>('/advisor/strategy-recommend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+  strategyBacktest: (body: Record<string, any>) =>
+    rest<any>('/advisor/strategy-backtest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+  generateStrategySignals: (body: Record<string, any>) =>
+    rest<any>('/advisor/signals/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+  strategySignals: (page = 1, pageSize = 6, unreadOnly = false) =>
+    rest<any>(`/advisor/signals?page=${page}&page_size=${pageSize}&unread_only=${unreadOnly}`),
+  markStrategySignalRead: (signalId: string) =>
+    rest<any>(`/advisor/signals/${encodeURIComponent(signalId)}/read`, { method: 'POST' }),
   weeklyDemo: (body: Record<string, any>) =>
     rest<any>('/analysis/weekly-demo', {
       method: 'POST',

@@ -10,7 +10,7 @@ import asyncio
 import json
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.api.routing import ANALYSIS, RouteTable
@@ -18,6 +18,13 @@ from backend.config import Settings
 from backend.engine.prompts import DISCLAIMER
 from backend.quant.compliance import review_advice
 from backend.quant.goal_planner import plan_goal
+from backend.quant.strategy_recommend import (
+    SignalMessageStore,
+    build_demo_signal_payloads,
+    get_strategies_for_level,
+    recommend_strategies_with_backtest,
+    simulate_strategy,
+)
 from backend.tools.advisor import PortfolioParams
 from backend.tools.advisor_assessment import (
     evaluate_advisor_request,
@@ -170,6 +177,106 @@ def register_advisor_capacity_routes(router: APIRouter, ctx: AppContext) -> None
         return {"saved": saved is not None, "record": saved, "disclaimer": DISCLAIMER}
 
 
+class StrategyRecommendRequest(BaseModel):
+    risk_level: str = Field("R3", pattern=r"^[Rr][1-5]$")
+    amount: float = Field(100000, gt=0, le=1e12, allow_inf_nan=False)
+    start_date: str = Field("2025-01-02", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    end_date: str = Field("2026-12-18", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    run_backtest: bool = True
+
+
+class StrategyBacktestRequest(BaseModel):
+    risk_level: str = Field("R3", pattern=r"^[Rr][1-5]$")
+    strategy_id: str = Field("", max_length=64)
+    amount: float = Field(100000, gt=0, le=1e12, allow_inf_nan=False)
+    start_date: str = Field("2025-01-02", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    end_date: str = Field("2026-12-18", pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class SignalGenerateRequest(BaseModel):
+    risk_level: str = Field("R3", pattern=r"^[Rr][1-5]$")
+    strategy_id: str = Field("", max_length=64)
+    amount: float = Field(100000, gt=0, le=1e12, allow_inf_nan=False)
+    start_date: str = Field("2025-01-02", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    end_date: str = Field("2026-12-18", pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _pick_strategy_for_request(level: str, strategy_id: str) -> dict:
+    candidates = get_strategies_for_level(level)
+    sid = str(strategy_id or "").strip()
+    if not sid:
+        return candidates[0]
+    found = next((s for s in candidates if s["id"] == sid), None)
+    if found is None:
+        raise ValueError(f"风险等级 {level} 下不存在策略 {strategy_id!r}")
+    return found
+
+
+def register_strategy_recommend_routes(router: APIRouter, ctx: AppContext) -> None:
+    """注册两策略推荐卡、金额区间回测与本地教学模拟信号消息中心接口。"""
+
+    def _store() -> SignalMessageStore:
+        return SignalMessageStore(ctx.db)
+
+    @router.post("/api/advisor/strategy-recommend")
+    async def strategy_recommend(req: StrategyRecommendRequest):
+        try:
+            res = await asyncio.to_thread(
+                recommend_strategies_with_backtest, req.risk_level.upper(),
+                amount=req.amount, start_date=req.start_date,
+                end_date=req.end_date, run_backtest=req.run_backtest)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {**res, "disclaimer": DISCLAIMER}
+
+    @router.post("/api/advisor/strategy-backtest")
+    async def strategy_backtest(req: StrategyBacktestRequest):
+        try:
+            st = _pick_strategy_for_request(req.risk_level.upper(), req.strategy_id)
+            res = await asyncio.to_thread(
+                simulate_strategy, st, req.amount, req.start_date, req.end_date)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {**res, "disclaimer": DISCLAIMER}
+
+    @router.post("/api/advisor/signals/generate")
+    async def signal_generate(req: SignalGenerateRequest):
+        try:
+            st = _pick_strategy_for_request(req.risk_level.upper(), req.strategy_id)
+            bt = await asyncio.to_thread(
+                simulate_strategy, st, req.amount, req.start_date, req.end_date)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        payloads = build_demo_signal_payloads(st, bt)
+        store = _store()
+        created = [store.create_signal(
+            strategy_id=st["id"], strategy_name=st["name"], risk_level=st["risk_level"],
+            signal_type=p["signal_type"], title=p["title"], content=p["content"],
+            action_hint=p["action_hint"], symbol=p["symbol"]) for p in payloads]
+        return {
+            "ok": True, "created": created, "count": len(created),
+            "is_simulation": True, "live_order_sent": False, "execution_router_called": False,
+            "notice": "仅写入本地 strategy_signals 教学模拟消息表，不经过 execution router、不发任何券商单。",
+            "disclaimer": DISCLAIMER,
+        }
+
+    @router.get("/api/advisor/signals")
+    async def strategy_signal_history(
+            page: int = Query(1, ge=1, le=1000000),
+            page_size: int = Query(20, ge=1, le=100),
+            unread_only: bool = False):
+        res = await asyncio.to_thread(
+            _store().list_signals, page=page, page_size=page_size, unread_only=unread_only)
+        return {**res, "disclaimer": DISCLAIMER}
+
+    @router.post("/api/advisor/signals/{signal_id}/read")
+    async def strategy_signal_mark_read(signal_id: str):
+        row = await asyncio.to_thread(_store().mark_read, signal_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="模拟信号不存在或 signal_id 格式非法")
+        return {"ok": True, "signal": row, "disclaimer": DISCLAIMER}
+
+
 def wire_advisor(ctx: AppContext, settings: Settings) -> RouteTable:
     """装配投顾合规域：不碰全局，只读取传入的依赖并返回路由表。"""
     router = APIRouter()
@@ -233,4 +340,5 @@ def wire_advisor(ctx: AppContext, settings: Settings) -> RouteTable:
 
     register_advisor_capacity_routes(router, ctx)
     register_portfolio_report_routes(router, ctx)
+    register_strategy_recommend_routes(router, ctx)
     return RouteTable("advisor", router, stage=ANALYSIS)
