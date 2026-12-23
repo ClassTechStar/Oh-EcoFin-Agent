@@ -27,6 +27,7 @@ from backend.reports.models import (
     ReportError,
 )
 from backend.reports.store import ReportStore
+from backend.version import APP_VERSION
 
 MEDIA_TYPES = {
     "html": "text/html; charset=utf-8",
@@ -411,7 +412,7 @@ class ReportService:
             "report_id": spec["report_id"],
             "spec_hash": spec["spec_hash"],
             "generated_at": spec["created_at"],
-            "software": "oh-ecofin-agent/4.0.0",
+            "software": f"oh-ecofin-agent/{APP_VERSION}",
             "datasets": [{
                 "dataset_id": dataset.get("dataset_id"),
                 "name": dataset.get("name"),

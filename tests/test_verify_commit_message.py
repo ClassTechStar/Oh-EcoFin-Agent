@@ -161,6 +161,20 @@ def test_other_types_validate_task_line_when_present():
     assert guard.check_message("docs(docs): 改文档\n\n任务：S0-T99（方案 §9）\n", IDS) == [UNREGISTERED]
 
 
+@pytest.mark.parametrize(("task_id", "section"), [
+    ("R2-S1-T03", "6.2"), ("R2-S6-T02", "11"), ("R2-S8-T03", "13"), ("R2-S14-T04", "14"),
+])
+def test_round2_task_namespace_is_accepted_when_registered(task_id, section):
+    body = VALID.replace("S0-T01（方案 §9）", f"{task_id}（方案 §{section}）")
+    assert guard.check_message(body, {"S0-T01", task_id}) == []
+
+
+@pytest.mark.parametrize("task_id", ["R2-S9-T01", "S6-T1", "R2-S14-T1"])
+def test_round2_task_namespace_still_rejects_unknown_or_malformed_ids(task_id):
+    body = VALID.replace("S0-T01（方案 §9）", f"{task_id}（方案 §9）")
+    assert guard.check_message(body, IDS)
+
+
 def test_known_task_ids_reads_ledger_headings():
     text = "#### S1-T02 标题\n- 状态 ☐ 未开始\n#### 别的标题\n### 不是任务\n"
     assert guard.known_task_ids(text) == {"S1-T02"}

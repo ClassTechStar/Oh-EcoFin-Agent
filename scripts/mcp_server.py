@@ -21,8 +21,9 @@ sys.path.insert(0, str(ROOT))
 
 from backend.config import load_settings  # noqa: E402
 from backend.mcp.adapter import McpAdapter  # noqa: E402
+from backend.version import APP_VERSION  # noqa: E402
 
-SERVER_INFO = {"name": "oh-ecofin-agent", "version": "4.0.0"}
+SERVER_INFO = {"name": "oh-ecofin-agent", "version": APP_VERSION}
 PROTOCOL_VERSION = "2024-11-05"
 
 #: MCP 进程必须保持「零 LLM 客户端、零密钥读取」：启动时断言这些模块未被加载。

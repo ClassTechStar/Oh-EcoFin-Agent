@@ -5,6 +5,7 @@
 > 全栈国产化 A 股投研智能体：国产模型（GLM-5.3-Flash / DeepSeek）+ 国产数据源（AKShare/东财）+ A 股 + 国产新闻源。
 > 平台：Windows 桌面端（pywebview）+ Android（Capacitor + Chaquopy 内嵌 Python 后端，**APK 独立运行无需电脑**）+ 浏览器，**一套前端三端可达**。
 > 当前版本：**v1.1.6**（[GitHub Release 下载双端安装包](https://github.com/ClassTechStar/Oh-EcoFin-Agent/releases/tag/1.1.6)）。
+> 版本口径：`backend/version.py` 的 `APP_VERSION` 是唯一发布版本源，Python 包元数据、`backend.__version__`、报告 manifest 的 `software`、MCP `serverInfo` 与前端 `package.json` 均与其一致；第二轮优化在该基线上开发，未发布新 Release 前安装包链接仍指向已发布的 v1.1.6。
 
 **六段式导航**（新用户按这六段读，30 秒找到要看的章节）：
 [快速开始](#快速开始双端安装包推荐) ·

@@ -1,0 +1,80 @@
+# 变更日志
+
+记录对用户可见的行为变更。发版时把「未发布」内容归档到对应版本号。
+
+「未发布」的每个条目都要写全四要素——**默认 / 迁移 / 回滚 / 平台**（`tests/test_changelog_format.py` 守护，
+已归档版本不校验）。字段写成「名称：内容」、以「；」分隔；「默认」也可以写进标题括注：
+
+```text
+- **同花顺兜底**（默认关，设置页开）：`get_quote` 本地缺标的时定向行情，结果标注实际来源。
+  迁移：无数据迁移；回滚：关闭开关即可；平台：三端。
+- **三端能力矩阵**：`GET /api/capabilities` 返回六项能力 × 三端。
+  默认：无新增开关；迁移：无数据迁移；回滚：移除接口即可；平台：三端。
+```
+
+## 未发布
+
+- **三端能力矩阵**（新增只读接口）：`GET /api/capabilities` 返回「浏览器 / Windows 桌面 / Android」六项能力的声明矩阵，以及各端在当前运行时下的实际能力（源码运行的桌面端会如实显示更新方式为「跳转 Release」）。
+  默认：接口始终可用；迁移：无数据迁移；回滚：移除接口即可，暂无其他模块依赖；平台：三端。
+
+- **第二轮深度优化启动与仓库卫生恢复**：按《深度优化方案（第二轮）》推进容量护栏、时序评测、优化器族、证据账本、智能体工程、量化研究、金融情绪/MCP、合规四图与 PPTX 导出，并恢复治理台账与版本单一来源。
+  默认：实盘默认关闭且 DEMO 零密钥可用，新增预览不落库；迁移：SQLite 新表与新增列采用幂等迁移，无手工数据迁移；回滚：按任务提交执行 git revert 回滚并在数据库变更前备份临时库；平台：三端。
+
+## 1.1.6（2026-12-07）
+
+- **同花顺金融数据接入（Financial-API）**：新增 `backend/integrations/hithink/`，保留上游 113 个远端函数，新增 `HithinkProvider` 与 6 个只读工具（`hithink_market` / `hithink_financials` / `hithink_fund` / `hithink_derivatives` / `hithink_special` / `hithink_news`）；`FINAGENT_HITHINK__ENABLED` 默认关闭，Key 复用 `HITHINK_FINANCE_API_KEY` / keyring / 用户级凭据文件；不替换 AKShare 全市场快照主链路。
+- **现有工具链兜底**：`get_quote` 对本地快照缺失标的调用同花顺定向行情；`get_financial` 在主 Provider 失败或为空时调用同花顺财务指标；结果均标注实际来源。
+- **设置页**：API 密钥新增「同花顺金融数据（可选数据源）」入口，支持加密保存与清除。
+- **测试**：新增客户端路由契约、Provider 归一化、工具参数/错误/截断、装配开关与 `get_quote`/`get_financial` 兜底测试；真实接口冒烟在无 Key 时自动跳过。
+- **Node 演示版**：新增 `lib/updater.js` 与 `/api/update/{check,status,apply,open}`（GitHub Release 检查 + 60 分钟缓存，写操作仅限回环客户端/Host/校验头）；设置页支持可选数据源密钥 `tushare_token` / `hithink_finance_api_key`。
+- **Android 打包兼容**：内嵌 Python 依赖补齐 `requests`，修复同花顺模块导入导致的启动失败；双端应用内更新沿用 v1.1.5 机制，版本号升至 1.1.6（versionCode 10007）。
+
+## 1.1.5（2026-12-05）
+
+- **应用内更新（双端）**：启动自动检查 GitHub Release（默认 `ClassTechStar/Oh-EcoFin-Agent`），顶栏横幅 + 设置页「版本与更新」；Windows 安装版一键下载 → SHA-256 校验 → 静默覆盖安装 → 自动重启（UAC 授权由系统弹出）；Android 下载 APK 并校验后拉起系统安装器（首次需授予「安装未知应用」，系统安装确认不可跳过）。
+- **版本单一来源**：新增 `backend/version.py`，desktop exe 版本资源、安装器、APK、Node 演示版与 README 由 `tests/test_release_version.py` 守护一致。
+- **构建与发版门禁**：`desktop/build.ps1` 一条命令完成前端 → PyInstaller → Inno Setup；`mobile/build_android.ps1` 强制 release 签名（缺失即失败，不回退 debug）并运行 `AppUpdateRulesTest` + `scripts/verify_apk.py`（签名指纹/版本/权限/minSdk）。
+- **Android 签名**：启用并固化新 release 证书（SHA-256 `0e2cde58…8b76f`）；旧签名（≤1.1.3）**必须卸载后安装**。
+- **移动端适配**：应用名统一「哦经金智能体」，自适应图标品牌蓝底 + Android 13 主题图标；启动页与系统栏安全区适配 Android 15+ 强制 edge-to-edge。
+- **修复**：更新面板「上次检查时间」多余字符；空状态操作按钮窄屏不换行。
+
+## 1.1.3（2026-12-04）
+
+- **信源可追溯**：新闻与引用新增 L1–L4 权威度及分级理由；辩论按等级加权，报告与前端展示图例，评估新增 `high_grade_source_ratio`。
+- **决策归因**：T+N 结算消费 committee 六段原文、run 失败原因与实际收益，输出 `{category,evidence,lesson}`；同标的教训注入后续研判，新增 `/api/memory/attribution_stats`。无人工标注时准确率为 `null`。
+- **辩论可度量**：新增初始/最终分歧、收敛速度、改判解释比例与 `debate_score`；低分仅提示加轮/置信度下调，不强制收敛。
+- **行情降级**：新增可选 Tushare 第三源，链路为东财→新浪→Tushare→冻结卡带，实际来源可见；token 走现有密钥链路。
+- **量化扩展**：新增 MACD/RSI/布林/网格策略与 walk-forward；因子新增 5 分位分层、多空收益与相关性去重。
+- **目标投顾**：养老/教育/购房目标 + 固定种子蒙特卡洛，展示达标概率与 P10/P50/P90（教学模拟，非收益承诺）。
+- **每日复盘**：交易日 15:30 自选股四维分析，同日幂等落盘；无推送渠道时明确“未推送”，不伪造送达。
+- **评估资产**：新增 `scripts/gen_report.py`（Markdown/PDF）与 mock/real 防混淆门禁；bench 新增 2026-12-04 留档，报告组合 P95 586.77ms（预热后）。
+- **验证边界**：Android 已在模拟器验证（非真机）；真实消融、50 例人工归因标注、Tushare 真实联网与真实 Webhook 尚未执行。
+
+## 1.1.2（2026-12-03）
+
+### 安全
+
+- **P0-1**：CORS 预检（OPTIONS）不再被局域网访问令牌拦截——预检请求本就不携带自定义头；同时更正中间件顺序注释（Starlette 中后注册的 `@app.middleware` 位于 `CORSMiddleware` 之外）。
+- **P0-2**：局域网令牌不再明文写入启动日志，仅保留前 4 位指纹。
+
+### 性能
+
+- **P1-4**：报告 HTML / Word / Excel 三种格式改为线程池并行渲染；图表 PNG 仍串行（matplotlib 非线程安全）。
+
+### 可靠性 / 一致性
+
+- **P1-5**：数据集上传错误（400/413）统一为 `code / message / hint` 三段式，`hint` 不再丢失。
+- **P0-3**：评估器新增 `--mock` 确定性模拟网关，可在零密钥、零联网下跑通 A–E 全组；产物强制标注 `mode=mock`。
+
+### 文档
+
+- **P2-6**：README 中 `eval/` 与 `docs/`（`cost_report/`）的描述与仓库实际产物对齐。
+
+### 升级提示（行为变更）
+
+局域网模式下，**访问令牌不再打印在启动日志中**。需要手机连接地址时，请改用：
+
+1. 本机打开「设置 → 服务健康」，复制「手机连接地址」；或
+2. 本机访问 `http://127.0.0.1:8765/api/health`，读取 `lan.connect_url` / `lan.token`（仅本机可见，其他设备访问不返回该字段）。
+
+令牌本身不变（仍由本地密钥存储持久化），无需重新配对。
