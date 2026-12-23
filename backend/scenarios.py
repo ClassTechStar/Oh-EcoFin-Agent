@@ -50,6 +50,7 @@ PROFILES: dict[str, dict[str, Any]] = {
             "ui.max_table_rows": 1280,
             "startup.staged": True,
             "quant.autoload": False,
+            "documents.ocr_enabled": False,
             "execution.live_enabled": False,
         },
     },

@@ -346,21 +346,39 @@ export const api = {
     rest<any>(`/extraction/${encodeURIComponent(docId)}/extract`, { method: 'POST' }),
   extractionCandidates: (docId: string) =>
     rest<any>(`/extraction/${encodeURIComponent(docId)}/candidates`),
-  editCandidate: (pointId: string, text: string) =>
+  editCandidate: (pointId: string, body: string | Record<string, unknown>) =>
     rest<any>(`/extraction/candidates/${encodeURIComponent(pointId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text })
+      body: JSON.stringify(typeof body === 'string' ? { text: body } : body)
+    }),
+  confirmCandidate: (pointId: string, confirmedBy = 'user') =>
+    rest<any>(`/extraction/candidates/${encodeURIComponent(pointId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'confirmed', confirmed_by: confirmedBy })
+    }),
+  rejectCandidate: (pointId: string, confirmedBy = 'user') =>
+    rest<any>(`/extraction/candidates/${encodeURIComponent(pointId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'rejected', confirmed_by: confirmedBy })
+    }),
+  reopenCandidate: (pointId: string, confirmedBy = 'user') =>
+    rest<any>(`/extraction/candidates/${encodeURIComponent(pointId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'reopen', confirmed_by: confirmedBy })
     }),
   deleteCandidate: (pointId: string) =>
     rest<any>(`/extraction/candidates/${encodeURIComponent(pointId)}`, { method: 'DELETE' }),
   reextractCandidate: (pointId: string) =>
     rest<any>(`/extraction/candidates/${encodeURIComponent(pointId)}/reextract`, { method: 'POST' }),
-  approveExtraction: (docId: string, ids: string[]) =>
+  approveExtraction: (docId: string, ids: string[], confirmedBy = 'user') =>
     rest<any>(`/extraction/${encodeURIComponent(docId)}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids })
+      body: JSON.stringify({ ids, confirmed_by: confirmedBy })
     }),
   catalogStats: () => rest<any>('/catalog/stats'),
   catalogSearch: (params: Record<string, string | number>) => {

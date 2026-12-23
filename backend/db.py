@@ -282,6 +282,30 @@ CREATE TABLE IF NOT EXISTS candidate_points(
   created_at TEXT,
   updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS extraction_items(
+  id TEXT PRIMARY KEY,
+  doc_id TEXT NOT NULL,
+  page INTEGER NOT NULL,
+  quote TEXT NOT NULL,
+  value TEXT,
+  value_num REAL,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK(status IN ('pending','confirmed','rejected')),
+  source_method TEXT NOT NULL DEFAULT 'llm_json'
+    CHECK(source_method IN ('llm_json','text_layer','ocr','manual')),
+  confidence REAL NOT NULL DEFAULT 0.8,
+  confirmed_by TEXT NOT NULL DEFAULT '',
+  confirmed_at TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'fact',
+  text TEXT NOT NULL DEFAULT '',
+  unit TEXT NOT NULL DEFAULT '',
+  char_start INTEGER NOT NULL DEFAULT 0,
+  char_end INTEGER NOT NULL DEFAULT 0,
+  source_text TEXT NOT NULL DEFAULT '',
+  review_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT,
+  updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS advisor_profiles(
   profile_key TEXT PRIMARY KEY,
   payload_json TEXT NOT NULL,
@@ -437,6 +461,8 @@ CREATE INDEX IF NOT EXISTS idx_aliases_alias ON instrument_aliases(alias);
 CREATE INDEX IF NOT EXISTS idx_dataset_versions_dataset ON dataset_versions(dataset_id, version);
 CREATE INDEX IF NOT EXISTS idx_documents_created ON documents(created_at);
 CREATE INDEX IF NOT EXISTS idx_candidate_points_doc ON candidate_points(doc_id, status);
+CREATE INDEX IF NOT EXISTS idx_extraction_items_doc_status ON extraction_items(doc_id, status);
+CREATE INDEX IF NOT EXISTS idx_extraction_items_quote ON extraction_items(doc_id, quote, status);
 CREATE INDEX IF NOT EXISTS idx_query_audit_created ON query_audit(created_at);
 CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at);
 CREATE INDEX IF NOT EXISTS idx_report_files_report ON report_files(report_id);
@@ -472,7 +498,32 @@ class Database:
             for col, typ in columns.items():
                 if col not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        self._backfill_extraction_items(conn)
         conn.commit()
+
+    @staticmethod
+    def _backfill_extraction_items(conn: sqlite3.Connection) -> None:
+        """存量 candidate_points 幂等并入账本：approved → confirmed（INSERT OR IGNORE）。
+
+        仅静态 SQL 常量；candidate_points 原表保留以兼容历史工具读取，重复执行不覆盖已迁移行。
+        """
+        conn.execute(
+            "INSERT OR IGNORE INTO extraction_items("
+            "id, doc_id, page, quote, value, value_num, status, source_method,"
+            " confidence, confirmed_by, confirmed_at, kind, text, unit,"
+            " char_start, char_end, source_text, review_note, created_at, updated_at) "
+            "SELECT id, COALESCE(doc_id, ''), COALESCE(page, 1), quote,"
+            " CASE WHEN value IS NULL THEN '' ELSE CAST(value AS TEXT) END, value,"
+            " CASE WHEN status='approved' THEN 'confirmed'"
+            "      WHEN status='rejected' THEN 'rejected' ELSE 'pending' END,"
+            " 'llm_json', 0.8,"
+            " CASE WHEN status='approved' THEN 'legacy_approved' ELSE '' END,"
+            " CASE WHEN status='approved' THEN COALESCE(updated_at, '') ELSE '' END,"
+            " COALESCE(kind, 'fact'), COALESCE(text, ''), COALESCE(unit, ''),"
+            " COALESCE(char_start, 0), COALESCE(char_end, 0), '',"
+            " CASE WHEN status='approved' THEN '存量 approved 迁移为 confirmed' ELSE '' END,"
+            " created_at, updated_at "
+            "FROM candidate_points WHERE quote IS NOT NULL AND quote != ''")
 
     def _conn(self, path: str | Path | None = None) -> sqlite3.Connection:
         target = str(path or self.path)
