@@ -16,7 +16,7 @@ backtrader 全部函数内延迟导入（冷启动 <2s 纪律）。
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 import numpy as np
 import pandas as pd
@@ -304,7 +304,8 @@ def _cost_model(slippage: float = SLIPPAGE_RATE) -> dict:
 def run_backtest(df: pd.DataFrame, symbol: str, fast: int | None | object = _UNSET,
                  slow: int | None | object = _UNSET, cash: float = INIT_CASH,
                  slippage: float = SLIPPAGE_RATE, strategy: str = "dual_ma",
-                 params: dict | None = None, **strategy_params) -> dict:
+                 params: dict | None = None, execution_price: str = "t1_open",
+                 **strategy_params) -> dict:
     """策略回测主入口（同步函数，调用方在线程池执行）。
 
     ``fast/slow`` 的位置参数与旧双均线调用兼容；其他策略参数可直接以关键字
@@ -312,6 +313,11 @@ def run_backtest(df: pd.DataFrame, symbol: str, fast: int | None | object = _UNS
     metrics / cost_model / skipped / executions / trades / equity_curve /
     data_asof / provider / warnings。
     """
+    if execution_price != "t1_open":
+        raise ValueError(
+            f"不支持的 execution_price={execution_price!r}：回测固定 execution_price='t1_open'"
+            "（信号 t 收盘计算、t+1 开盘成交，禁止同日收盘成交防未来函数）")
+
     import backtrader as bt
 
     raw_params = dict(params or {})
@@ -382,6 +388,87 @@ def run_backtest(df: pd.DataFrame, symbol: str, fast: int | None | object = _UNS
         "provider": "dataframe",
         "bars": len(df),
         "warnings": warnings,
+    }
+
+
+def simulate_weight_backtest(df: pd.DataFrame, target_weight: pd.Series, *,
+                             execution_price: str = "t1_open",
+                             fee_rate: float = 0.0003, stamp_duty: float = STAMP_DUTY,
+                             slippage: float = 0.0) -> dict:
+    """纯向量化单标的权重回测：显式 ``execution_price='t1_open'``。
+
+    信号权重在 t 收盘计算，推迟到下一交易日（t+1）**开盘价**调仓执行；
+    同日收盘成交模式一律拒绝（防前视偏差）。资金按现金+股数自融资记账，买卖扣费用与印花税。
+    """
+    if execution_price not in ("t1_open", "next_open"):
+        raise ValueError(
+            f"execution_price 仅支持 't1_open'（收到 {execution_price!r}），禁止信号日收盘成交")
+    validate_columns(df)
+    ordered_idx = df.sort_values("date").index if "date" in df.columns else df.index
+    work = df.loc[ordered_idx]
+    w_signal = pd.Series(target_weight).reindex(ordered_idx).to_numpy(dtype=float)
+    w_signal = np.nan_to_num(w_signal, nan=0.0)
+    w_signal = np.clip(w_signal, 0.0, 1.0)
+    # t 收盘信号 → t+1 开盘生效：执行权重序列 = 信号序列右移一根
+    w_exec = np.concatenate([[0.0], w_signal[:-1]])
+    opens = pd.to_numeric(work["open"], errors="coerce").to_numpy(dtype=float)
+    closes = pd.to_numeric(work["close"], errors="coerce").to_numpy(dtype=float)
+    dates = [str(d)[:10] for d in (work["date"] if "date" in work.columns else work.index)]
+
+    cash, shares, prev_equity = 1.0, 0.0, 1.0
+    daily_rets: list[float] = []
+    equity_curve: list[dict] = []
+    trades: list[dict] = []
+    turnover_sum = 0.0
+    for i in range(len(work)):
+        op, cp = float(opens[i]), float(closes[i])
+        if not np.isfinite(op) or not np.isfinite(cp) or op <= 0:
+            daily_rets.append(0.0)
+            continue
+        equity_open = cash + shares * op
+        target_val = float(w_exec[i]) * equity_open
+        cur_val = shares * op
+        delta_val = target_val - cur_val
+        cost = 0.0
+        if abs(delta_val) > 1e-12:
+            is_buy = delta_val > 0
+            exec_value = abs(delta_val)
+            fee = exec_value * (fee_rate + slippage) + (exec_value * stamp_duty if not is_buy else 0.0)
+            d_shares = (exec_value if is_buy else -exec_value) / op
+            if is_buy:
+                # 买入现金约束：总花费（成交额+费用）不超过可用现金
+                max_spend = max(0.0, cash / (1.0 + fee_rate + slippage))
+                if exec_value > max_spend and exec_value > 0:
+                    scale = max_spend / exec_value
+                    exec_value *= scale
+                    d_shares *= scale
+                    fee *= scale
+            cash = cash - (exec_value if is_buy else -exec_value) - fee
+            shares = max(0.0, shares + d_shares)
+            cost = fee
+            turnover_sum += exec_value
+            trades.append({
+                "signal_date": dates[i - 1] if i >= 1 else dates[0],
+                "date": dates[i], "exec_date": dates[i],
+                "side": "buy" if is_buy else "sell",
+                "price": round(op, 6), "exec_price": round(op, 6),
+                "day_close": round(cp, 6), "cost": round(cost, 6),
+            })
+        equity_close = cash + shares * cp
+        daily_rets.append(equity_close / prev_equity - 1.0 if prev_equity else 0.0)
+        prev_equity = equity_close
+        equity_curve.append({"date": dates[i], "value": round(equity_close, 6)})
+
+    r = pd.Series(daily_rets)
+    m = asdict(metrics_from_returns(r, []))
+    m["turnover"] = round(turnover_sum / 2.0, 4)  # 双边成交额/2 相对初始资金近似换手
+    m["trade_count"] = len(trades)
+    return {
+        "ok": True, "execution_price": "t1_open", "metrics": m,
+        "final_equity": round(prev_equity, 6), "trades": trades,
+        "equity_curve": equity_curve, "daily_returns": [round(x, 6) for x in daily_rets],
+        "cost_model": {"fee_rate": fee_rate, "stamp_duty": stamp_duty, "slippage": slippage,
+                       "rule": "t_close_signal_t1_open_execution"},
     }
 
 
