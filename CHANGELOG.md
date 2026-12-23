@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **五层设计文档、双决策树、离线架构预览与 paper 只读库（§14）**：新增 `docs/DESIGN.md`（五层框架与单向依赖、extensive yet extensible 设计取向、六 Agent 分工表、FinRL-X 与 FinRL 差异对照）、可编辑 `docs/architecture.mmd` 与零外部 CDN 的内联 SVG `docs/architecture.html`、优化器决策树 `docs/choosing-an-optimizer.md`（覆盖 8 种 mode 与 R1–R5）、`USE_CASES.md`（含 Papers/Publications 参考文献表）/`FAQ.md`/`SETUP.md`/`TUTORIAL.md`（2026 Tutorial 编号 Step 1–7）/`PROJECTS.md`/`resume-bullets.md`（仅写有实测证据的工程要点）；新增 `paper/` 只读研究产物（意愿带校准与消融执行标签边界）由 `paper/manifest.json` 固定 SHA256 并声明不随库改动编辑；新增本地可校验 `marketplace.json` 与 `skills/ohecofin/.claude-plugin/plugin.json`（明确未上架公共市场、无远程脚本自动执行）；README 内嵌 Mermaid 图并链接架构源文件。
+  默认：纯文档与研究产物新增，运行行为不变；迁移：`paper/manifest.json` 固定当前三份只读文档哈希，后续改动须新建版本文件并显式更新清单；回滚：回退对应提交即可；平台：三端（离线 HTML 与 Markdown 不依赖外部 CDN）。
+
 - **协作根文档与 llms 同步门禁（§14）**：新增 `AGENTS.md`（环境命令表、隔离 pytest 分片铁律、门禁清单、公开 API 钉子、文档代码块可执行规则、「改数据必跑」矩阵）、`SECURITY.md`（提示注入/SSRF/上传/SQL/沙箱/凭据/实盘双保险/MCP/供应链/导出公式注入威胁模型与私有漏洞报告渠道，明确非绝对安全承诺）、`README.en.md`（恰六主章节与中文口径一致）；新增 `scripts/sync_llms_docs.py` 由 `presets.py`、`tests/golden/routes.json`（106 条）与既有文档确定性生成 `llms.txt`/`llms-full.txt` 及 README 云厂商预设表，`--check` 逐字节比对；README 置顶五项具体免责声明（无持牌/适当性/审计留痕/授权行情/本地监管）、InvestRight 架构铁律旁注、五层框架 Mermaid 图、代码生成的 5 行 Cloud LLM Providers 表与诚实标注未接入未评测的 Open-Source Base Model 参考表。
   默认：仅新增/更新文档与确定性同步脚本（只读 `--check` 不改文件），运行行为不变；迁移：无数据库变更与新增依赖；回滚：回退对应提交即可；平台：三端（纯文档与 Python 脚本）。
 

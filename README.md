@@ -126,6 +126,8 @@ flowchart LR
   L1 --> L2 --> L3 --> L4 --> L5
 ```
 
+> 可编辑架构图：[docs/architecture.mmd](docs/architecture.mmd) · 离线 HTML 预览：[docs/architecture.html](docs/architecture.html) · 设计说明：[docs/DESIGN.md](docs/DESIGN.md)
+
 ## 深度优化新增能力（v1.1.6+）
 
 | 能力 | 入口 | 要点 |
@@ -203,6 +205,7 @@ flowchart LR
 | `@modelcontextprotocol/server-brave-search`（官方参考实现） | 网页检索补充新闻/公开资料 | 只读 | **需要 Brave Search API Key** | 社区参考外部服务，**非内置**；搜索文本同样属于不可信外部输入，需防提示注入 |
 
 > 提示：任何外部 MCP 工具的描述与返回内容都可能包含提示注入文本，必须按**不可信输入**处理，不能直接拼进系统提示充当指令。
+> 本地技能清单 [marketplace.json](marketplace.json) 与 [skills/ohecofin/.claude-plugin/plugin.json](skills/ohecofin/.claude-plugin/plugin.json) 仅用于本地格式校验，**未上架公共市场**，不含远程脚本自动执行或外部命令下载。
 
 #### 多数据源支持表（对照 FinRL 数据源表形式）
 
