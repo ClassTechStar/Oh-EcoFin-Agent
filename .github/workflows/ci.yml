@@ -30,12 +30,12 @@ jobs:
           if [ -z "$FILES" ]; then FILES=$(git ls-files); fi
           echo "$FILES" > changed_files.txt
           has() { echo "$FILES" | grep -Eq "$1" && echo true || echo false; }
-          BACKEND=$(has '^(backend/|scripts/|eval/|tests/|requirements|pyproject|\.github/|docs/optimization/)')
+          BACKEND=$(has '^(backend/|scripts/|eval/|tests/|tools/|requirements|pyproject|\.github/|docs/optimization/|AGENTS\.md|llms.*\.txt|SECURITY\.md|README\.en\.md|paper/|skills/|marketplace\.json|CITATION\.cff)')
           FRONTEND=$(has '^(frontend/)')
           MOBILE=$(has '^(mobile/)')
           DESKTOP=$(has '^(desktop/|installer/|release/)')
-          # 仅 docs/** 与 *.md 变更时为 true（只跑轻量 lint）
-          ALL_DOCS=$(echo "$FILES" | grep -Evq '^(docs/|.*\.md$)' && echo false || echo true)
+          # §14 文档/技能/paper/tools 或 *.md 变更时为 true（只跑轻量文档门禁）
+          ALL_DOCS=$(echo "$FILES" | grep -Evq '^(docs/|paper/|skills/|tools/|.*\.md$|llms.*\.txt|marketplace\.json|CITATION\.cff)' && echo false || echo true)
           echo "backend=$BACKEND" >> "$GITHUB_OUTPUT"
           echo "frontend=$FRONTEND" >> "$GITHUB_OUTPUT"
           echo "mobile=$MOBILE" >> "$GITHUB_OUTPUT"
@@ -52,9 +52,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: 安装依赖（文档代码块与 prose_gate 需导入后端常量）
+        run: pip install -r requirements.txt
       - name: 文档改动仅做轻量校验（不触发全量测试）
         run: |
           python scripts/verify_changelog.py
+          python tools/prose_gate.py
+          python scripts/verify_docs_links.py
+          python scripts/sync_llms_docs.py --check
+          python scripts/sync_api_docs.py --check
+          python scripts/verify_doc_examples.py
+          python scripts/build_results_package.py --check
           echo "docs-only change: lint passed"
 
   backend-tests:
@@ -94,6 +102,10 @@ jobs:
         run: python scripts/verify_scenarios.py
       - name: UI 铁律门禁（图标操作有名称/用途 + 高对比 WCAG AA）
         run: python scripts/verify_ui_iron_law.py
+      - name: prose_gate 与全仓链接/锚点门禁（§14）
+        run: |
+          python tools/prose_gate.py
+          python scripts/verify_docs_links.py
       - name: 预置 Android pydantic v1（兼容层子进程测试）
         # test_android_platform 的子进程会优先加载 .android-test-libs 的 pydantic 1.10；
         # 该目录不入库（.gitignore），全新 runner 必须显式安装，否则会回退到 v2 导致用例失败。

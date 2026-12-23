@@ -2884,5 +2884,8 @@
       ]
     }
   ],
-  "user_requirements_note": "用户要求 U1–U6 已作为 source_ref 为 U1–U6 的条目纳入 normative_items 追踪。"
+  "user_requirements_note": "用户要求 U1–U6 已作为 source_ref 为 U1–U6 的条目纳入 normative_items 追踪。",
+  "source_sha256_verified": true,
+  "final_status": "all_actionable_items_closed",
+  "closed_at_epoch": 1798042343
 }

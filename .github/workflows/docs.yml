@@ -1,0 +1,57 @@
+name: Docs
+
+# 第二轮 §14 独立文档工作流：与 ci.yml 形成 ci + docs 双工作流。
+# 说明：外部 codecov / CodeFactor 徽章需要账号授权，当前未启用（如实记录，不伪造状态）。
+on:
+  push:
+    paths:
+      - "**.md"
+      - "docs/**"
+      - "paper/**"
+      - "skills/**"
+      - "tools/**"
+      - "llms.txt"
+      - "llms-full.txt"
+      - "marketplace.json"
+      - "CITATION.cff"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "**.md"
+      - "docs/**"
+      - "paper/**"
+      - "skills/**"
+      - "tools/**"
+      - "llms.txt"
+      - "llms-full.txt"
+      - "marketplace.json"
+      - "CITATION.cff"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+jobs:
+  docs-gates:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装依赖（版本锁死）
+        run: pip install -r requirements.txt
+      - name: prose_gate（数字口径/禁词/CHANGELOG 四要素/TASKS/paper 哈希/成果包）
+        run: python tools/prose_gate.py
+      - name: 全仓 Markdown 相对链接与锚点
+        run: python scripts/verify_docs_links.py
+      - name: llms.txt / llms-full.txt 同步一致性
+        run: python scripts/sync_llms_docs.py --check
+      - name: 公开 API 三方钉子（routes.json / docs/api.md / README）
+        run: python scripts/sync_api_docs.py --check
+      - name: 文档可执行 Python 代码块（隔离临时目录 + 禁网）
+        run: python scripts/verify_doc_examples.py
+      - name: 研究成果包执行状态与 SHA256
+        run: python scripts/build_results_package.py --check
+      - name: 引用元数据版本同步
+        run: python scripts/sync_citation.py --check

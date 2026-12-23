@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **prose_gate、链接/锚点门禁与 CI 双工作流（§14 收官）**：新增只读 `tools/prose_gate.py` 校验 README/docs 关键数字与代码常量/JSON 一致（版本 1.1.6、风险带切点 14/16、158 因子、20 检索题、30 技能金样、100 情绪样本、10 MCP 只读工具、106 路由、5 预设、8 优化器、<300KB / P95<2000ms / PPTX 预算）、营销夸大禁词（合规反例/代码块/行内代码/带理由行内豁免可免判，空豁免与绝对安全承诺仍拦截）、CHANGELOG 四要素与 TASKS 台账一致、paper manifest 哈希不变、RESULTS.md 执行标签与 raw SHA256 一致、全仓链接零断链；新增 `scripts/verify_docs_links.py` 递归校验 35 份 Markdown 的 63 个相对链接与文件内 GitHub 风格锚点；更新 `round2_traceability.json` 固化源文档 SHA256 与闭环状态并补全可读矩阵；`.github/workflows/ci.yml` 路径过滤纳入根文档/skills/paper/tools 并接入 prose_gate 与链接门禁，新增 `.github/workflows/docs.yml` 形成 ci+docs 双工作流（外部 codecov/CodeFactor 无账号未启用如实说明）。
+  默认：门禁均为只读校验，不改文档、不自动修数；迁移：无数据库变更与新增依赖；回滚：回退对应提交即可；平台：三端（CI 工作流仅作用于仓库治理）。
+
 - **完整版 SKILL、公开 API 三方钉子、文档代码块 e2e 与研究成果包（§14）**：`skills/ohecofin/SKILL.md` 扩充至完整工作规范（purged CV/evaluation_times、8 种优化器选择树、证据账本 confirmed 规则、检索三模式与风险红线），同步 `llms-full.txt`；新增 `scripts/sync_api_docs.py` 从 106 条路由金样确定性生成 `docs/api.md` 与 README 公开 API 摘要表（逐格一致），`tests/test_public_api.py` 钉住三方并自检临时新增路由可被检出；新增 `scripts/verify_doc_examples.py` 在隔离临时 DB + 清空密钥 + 禁网新子进程执行 8 份文档 11 个 Python 代码块（单块 ≤30s）；新增 `scripts/microbench.py`（容量/purged/158 因子/检索四项微基准）、`scripts/competitor_benchmark.py`（明确「桌面研究已执行/外部库运行性能未实测」）、`scripts/sync_citation.py` 与 `CITATION.cff`；新增可顺序执行的 `docs/oh_ecofin_beginner.ipynb` 与 `scripts/build_results_package.py` 生成的 `eval/results/package/`（RESULTS.md 12 行已实现已执行均绑定 raw 原始文件与 SHA256、5 行已实现未执行带原因、10 份 raw JSON 与 3 张实测图）。
   默认：公开 API 钉子与文档校验均为只读门禁，运行行为不变；迁移：新增 `docs/api.md`、`CITATION.cff`、`eval/results/package/` 与 `docs/bench/` 产物，无数据库变更；回滚：回退对应提交即可；平台：三端（纯文档、Python 门禁与离线研究成果包）。
 
