@@ -16,20 +16,29 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from backend.api.routing import ANALYSIS, RouteTable
 from backend.config import Settings
 from backend.engine.prompts import DISCLAIMER
-from backend.quant.compliance import EQUITY_CAPS, review_advice
+from backend.quant.compliance import review_advice
 from backend.quant.goal_planner import plan_goal
-from backend.tools.advisor import (
-    RISK_QUESTIONS,
-    PortfolioParams,
-    profile_for_level,
-    score_answers,
+from backend.tools.advisor import PortfolioParams
+from backend.tools.advisor_assessment import (
+    evaluate_advisor_request,
+    load_saved_profile,
+    question_bank_payload,
 )
 
 if TYPE_CHECKING:
     from backend.app import AppContext
 
 class AdvisorAssessRequest(BaseModel):
-    answers: list[dict] = Field(..., min_length=5, max_length=5)
+    """新旧双兼容：旧 answers（q1–q5）或新 willingness_answers + 容量字段。"""
+
+    answers: list[dict] | None = Field(default=None, min_length=5, max_length=5)
+    willingness_answers: list[dict] | None = Field(default=None, min_length=5, max_length=5)
+    emergency_months: float | None = Field(default=None, ge=0, le=1200, allow_inf_nan=False)
+    monthly_income: float | None = Field(default=None, ge=0, le=1e12, allow_inf_nan=False)
+    monthly_expense: float | None = Field(default=None, ge=0, le=1e12, allow_inf_nan=False)
+    planned_investment: float | None = Field(default=None, ge=0, le=1e12, allow_inf_nan=False)
+    emergency_days: float = Field(default=0.0, ge=0, le=31, allow_inf_nan=False)
+    persist: bool = False
 
 
 class AdvisorPortfolioRequest(BaseModel):
@@ -62,37 +71,35 @@ class GoalPlanRequest(BaseModel):
     risk_preference: str | None = None
 
 
+async def _advisor_assess(ctx: AppContext, req: AdvisorAssessRequest) -> dict:
+    try:
+        return await evaluate_advisor_request(ctx, req, DISCLAIMER)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+def register_advisor_capacity_routes(router: APIRouter, ctx: AppContext) -> None:
+    """独立注册容量预览/保存查询路由，避免增加 wire_advisor 复杂度。"""
+
+    @router.get("/api/advisor/profile")
+    async def advisor_saved_profile():
+        saved = await asyncio.to_thread(load_saved_profile, ctx.db)
+        return {"saved": saved is not None, "record": saved, "disclaimer": DISCLAIMER}
+
+
 def wire_advisor(ctx: AppContext, settings: Settings) -> RouteTable:
     """装配投顾合规域：不碰全局，只读取传入的依赖并返回路由表。"""
     router = APIRouter()
 
     @router.get("/api/risk-questions")
     async def risk_questions():
-        return {"questions": [
-            {"qid": q["qid"], "dimension": q["dimension"], "question": q["question"],
-             "options": [o["text"] for o in q["options"]]} for q in RISK_QUESTIONS],
-            "equity_caps": EQUITY_CAPS, "disclaimer": DISCLAIMER}
-
-    # ---------- M11 投顾与合规看板 ----------
+        return {**question_bank_payload(), "disclaimer": DISCLAIMER}
 
     @router.post("/api/advisor/assess")
     async def advisor_assess(req: AdvisorAssessRequest):
-        qids = [str(a.get("qid", "")) for a in req.answers]
-        if len(set(qids)) != len(qids):
-            raise HTTPException(status_code=400, detail="答案存在重复题目")
-        missing = {q["qid"] for q in RISK_QUESTIONS} - set(qids)
-        if missing:
-            raise HTTPException(status_code=400,
-                                detail=f"缺少题目答案: {sorted(missing)}")
-        try:
-            total, level = score_answers(req.answers)
-            profile = profile_for_level(level)
-        except (ValueError, KeyError) as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        return {"ok": True, "score": total, "level": level, "profile": profile,
-                "equity_cap": EQUITY_CAPS[level],
-                "single_cap": profile["single_cap"],
-                "disclaimer": DISCLAIMER}
+        return await _advisor_assess(ctx, req)
+
+    # register_advisor_capacity_routes 在原有 5 条路由之后调用（见 return 前），保持历史端点顺序不变
 
     @router.post("/api/advisor/portfolio")
     async def advisor_portfolio(req: AdvisorPortfolioRequest):
@@ -162,4 +169,5 @@ def wire_advisor(ctx: AppContext, settings: Settings) -> RouteTable:
         review = review_advice({}, "R3", statement=req.text)
         return {"ok": True, **review}
 
+    register_advisor_capacity_routes(router, ctx)
     return RouteTable("advisor", router, stage=ANALYSIS)

@@ -574,15 +574,15 @@ S2 阶段（演示数据）可独立启动。
 - 方案：§16 S0、§17 | 验收：许可证扫描与复杂度门禁退出码 0；pytest 零失败零错误（基线删除文件问题已修）；全量 backend 覆盖率精确值（初始实测基准 83.12135665%）写入棘轮基线；Ruff、能力矩阵、健康检查、未来函数、前视审计、消融校验、五场景、UI 铁律、提交信息检查全绿；bench_core 各指标 P95<2000ms 且记录 report_compose 800ms 参考目标；bench_startup 记录冷启动与内存；后续每模块覆盖率不得低于基线。
 
 #### R2-S1-T01 实现容量分/封顶纯函数、独立意愿题与金样
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S0-T02
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s1-tests.json）
 - 方案：§6.1 | 验收：容量公式常数集中注明 InvestRight 来源；≥12 金样覆盖 40/70 切点、6 月封顶、5 月 29 天换算、零支出、零收入拒绝、负值/NaN/inf 拒绝、缺参 unknown 不封顶、封顶前后对比、两条改写规则及不触发分支；旧 test_advisor.py 原断言不改全过。
 
 #### R2-S1-T02 实现 Beta 分带校准、risk_bands.json 与 R2–R5 模板
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S1-T01
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s1-tests.json）
 - 方案：§6.2、§6.5 | 验收：同 seed 同参数重复运行输出 JSON 内容字节一致（--check 模式通过）；JSON 必含 methodology/n_samples=20000/seed=42/target_split=[0.33,0.67]；新切点驱动 calibrated_willingness_band，分布对比显示旧规则集中问题；R1–R5/R2–R5 模板字段完整且优化器集合在 S3 合法集合内；旧 map_score_to_level 单测原样通过。
 
 #### R2-S1-T03 接入投顾护栏 API、边填边算前端与 S1 模块门禁
-- 状态：☐ 待执行 | 优先级：P0 | 预估：8h | 依赖：R2-S1-T02
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s1-tests.json）
 - 方案：§6.1–§6.5、§17 | 验收：前端 input 触发重算且未保存不落库（DB 行数/哈希前后一致）；投顾页四项护栏信息可见且 XSS 输入按文本渲染；旧 API 用例全过；模块新增代码覆盖率≥基线且整体覆盖率≥83.12135665%；S1 全量 pytest 通过率 100% 并留存命令/耗时/用例数/覆盖率 JSON。
 
 #### R2-S2-T01 实现 PurgedKFold/PurgedGroupKFold/WalkForwardSplit 与 embargo

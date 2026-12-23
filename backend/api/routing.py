@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -18,7 +19,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from starlette.routing import Match
 from starlette.types import ASGIApp
@@ -71,6 +74,27 @@ def assemble(app: FastAPI, tables: Sequence[RouteTable]) -> FastAPI:
         for item in table.middlewares:
             app.add_middleware(item.middleware, *item.args, **item.kwargs)
     return app
+
+
+def _json_safe_value(value: Any, depth: int = 0) -> Any:
+    """把验证错误详情中的 NaN/inf/异常对象转为可 JSON 序列化值（默认 handler 会被 NaN 弄崩）。"""
+    if depth > 8:
+        return str(value)
+    if isinstance(value, bool) or value is None or isinstance(value, (str, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, dict):
+        return {str(k): _json_safe_value(v, depth + 1) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe_value(v, depth + 1) for v in value[:50]]
+    return str(value)
+
+
+async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """返回与 FastAPI 默认结构一致的 422 {"detail": [...]}，但对 NaN/inf 不崩为 500。"""
+    _ = request
+    return JSONResponse(status_code=422, content={"detail": _json_safe_value(exc.errors())})
 
 
 def compose_lifespan(tables: Sequence[RouteTable]) -> Callable[[FastAPI], AsyncIterator[None]]:

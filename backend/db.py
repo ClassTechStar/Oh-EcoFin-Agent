@@ -282,6 +282,11 @@ CREATE TABLE IF NOT EXISTS candidate_points(
   created_at TEXT,
   updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS advisor_profiles(
+  profile_key TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS query_audit(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   dataset_ids_json TEXT,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/** M11 投顾合规看板：适当性测评 → 五档画像 → 组合建议 → 合规四项审查。 */
-import { computed, onMounted, ref } from 'vue'
+/** 投顾合规看板：纯意愿 + 容量护栏（边填边算） → 五档画像 → 组合建议 → 合规四项审查。 */
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { api } from '../sse'
 import { useToast } from '../toast'
 import MdCard from '../components/MdCard.vue'
@@ -17,6 +17,13 @@ const questions = ref<any[]>([])
 const answers = ref<Record<string, string>>({})
 const assessment = ref<any>(null)
 const assessing = ref(false)
+const liveError = ref('')
+const capForm = reactive<Record<string, string>>({
+  emergency_months: '6', monthly_income: '', monthly_expense: '', planned_investment: ''
+})
+const capacityFieldsMeta = ref<any[]>([])
+let liveSeq = 0
+let liveTimer: ReturnType<typeof setTimeout> | undefined
 
 const symbols = ref('600519,000001,601318,300750,510300')
 const level = ref('R3')
@@ -69,10 +76,82 @@ function complianceLabel(status?: string): string {
   return status === 'passed' ? '合规通过' : '需要关注'
 }
 
+function rangeText(range: any): string {
+  if (!Array.isArray(range) || range.length < 2) return '—'
+  return `${Math.round(Number(range[0]) * 100)}%–${Math.round(Number(range[1]) * 100)}%`
+}
+
+function capPayload(): Record<string, any> | { error: string } {
+  const out: Record<string, number | undefined> = {}
+  for (const key of ['emergency_months', 'monthly_income', 'monthly_expense', 'planned_investment']) {
+    const raw = String(capForm[key] ?? '').trim()
+    if (!raw) { out[key] = undefined; continue }
+    if (!/^\d+(\.\d+)?$/.test(raw)) return { error: '容量输入须为非负数字' }
+    const num = Number(raw)
+    if (!Number.isFinite(num) || num > 1e12) return { error: '容量输入超出合理范围' }
+    if (key === 'monthly_income' && num <= 0) return { error: '月收入须大于 0，零收入无法评估容量' }
+    out[key] = num
+  }
+  return out
+}
+
+function willingnessPayload() {
+  return questions.value.map(q => ({ qid: q.qid, choice: answers.value[q.qid] }))
+}
+
+async function runLiveAssess(seq: number) {
+  if (!ALL_ANSWERED.value) return
+  const cap = capPayload()
+  if ('error' in cap) { liveError.value = String(cap.error); return }
+  liveError.value = ''
+  try {
+    const r = await api.advisorAssess({
+      willingness_answers: willingnessPayload(), ...cap, persist: false
+    })
+    if (seq === liveSeq) assessment.value = r
+  } catch (e) {
+    if (seq === liveSeq) liveError.value = errText(e)
+  }
+}
+
+function onCapacityInput() {
+  liveSeq += 1
+  if (liveTimer) clearTimeout(liveTimer)
+  const seq = liveSeq
+  liveTimer = setTimeout(() => { void runLiveAssess(seq) }, 180)
+}
+
+function fillExampleCapacity() {
+  capForm.emergency_months = '1'
+  capForm.monthly_income = '10000'
+  capForm.monthly_expense = '9500'
+  capForm.planned_investment = '500'
+  if (!ALL_ANSWERED.value) {
+    for (const q of questions.value) {
+      answers.value[q.qid] = q.options[q.options.length - 1]
+    }
+  }
+  onCapacityInput()
+}
+
+function applySuggestedLevel() {
+  if (!assessment.value) return
+  level.value = assessment.value.recommended_level || assessment.value.level
+  show(`已采用建议档位 ${level.value}（仅本地，未落库）`, 'success')
+}
+
 async function loadQuestions() {
   try {
     const r = await api.riskQuestions()
-    questions.value = r.questions || []
+    questions.value = r.willingness_questions || r.questions || []
+    capacityFieldsMeta.value = r.capacity_fields || []
+    const saved = await api.advisorSavedProfile().catch(() => null)
+    const inputs = saved?.record?.assessment?.capacity_inputs
+    if (inputs) {
+      for (const key of Object.keys(capForm)) {
+        if (inputs[key] !== null && inputs[key] !== undefined) capForm[key] = String(inputs[key])
+      }
+    }
   } catch (e) {
     show(`题库加载失败：${errText(e)}`, 'error')
   }
@@ -80,14 +159,19 @@ async function loadQuestions() {
 
 async function submitAssessment() {
   if (!ALL_ANSWERED.value) return
+  const cap = capPayload()
+  if ('error' in cap) { liveError.value = String(cap.error); return }
   assessing.value = true
+  liveError.value = ''
   try {
-    const payload = questions.value.map(q => ({ qid: q.qid, choice: answers.value[q.qid] }))
-    assessment.value = await api.advisorAssess(payload)
-    level.value = assessment.value.level
-    show(`测评完成：${assessment.value.level} · ${assessment.value.profile.label}`, 'success')
+    const r = await api.advisorAssess({
+      willingness_answers: willingnessPayload(), ...cap, persist: true
+    })
+    assessment.value = r
+    level.value = r.recommended_level || r.level
+    show(`已保存测评并采用 ${level.value}（容量 ${r.capacity_band}）`, 'success')
   } catch (e) {
-    show(`测评提交失败：${errText(e)}`, 'error')
+    show(`测评保存失败：${errText(e)}`, 'error')
   } finally { assessing.value = false }
 }
 
@@ -119,6 +203,7 @@ async function checkStatement() {
 }
 
 onMounted(loadQuestions)
+onBeforeUnmount(() => { if (liveTimer) clearTimeout(liveTimer) })
 </script>
 
 <template>
@@ -128,11 +213,14 @@ onMounted(loadQuestions)
       <MdCard variant="outlined" class="panel panel--wide">
         <div class="panel__head">
           <div>
-            <h3 class="panel__title">适当性测评</h3>
-            <p class="panel__hint">5 题（经验/目标/亏损容忍/期限/财务）→ 加权评分 → 五档画像；评分口径不可变</p>
+            <h3 class="panel__title">适当性测评与容量护栏</h3>
+            <p class="panel__hint">5 道纯意愿题（不含应急资金）→ Beta 校准意愿带；容量 input 边填边算，未保存不落库</p>
           </div>
-          <MdButton icon="shield" :loading="assessing" :disabled="!ALL_ANSWERED"
-                    @click="submitAssessment">提交测评</MdButton>
+          <div class="controls">
+            <MdButton variant="tonal" icon="info" @click="fillExampleCapacity">填入课堂示例</MdButton>
+            <MdButton icon="shield" :loading="assessing" :disabled="!ALL_ANSWERED"
+                      @click="submitAssessment">保存并采用档位</MdButton>
+          </div>
         </div>
 
         <MdEmptyState v-if="!questions.length" icon="shield" title="题库加载中"
@@ -147,36 +235,60 @@ onMounted(loadQuestions)
             <div class="quiz__options">
               <MdChip v-for="opt in q.options" :key="opt"
                       :selected="answers[q.qid] === opt"
-                      @click="answers[q.qid] = opt">{{ opt }}</MdChip>
+                      @click="answers[q.qid] = opt; onCapacityInput()">{{ opt }}</MdChip>
             </div>
+          </div>
+        </div>
+
+        <div class="cap-section">
+          <strong class="cap-title">财务容量输入（只算容量，不计意愿分）</strong>
+          <p class="panel__hint">任一容量项未填则容量为 unknown（未评估、不封顶）；收入为 0 明确拒绝</p>
+          <div class="cap-grid" @input="onCapacityInput">
+            <MdTextField v-for="f in capacityFieldsMeta" :key="f.key" v-model="capForm[f.key]"
+                         type="number" :label="f.label" :placeholder="`单位：${f.unit}`" />
+          </div>
+          <p v-if="liveError" class="live-error" role="alert">{{ liveError }}</p>
+          <div class="controls">
+            <MdButton variant="tonal" icon="check" :disabled="!assessment" @click="applySuggestedLevel">采用建议档位（不落库）</MdButton>
+            <span class="live-note">当前组合采用等级：{{ level }} · 实时预览不覆盖已保存档案</span>
           </div>
         </div>
       </MdCard>
 
-      <!-- 五档画像 -->
+      <!-- 五档画像与容量护栏 -->
       <MdCard variant="filled" class="panel">
         <div class="panel__head">
-          <h3 class="panel__title">风险画像</h3>
-          <MdChip v-if="assessment" icon="check">{{ assessment.level }}</MdChip>
+          <h3 class="panel__title">风险画像与容量护栏</h3>
+          <MdChip v-if="assessment" icon="check">{{ assessment.recommended_level || assessment.level }}</MdChip>
         </div>
         <MdEmptyState v-if="!assessment" icon="info" title="尚未测评"
-          description="完成左侧 5 题后展示得分、风险等级与权益/单一标的上限" />
+          description="完成 5 道意愿题后，输入或修改右侧财务项即可实时重算（未保存不落库）" />
         <template v-else>
           <div class="profile">
             <div class="profile__level">
-              <span class="profile__label">{{ assessment.profile.label }}</span>
-              <span class="profile__score num">{{ assessment.score }} 分</span>
+              <span class="profile__label">{{ assessment.recommended_profile?.label || assessment.profile.label }}</span>
+              <span class="profile__score num">意愿 {{ assessment.willingness_score }} 分</span>
             </div>
             <div class="profile__rows">
-              <div><span>权益上限</span><strong class="num">{{ pct(assessment.equity_cap, 0) }}</strong></div>
-              <div><span>单一标的上限</span><strong class="num">{{ pct(assessment.single_cap, 0) }}</strong></div>
-              <div><span>可承受回撤</span><strong class="num">{{ assessment.profile.drawdown }}</strong></div>
-              <div><span>建议期限</span><strong>{{ assessment.profile.horizon }}</strong></div>
-              <div><span>对标</span><strong>{{ assessment.profile.benchmark }}</strong></div>
+              <div><span>你的档位</span><strong>{{ assessment.recommended_level || assessment.level }} · {{ assessment.recommended_profile?.label || assessment.profile.label }}</strong></div>
+              <div><span>意愿带（校准）</span><strong>{{ assessment.willingness_band }}（切点 {{ assessment.calibration?.cutoffs?.conservative_upper }} / {{ assessment.calibration?.cutoffs?.balanced_upper }}）</strong></div>
+              <div><span>容量档</span><strong>{{ assessment.capacity_band === 'unknown' ? '未评估（不封顶）' : `${assessment.capacity_band} · ${assessment.capacity_score} 分` }}</strong></div>
+              <div><span>护栏改写</span><strong>{{ assessment.guardrail_applied ? '是，已被容量护栏改写' : '否，未触发改写' }}</strong></div>
+              <div><span>改写理由</span><strong class="reason-text">{{ assessment.guardrail_reason }}</strong></div>
+              <div><span>持久化状态</span><strong>{{ assessment.persisted ? '已显式保存' : '实时预览 · 未落库' }}</strong></div>
             </div>
+            <div v-if="assessment.template" class="tpl-box">
+              <p><strong>标的池</strong>：{{ assessment.template.pool_scope }}</p>
+              <p><strong>单票上限</strong>：{{ Math.round(assessment.template.single_cap * 100) }}% ·
+                <strong>股/债/现区间</strong>：{{ rangeText(assessment.template.asset_ranges?.equity) }} /
+                {{ rangeText(assessment.template.asset_ranges?.bond) }} /
+                {{ rangeText(assessment.template.asset_ranges?.cash) }}</p>
+              <p><strong>允许优化器</strong>：{{ (assessment.template.allowed_optimizers || []).join(' / ') }}</p>
+            </div>
+            <p class="profile__note">{{ assessment.capacity_guidance }}</p>
           </div>
           <p class="profile__note">
-            R1 不配置股票；权益与单一上限同时进入下单 G1 闸。等级不是收益承诺，市场有风险。
+            Beta 参考人群仅作分位校准工具，不代表真实投资者分布；R1 不配置股票；等级不是收益承诺。
           </p>
         </template>
       </MdCard>
@@ -317,6 +429,14 @@ onMounted(loadQuestions)
 .quiz__dim { font-size: 11px; color: var(--text-muted); }
 .quiz__text { font-size: 13px; font-weight: 600; }
 .quiz__options { display: flex; flex-wrap: wrap; gap: 6px; }
+.cap-section { display: flex; flex-direction: column; gap: 8px; padding-top: var(--space-3); border-top: 1px solid var(--border-default); }
+.cap-title { font-size: 13px; }
+.cap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.live-error { margin: 0; font-size: 12px; color: var(--md-error); }
+.live-note { font-size: 11px; color: var(--text-muted); }
+.reason-text { text-align: right; font-weight: 500 !important; line-height: 1.5; max-width: 68%; white-space: normal; }
+.tpl-box { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: var(--md-radius-m); background: var(--md-surface-container); font-size: 11px; }
+.tpl-box p { margin: 0; line-height: 1.55; color: var(--text-secondary); }
 
 .profile { display: flex; flex-direction: column; gap: var(--space-3); }
 .profile__level { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }

@@ -126,9 +126,9 @@
       ],
       "security": "纯函数不联网、不落库、不接受任意表达式；输入做类型/有限性/非负校验防除零和极端值绕过；unknown 状态不能被误标为 High 容量。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "b5b7194d20a86ee16d4dcadf85f08dd38d22bfba",
+      "test_record": "docs/reports/round2-s1-tests.json"
     },
     {
       "id": "R2-S1-T02",
@@ -163,9 +163,9 @@
       ],
       "security": "参考人群是合成 Beta 校准工具而非真实投资者分布（JSON/README 明示）；禁止从用户答案反推存储敏感财务数据；校准脚本拒绝负样本数/越界分位。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "d7b5c32f25f33549a3c64caee018452cd0fbaf2b",
+      "test_record": "docs/reports/round2-s1-tests.json"
     },
     {
       "id": "R2-S1-T03",
@@ -205,9 +205,9 @@
       ],
       "security": "API 对收入/支出/投入做范围与有限数校验防 NaN/inf/超大数；Pydantic extra forbid 仅用于新模型不破坏旧请求；Vue 用插值不用 v-html 防 XSS；预览接口只读。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s1-tests.json"
     },
     {
       "id": "R2-S2-T01",
