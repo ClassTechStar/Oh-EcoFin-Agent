@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pandas as pd
 
@@ -38,7 +38,8 @@ class PortfolioResult:
     volatility: float
     sharpe: float
     level: str
-    mode: str  # max_sharpe | min_volatility
+    mode: str  # max_sharpe | min_volatility | hrp | herc | cvar | bl | min_turnover | max_assets ...
+    extra: dict = field(default_factory=dict)
 
 
 class PortfolioOptimizer:
@@ -47,12 +48,35 @@ class PortfolioOptimizer:
 
     def optimize(self, prices: pd.DataFrame, level: str,
                  equity_cap: float, single_cap: float,
-                 equity_symbols: list[str] | None = None) -> PortfolioResult:
-        """单点优化：R4+ 走 max_sharpe，否则 min_volatility。
+                 equity_symbols: list[str] | None = None, *,
+                 mode: str | None = None, risk_model: str = "ledoit_wolf",
+                 risk_measure: str | None = None,
+                 w_prev: dict | None = None, max_turnover: float | None = None,
+                 max_assets: int | None = None, portfolio_value: float | None = None,
+                 views: dict | None = None, ticker_bounds: dict | None = None,
+                 transaction_cost_k: float = 0.0) -> PortfolioResult:
+        """单点优化：默认（不传扩展参数）严格走原 Markowitz 路径；传 mode 等扩展参数走优化器族。
 
         equity_symbols: 权益类标的列表（受 equity_cap 约束，近似为对每个权益标的
         加 weight ≤ equity_cap 约束——课程级简化，报告注明）。
         """
+        extended = any([
+            mode is not None, risk_model != "ledoit_wolf", risk_measure is not None,
+            w_prev is not None, max_turnover is not None, max_assets is not None,
+            portfolio_value is not None, views is not None, ticker_bounds is not None,
+            transaction_cost_k,
+        ])
+        if extended:
+            from backend.quant.optimizer_modes import optimize_portfolio
+
+            chosen_mode = mode or ("max_sharpe" if level in ("R4", "R5") else "min_volatility")
+            return optimize_portfolio(
+                prices, level, equity_cap, single_cap, mode=chosen_mode,
+                equity_symbols=equity_symbols, risk_model=risk_model, risk_measure=risk_measure,
+                w_prev=w_prev, max_turnover=max_turnover, max_assets=max_assets,
+                portfolio_value=portfolio_value, views=views, ticker_bounds=ticker_bounds,
+                transaction_cost_k=transaction_cost_k,
+            )
         from pypfopt import EfficientFrontier, expected_returns, risk_models
 
         _assert_prices(prices)
