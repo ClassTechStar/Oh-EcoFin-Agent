@@ -28,6 +28,30 @@ const built = computed(() => localFour.value
     })
   : null)
 
+function withThemeColors(opt: any, fg: string): any {
+  const copy = JSON.parse(JSON.stringify(opt || {}))
+  copy.textStyle = { color: fg }
+  copy.title = { ...(copy.title || {}), textStyle: { color: fg, fontSize: 13 } }
+  copy.legend = { ...(copy.legend || {}), textStyle: { color: fg } }
+  copy.xAxis = { ...(copy.xAxis || {}), axisLabel: { color: fg } }
+  copy.yAxis = { ...(copy.yAxis || {}), axisLabel: { color: fg }, nameTextStyle: { color: fg } }
+  if (copy.visualMap) copy.visualMap.textStyle = { color: fg }
+  return copy
+}
+
+const themed = computed(() => {
+  if (!built.value) return null
+  const fg = typeof document !== 'undefined' && document.body
+    ? (getComputedStyle(document.body).color || 'rgb(40, 40, 40)')
+    : 'rgb(40, 40, 40)'
+  return {
+    nav: withThemeColors(built.value.nav, fg),
+    underwater: withThemeColors(built.value.underwater, fg),
+    heatmap: withThemeColors(built.value.heatmap, fg),
+    riskReturn: withThemeColors(built.value.riskReturn, fg),
+  }
+})
+
 async function loadDemoFour(): Promise<void> {
   loading.value = true
   errorMsg.value = ''
@@ -77,18 +101,18 @@ onMounted(() => {
       · 动画 {{ built.animation ? '开' : '关' }}
     </p>
 
-    <div v-if="built" class="bf-grid">
+    <div v-if="built && themed" class="bf-grid">
       <div class="bf-cell" data-testid="four-nav">
-        <AnalysisChart :option="built.nav" :height="260" />
+        <AnalysisChart :option="themed.nav" :height="260" />
       </div>
       <div class="bf-cell" data-testid="four-underwater">
-        <AnalysisChart :option="built.underwater" :height="260" />
+        <AnalysisChart :option="themed.underwater" :height="260" />
       </div>
       <div class="bf-cell" data-testid="four-monthly">
-        <AnalysisChart :option="built.heatmap" :height="290" />
+        <AnalysisChart :option="themed.heatmap" :height="290" />
       </div>
       <div class="bf-cell" data-testid="four-risk-return">
-        <AnalysisChart :option="built.riskReturn" :height="290" />
+        <AnalysisChart :option="themed.riskReturn" :height="290" />
       </div>
     </div>
   </MdCard>

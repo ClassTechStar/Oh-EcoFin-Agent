@@ -279,6 +279,15 @@ class ReportsConfig(BaseSettings):
     chart_dpi: int = 150
     #: PPTX 单文件导出字节预算（超出即拒绝落盘并报 pptx_budget_exceeded，默认 5 MiB）
     pptx_max_bytes: int = 5242880
+    #: 合规场景开启：报告禁止买入评级等荐股词汇（默认 False 不改常规报告行为）
+    forbid_rating_terms: bool = False
+
+
+class ComplianceConfig(BaseSettings):
+    """合规审查场景开关（默认关闭；由 scenarios.apply_profile('compliance') 显式启用）。"""
+
+    mode: bool = False
+    descriptive_only: bool = False
 
 
 class AgentConfig(BaseSettings):
@@ -377,6 +386,7 @@ class Settings(BaseSettings):
     documents: DocumentsConfig = Field(default_factory=DocumentsConfig)
     analysis: AnalysisConfig = Field(default_factory=AnalysisConfig)
     reports: ReportsConfig = Field(default_factory=ReportsConfig)
+    compliance: ComplianceConfig = Field(default_factory=ComplianceConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
     audit: AuditConfig = Field(default_factory=AuditConfig)
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)

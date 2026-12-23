@@ -7,6 +7,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 
@@ -78,3 +80,73 @@ def test_runs_panel_and_chat_sources_components_coexist_contract():
 
     # ChatView 来源折叠块与报告 [n] 点验并存未被聚合改动破坏
     assert 'data-testid="chat-sources"' in chat_view and "<ReportView" in chat_view
+
+
+# ---------- R2-S8-T04 前端构建产物冒烟（index.html 引用/非空/路径安全/dist gzip 预算） ----------
+
+
+@pytest.fixture(scope="module")
+def built_dist() -> Path:
+    import shutil
+
+    dist = FRONTEND / "dist"
+    npm = shutil.which("npm") or "npm"
+    proc = subprocess.run([npm, "run", "build"], cwd=str(FRONTEND),
+                          capture_output=True, text=True, timeout=180,
+                          encoding="utf-8", errors="replace")
+    assert proc.returncode == 0, f"npm run build 失败: {proc.stderr[-800:]}"
+    assert (dist / "index.html").is_file(), "构建完成但 dist/index.html 不存在"
+    return dist
+
+
+def test_frontend_dist_smoke_index_refs_nonempty_and_safe(built_dist):
+    import re
+
+    dist = built_dist.resolve()
+    html = (dist / "index.html").read_text(encoding="utf-8")
+    refs = re.findall(r'(?:src|href)="([^"]+)"', html)
+    asset_refs = [r for r in refs if r.endswith((".js", ".css"))]
+    assert len(asset_refs) >= 2, f"index.html 至少应引用 JS 与 CSS 各一: {refs}"
+
+    for ref in asset_refs:
+        assert not ref.startswith(("http://", "https://", "//")), f"禁止外部 CDN 脚本/样式引用: {ref}"
+        assert ".." not in ref.split("/"), f"资源引用不得含 .. 路径段: {ref}"
+        target = (dist / ref.lstrip("/")).resolve()
+        assert target.is_relative_to(dist), f"资源引用逃逸 dist 目录: {ref}"
+        assert target.is_file() and target.stat().st_size > 50, f"引用资源缺失或为空: {ref}"
+
+    # 关键 chunk 非空且包含应用代码
+    js_files = sorted((dist / "assets").glob("index-*.js"))
+    css_files = sorted((dist / "assets").glob("index-*.css"))
+    assert js_files and css_files and all(p.stat().st_size > 10_000 for p in js_files)
+    assert all(p.stat().st_size > 1_000 for p in css_files)
+
+    # 无外泄 source map 与硬编码密钥样式字符串
+    assert list(dist.rglob("*.map")) == []
+    secret_pat = re.compile(r"sk-[A-Za-z0-9]{20,}")
+    for p in (dist / "assets").glob("*.js"):
+        assert not secret_pat.search(p.read_text(encoding="utf-8", errors="ignore")), f"疑似密钥泄漏: {p.name}"
+
+
+def test_frontend_dist_first_screen_gzip_budget_and_size_record(built_dist):
+    import gzip
+    import shutil
+
+    dist = built_dist
+    js_files = list((dist / "assets").glob("index-*.js"))
+    css_files = list((dist / "assets").glob("index-*.css"))
+    gz_exe = shutil.which("gzip")
+    if gz_exe:
+        js_gz = sum(len(subprocess.run([gz_exe, "-c", str(p)], capture_output=True, check=True).stdout)
+                    for p in js_files)
+        css_gz = sum(len(subprocess.run([gz_exe, "-c", str(p)], capture_output=True, check=True).stdout)
+                     for p in css_files)
+    else:
+        js_gz = sum(len(gzip.compress(p.read_bytes())) for p in js_files)
+        css_gz = sum(len(gzip.compress(p.read_bytes())) for p in css_files)
+    total_gz = js_gz + css_gz
+    assert total_gz < 307200, f"首屏 gzip 超出 300KB 预算: {total_gz} B"
+    # 构建产物静态目录预算：总量应在合理范围（不含 node_modules），且 index.html 体积正常
+    dist_total = sum(p.stat().st_size for p in dist.rglob("*") if p.is_file())
+    assert 0 < (dist / "index.html").stat().st_size < 20_000
+    assert dist_total < 30 * 1024 * 1024

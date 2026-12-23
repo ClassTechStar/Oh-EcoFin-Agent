@@ -1089,9 +1089,9 @@
       ],
       "security": "合规扫描在本地确定性执行；提示信息不回显超长攻击文本（截断）；不得因人工复核标志改变实盘双保险默认值。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "cf840090374d1fa545126ebb13ea86c97acfa729",
+      "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
       "id": "R2-S8-T02",
@@ -1128,9 +1128,9 @@
       ],
       "security": "SQL 参数化分页防注入与无限拉取；区间最大跨度限制防长回测 DoS；任何信号标记‘教学模拟，非交易指令’且不经 execution router。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "576b15c75c7a2d2bfd4cb574e4d57a8d4dff2a7f",
+      "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
       "id": "R2-S8-T03",
@@ -1178,9 +1178,9 @@
       ],
       "security": "python-pptx 是方案明确要求的依赖；导出文本写入 PPTX 纯文本框防公式注入，XLSX 原有公式注入防护不回归；报告文件路径仍在 reports.dir 内；matplotlib 临时文件安全清理（小批次避免宿主限制）。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
-      "commit": "",
-      "test_record": ""
+      "status": "completed",
+      "commit": "fe6f2453cf53c8337754740017fdf7e88679afbd",
+      "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
       "id": "R2-S8-T04",
@@ -1215,9 +1215,9 @@
       ],
       "security": "下载接口校验 report_id 格式防路径穿越；Content-Disposition 文件名白字符；导出 sha 计算以流式读取防大文件内存峰值。",
       "rollback": "未提交前按文件反向撤销本次补丁；已提交则用 git revert <本任务提交> 生成反向提交，数据库变更先备份临时库验证回滚脚本，禁止 git reset --hard 或触碰他人改动。",
-      "status": "pending",
+      "status": "completed",
       "commit": "",
-      "test_record": ""
+      "test_record": "docs/reports/round2-s8-tests.json"
     },
     {
       "id": "R2-S14-T01",

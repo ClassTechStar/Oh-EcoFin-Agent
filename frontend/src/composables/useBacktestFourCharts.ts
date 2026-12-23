@@ -73,7 +73,10 @@ export function buildFourChartOptions(raw: any, opts: FourBuildOpts = {}) {
       tooltip: {},
       xAxis: { type: 'category', data: months },
       yAxis: { type: 'category', data: years },
-      visualMap: { min: -Number(lim.toFixed(2)), max: Number(lim.toFixed(2)), calculable: true, orient: 'horizontal' },
+      visualMap: {
+        min: -Number(lim.toFixed(2)), max: Number(lim.toFixed(2)), calculable: true, orient: 'horizontal',
+        inRange: { color: ['#3c9b7b', '#8d94a3', '#d95f5f'] },
+      },
       series: [{ type: 'heatmap', name: '月收益率%', data: cells }],
     },
     riskReturn: {
