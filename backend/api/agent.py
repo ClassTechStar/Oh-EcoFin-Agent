@@ -24,6 +24,11 @@ from backend.engine.prompts import DISCLAIMER, PROMPT_VERSION
 from backend.engine.react import ChatTask
 from backend.memory.attribution import AttributionStore
 from backend.memory.reflections import history_block
+from backend.memory.retrieval import (
+    build_retrieval_context,
+    normalize_retrieval_mode,
+    validate_retrieval_top_k,
+)
 from backend.memory.summarize import (
     build_summary_prompt,
     estimate_tokens,
@@ -51,6 +56,9 @@ class ChatRequest(BaseModel):
     mode: str = Field("auto", description="auto|chat|debate|advisor")
     #: 逐步确认模式（方案 §6.1，默认关）：每轮工具结束后暂停，需显式点「继续」
     step_mode: bool = False
+    #: 检索三模式（第二轮 §9.2）：留空沿用 settings.memory.retrieval_mode
+    retrieval_mode: str | None = Field(None, max_length=20)
+    retrieval_top_k: int | None = Field(None, ge=1, le=20)
 
 
 class StepDecisionRequest(BaseModel):
@@ -283,6 +291,38 @@ def _persist_event(db, session_id: str):
     return fn
 
 
+def _validated_retrieval_params(req: ChatRequest, settings: Settings) -> tuple[str, int]:
+    try:
+        retrieval_mode = normalize_retrieval_mode(
+            req.retrieval_mode or settings.memory.retrieval_mode)
+        retrieval_top_k = validate_retrieval_top_k(
+            req.retrieval_top_k if req.retrieval_top_k is not None
+            else settings.memory.retrieval_top_k)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail={
+            "code": "invalid_retrieval_config", "message": str(e),
+            "hint": "retrieval_mode 可选 none/full_history/lexical_rag（别名 lexical），"
+                    "retrieval_top_k 为 1–20 整数"}) from e
+    return retrieval_mode, retrieval_top_k
+
+
+async def _build_chat_memory_block(ctx: AppContext, req: ChatRequest, settings: Settings,
+                                   *, mode: str, session_id: str) -> str:
+    """按检索模式生成记忆注入块：权威档案走 ReAct context，辩论保留同标的已验证教训块。"""
+    retrieval_mode, retrieval_top_k = _validated_retrieval_params(req, settings)
+    if mode == "debate":
+        symbol = _extract_symbol(req.message)
+        if not symbol or retrieval_mode == "none":
+            return ""
+        limit = 10 if retrieval_mode == "full_history" else retrieval_top_k
+        # 传 DecisionStore 而非 history 列表：仅注入同标的、已验证的 Lessons 教训
+        return history_block(ctx.decisions, symbol, limit=limit)
+    retrieval_ctx = await asyncio.to_thread(
+        build_retrieval_context, req.message, mode=retrieval_mode,
+        top_k=retrieval_top_k, db=ctx.db, session_id=session_id, settings=settings)
+    return retrieval_ctx["context_text"]
+
+
 def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
     """装配智能体域：不碰全局，只读取传入的依赖并返回路由表。"""
     router = APIRouter()
@@ -448,13 +488,8 @@ def wire_agent(ctx: AppContext, settings: Settings) -> RouteTable:
                 mode = "chat"
 
         history = ctx.sessions.messages(sid)[-40:]
-        history_block_text = ""
-        if mode == "debate":
-            symbol = _extract_symbol(req.message)
-            if symbol:
-                # 传 DecisionStore 而非 history 列表：可同时读取新归因表与旧反思，
-                # 仅注入同标的、已结算的教训（内部有条数与字符上限）。
-                history_block_text = history_block(ctx.decisions, symbol)
+        history_block_text = await _build_chat_memory_block(
+            ctx, req, settings, mode=mode, session_id=sid)
 
         rendered = await _maybe_summarize(history)
 

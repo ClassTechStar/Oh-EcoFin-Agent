@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **检索三模式与权威档案优先**：`memory.retrieval_mode`（`none | full_history | lexical_rag`，默认 `lexical_rag`、兼容 `lexical`）与 `retrieval_top_k`（默认 4）生效于聊天与辩论记忆注入；已保存用户档案/风险档位作为权威事实先附并打标，历史决策与跨会话对话标辅助/不可信且过滤换行与【】防伪造；提供 `scripts/retrieval_eval.py` 20 题离线自评。
+  默认：lexical_rag + top-4，none 模式不注入历史决策记忆但工具与权威档案仍可用；迁移：仅新增配置默认值与已有表只读检索，无数据迁移；回滚：设 `retrieval_mode: full_history` 或回退对应提交；平台：三端。
+
 - **证据账本状态机与降级链**：新增 `extraction_items`（pending/confirmed/rejected 与 text_layer/llm_json/ocr/manual 来源方法、置信度、确认人/时间），报告 extraction 块只认账本 confirmed（手工自报 status 不采信）；抽取支持文本层正则优先、LLM JSON 补充与可注入 OCR 可选兜底，预览页新增逐项确认/驳回/重开与字段修改重提。
   默认：新抽取项一律 pending，报告只引用 confirmed，OCR 默认关闭（low_end/Android 强制关闭）；迁移：自动幂等建表并把存量 candidate_points 的 approved 迁移为 confirmed（保留原表不覆盖已有账本状态）；回滚：执行对应提交 git revert，历史账本表保留不影响旧代码；平台：三端。
 

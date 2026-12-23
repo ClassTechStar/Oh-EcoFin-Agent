@@ -200,6 +200,10 @@ class MemoryConfig(BaseSettings):
     summarize_trigger_tokens: int = 20000
     summarize_trigger_rounds: int = 20
     keep_recent_rounds: int = 6
+    #: 检索模式（第二轮 §9.2）：none | full_history | lexical_rag（默认 lexical_rag，兼容 lexical 别名）
+    retrieval_mode: str = "lexical_rag"
+    #: lexical_rag 默认 top-k（1–20，默认 4）
+    retrieval_top_k: int = 4
 
 
 class CatalogConfig(BaseSettings):
@@ -364,6 +368,16 @@ class Settings(BaseSettings):
     # 冻结卡带目录与 tests/conftest.py / scripts/freeze_demo.py 同源（随仓库分发）
     cassette_dir: str = str(PROJECT_ROOT / "tests" / "cassettes_frozen")
     log_level: str = "INFO"
+
+    def __init__(self, **data):
+        super().__init__(**data)
+        # 第二轮 §9.2：检索模式别名归一、非法模式或越界 top_k 在配置构造阶段即拒绝
+        from backend.memory.retrieval import normalize_retrieval_mode, validate_retrieval_top_k
+
+        raw_mem = data.get("memory") if isinstance(data.get("memory"), dict) else {}
+        raw_top_k = raw_mem.get("retrieval_top_k", self.memory.retrieval_top_k)
+        self.memory.retrieval_mode = normalize_retrieval_mode(self.memory.retrieval_mode)
+        self.memory.retrieval_top_k = validate_retrieval_top_k(raw_top_k)
 
 
 def _deep_update(base: dict, override: dict) -> dict:
