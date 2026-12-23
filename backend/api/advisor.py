@@ -55,6 +55,9 @@ class AdvisorPortfolioRequest(BaseModel):
     portfolio_value: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
     debate_consensus: dict | list | None = None
     include_drift: bool = True
+    #: 四维规则基线指标（第二轮 §10）：传入后先算确定性基线，未显式给 debate_consensus 时自动转 BL 观点
+    rule_metrics: dict | None = None
+    rule_evidence_ids: dict | list | None = None
 
 
 class PortfolioReportRequest(AdvisorPortfolioRequest):
@@ -91,6 +94,18 @@ async def _advisor_assess(ctx: AppContext, req: AdvisorAssessRequest) -> dict:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
+def _baseline_consensus_for_portfolio(
+        req: AdvisorPortfolioRequest) -> tuple[dict | None, dict | list | None]:
+    from backend.engine.rule_baseline import baseline_portfolio_consensus
+
+    if not req.rule_metrics:
+        return None, req.debate_consensus
+    baselines, items = baseline_portfolio_consensus(
+        req.rule_metrics, req.symbols, req.rule_evidence_ids)
+    consensus = req.debate_consensus if req.debate_consensus is not None else items
+    return baselines, consensus
+
+
 async def _run_advisor_portfolio(ctx: AppContext, req: AdvisorPortfolioRequest) -> dict:
     try:
         params = PortfolioParams(symbols=req.symbols, level=req.level)
@@ -98,12 +113,13 @@ async def _run_advisor_portfolio(ctx: AppContext, req: AdvisorPortfolioRequest) 
         raise HTTPException(status_code=400, detail=str(e)) from e
     if ctx.advisor is None:
         raise HTTPException(status_code=503, detail="投顾服务未装配")
+    baselines, consensus = _baseline_consensus_for_portfolio(req)
     try:
         result = await ctx.advisor.portfolio_optimize(
             params.symbols, params.level, mode=req.mode, auto_select=req.auto_select,
             risk_model=req.risk_model, w_prev=req.w_prev, max_turnover=req.max_turnover,
             max_assets=req.max_assets, portfolio_value=req.portfolio_value,
-            debate_consensus=req.debate_consensus, include_drift=req.include_drift)
+            debate_consensus=consensus, include_drift=req.include_drift)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     if result.get("ok"):
@@ -114,7 +130,8 @@ async def _run_advisor_portfolio(ctx: AppContext, req: AdvisorPortfolioRequest) 
         result = {**result, "status": "attention",
                   "compliance_report": {"status": "attention", "violations": [],
                                         "disclaimer": DISCLAIMER}}
-    return {**result, "disclaimer": DISCLAIMER}
+    return {**result, "disclaimer": DISCLAIMER,
+            **({"rule_baselines": baselines} if baselines else {})}
 
 
 def register_portfolio_report_routes(router: APIRouter, ctx: AppContext) -> None:

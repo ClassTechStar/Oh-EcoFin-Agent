@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **四维规则基线→AI 复核与共识转 BL 观点**：新增 `rule_baseline.py` 确定性基本面/技术/行业/事件规则基线（每维分数可追溯到指标值、分档依据与证据 ID），基线先行再交模型复核补充；无密钥完整返回基线并标 `ai_review.executed=false`（needs your API key），AI 失败降级保留基线且不覆盖数字；四 Agent 协调共识与辩论共识可转 BL `P/Q/Ω` 供 `/api/advisor/portfolio`（新增可选 `rule_metrics`）与辩论/委员会链路使用。
+  默认：不传 rule_metrics 时辩论与组合行为不变，AI 仅文本复核不改权重或下单；迁移：无数据迁移与接口路由新增；回滚：不传新参数或回退对应提交；平台：三端。
+
 - **trace_id 贯穿与 ACP 消息信封**：一次 `/api/chat` 生成（或合法透传 `X-Trace-ID`）统一 `trace_id`，贯穿 `agent_runs`、`tool_calls`、ACP 消息 `agent_messages`（`hash=sha256(canonical core)`，`payload_ref` 仅存脱敏哈希/内部引用）、报告 spec 与审计 metadata；新增只读 `GET /api/traces/{trace_id}` 聚合导出（限条数、logmask 脱敏），运行记录面板默认按 trace 分组并支持导出单 trace JSON。
   默认：无头自动生成 trace_id，非法 X-Trace-ID 拒绝 400，路由新增只读导出接口；迁移：幂等为 agent_runs/tool_calls/reports/audit_events 增加 trace_id 列与新表 agent_messages，无手工数据迁移；回滚：回退对应提交即可，新增列保留不影响旧代码；平台：三端。
 

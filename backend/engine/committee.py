@@ -52,6 +52,26 @@ def _canonical(payload: object) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
 
 
+def attach_baseline_consensus(audit: dict, *, metrics: dict | None = None,
+                              baseline: dict | None = None, evidence_ids=None,
+                              symbols: list[str] | None = None) -> dict:
+    """把确定性规则基线、四 Agent 共识与 BL P/Q/Ω 附加到委员会审计视图（不改原审计键）。"""
+    from backend.engine.rule_baseline import (
+        compute_rule_baseline,
+        consensus_to_bl_views,
+        four_agent_consensus,
+    )
+
+    sym_list = [str(s) for s in (symbols or [])]
+    b = baseline or compute_rule_baseline(metrics or {}, evidence_ids,
+                                          symbol=sym_list[0] if sym_list else "")
+    consensus = four_agent_consensus(b, symbol=b.get("symbol") or (sym_list[0] if sym_list else ""))
+    pool = sym_list or ([b["symbol"]] if b.get("symbol") else [])
+    bl_views = consensus_to_bl_views(consensus, pool, origin="rule_baseline")
+    return {**dict(audit or {}), "rule_baseline": b,
+            "four_agent_consensus": consensus, "bl_views": bl_views}
+
+
 @dataclass(frozen=True)
 class ContextSnapshot:
     """不可变上下文：一次辩论的全部输入（事实集 + 时点 + 用户问题）。"""
