@@ -1,0 +1,164 @@
+{
+  "executed": true,
+  "reason": "对仓内固化的公开沪深300指数 10 年真实日线（SHA256 已核验）离线执行双均线参数网格 walk-forward、PSR/DSR 与 bootstrap 95% CI；非合成数据、未调用任何 LLM",
+  "symbol": "000300",
+  "name": "沪深300",
+  "strategy": "dual_ma",
+  "data_source": {
+    "source_provider": "腾讯证券公开行情接口（web.ifzq.gtimg.cn）",
+    "rows": 2428,
+    "first_date": "2016-12-23",
+    "last_date": "2026-12-23",
+    "sha256": "a334acc84436a51ad9057bc518cc0d201d13f6d36d8f1c721572986cbef67bf0"
+  },
+  "max_folds": 4,
+  "n_folds": 4,
+  "purge_bars": 5,
+  "embargo_bars": 5,
+  "n_trials": 8,
+  "n_trials_scope": "每折样本外参数选择的真实网格配置数；trial Sharpe 方差取真实网格截面方差",
+  "psr": 0.7314,
+  "dsr": 0.3495,
+  "oos_sharpe_ci": [
+    -2.239,
+    3.283
+  ],
+  "avg_decay": 0.875,
+  "sharpe_significance": {
+    "executed": true,
+    "reason": "基于已执行样本外收益序列与真实试验次数计算 PSR/DSR（离线统计，非预测）",
+    "n_obs": 504,
+    "n_trials": 8,
+    "sr_periodic": 0.028059,
+    "sr_annual": 0.4383,
+    "skew": -1.26606,
+    "kurt": 23.768702,
+    "psr": 0.7314,
+    "dsr": 0.3495,
+    "sr_variance_periodic": 0.0009784684,
+    "variance_source": "empirical_cross_trial_variance（真实网格试验 Sharpe 截面方差）"
+  },
+  "folds": [
+    {
+      "fold_id": 0,
+      "best_params": {
+        "fast": 20,
+        "slow": 60
+      },
+      "is_sharpe": 0.642,
+      "oos_sharpe": -1.062,
+      "oos_sharpe_ci": [
+        -4.047,
+        1.468
+      ],
+      "decay": -1.654,
+      "oos_return": -0.0491,
+      "psr": 0.2299,
+      "dsr": 0.1084,
+      "n_trials": 8
+    },
+    {
+      "fold_id": 1,
+      "best_params": {
+        "fast": 10,
+        "slow": 60
+      },
+      "is_sharpe": 0.659,
+      "oos_sharpe": -0.75,
+      "oos_sharpe_ci": [
+        -2.809,
+        2.554
+      ],
+      "decay": -1.138,
+      "oos_return": -0.0476,
+      "psr": 0.2732,
+      "dsr": 0.1808,
+      "n_trials": 8
+    },
+    {
+      "fold_id": 2,
+      "best_params": {
+        "fast": 10,
+        "slow": 60
+      },
+      "is_sharpe": 0.437,
+      "oos_sharpe": 1.988,
+      "oos_sharpe_ci": [
+        -0.662,
+        4.797
+      ],
+      "decay": 4.549,
+      "oos_return": 0.1526,
+      "psr": 0.9189,
+      "dsr": 0.8128,
+      "n_trials": 8
+    },
+    {
+      "fold_id": 3,
+      "best_params": {
+        "fast": 10,
+        "slow": 60
+      },
+      "is_sharpe": 0.652,
+      "oos_sharpe": 1.137,
+      "oos_sharpe_ci": [
+        -1.437,
+        4.314
+      ],
+      "decay": 1.744,
+      "oos_return": 0.0449,
+      "psr": 0.7886,
+      "dsr": 0.6597,
+      "n_trials": 8
+    }
+  ],
+  "cpcv_benchmark_distribution": {
+    "mode": "identity_baseline_no_model",
+    "n_groups": 6,
+    "n_test_groups": 2,
+    "n_paths": 5,
+    "sharpe_distribution": {
+      "mean": 0.186261,
+      "median": 0.186261,
+      "std": 0.0,
+      "min": 0.186261,
+      "p05": 0.186261,
+      "p95": 0.186261,
+      "max": 0.186261
+    },
+    "p05_sharpe": 0.186261,
+    "scope_note": "对沪深300指数自身日收益的 CPCV 无模型重采样分布（identity_baseline_no_model），不是择时策略绩效，仅展示组合式路径离散度。"
+  },
+  "results_table": [
+    {
+      "metric": "样本外 PSR（日收益周期域）",
+      "executed": true,
+      "value": 0.7314
+    },
+    {
+      "metric": "样本外 DSR（去泡沫概率）",
+      "executed": true,
+      "value": 0.3495
+    },
+    {
+      "metric": "DSR 真实 n_trials（参数网格配置数）",
+      "executed": true,
+      "value": 8
+    },
+    {
+      "metric": "OOS Sharpe bootstrap 95% CI 下界",
+      "executed": true,
+      "value": -2.239
+    },
+    {
+      "metric": "OOS Sharpe bootstrap 95% CI 上界",
+      "executed": true,
+      "value": 3.283
+    },
+    {
+      "metric": "IS→OOS 平均衰减率",
+      "executed": true,
+      "value": 0.875
+    }
+  ]
+}

@@ -586,19 +586,19 @@ S2 阶段（演示数据）可独立启动。
 - 方案：§6.1–§6.5、§17 | 验收：前端 input 触发重算且未保存不落库（DB 行数/哈希前后一致）；投顾页四项护栏信息可见且 XSS 输入按文本渲染；旧 API 用例全过；模块新增代码覆盖率≥基线且整体覆盖率≥83.12135665%；S1 全量 pytest 通过率 100% 并留存命令/耗时/用例数/覆盖率 JSON。
 
 #### R2-S2-T01 实现 PurgedKFold/PurgedGroupKFold/WalkForwardSplit 与 embargo
-- 状态：☐ 待执行 | 优先级：P0 | 预估：8h | 依赖：R2-S1-T03
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
 - 方案：§7 | 验收：test_purged.py ≥10 金样（目标≥16）覆盖重叠标签剔除、embargo 后缓冲不越界、不前向误删、time/rows/fraction 单位、多标的组不交叉泄漏、滚动窗训练只在测试前、train/test 索引无交集且为原始行位置、非法参数报错；sklearn.clone/get_params 兼容。
 
 #### R2-S2-T02 实现 PSR/DSR 解析公式与 CPCV 路径重建
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S2-T01
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
 - 方案：§7 | 验收：test_sharpe_stats.py 用解析公式独立复算/特殊值（n_trials=1 等价基准0、sr 越大概率越高、kurt 增大 PSR 下降、概率∈[0,1]）对拍；CPCV 测试验证组合数 C(N,K)、重建路径数 K/N*C(N,K)=C(N-1,K-1)、每路径每时间组恰好一次且时间有序、所有 (组合,组) 段恰用一次、p5 分位正确。
 
 #### R2-S2-T03 接入 walk-forward purge/embargo/DSR 与 meta.json executed 协议
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S2-T02
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
 - 方案：§7、§5 原则⑤ | 验收：qrun/回测评估与 walk_forward 输出含 DSR、PSR 与真实 n_trials；默认 purge=标签窗口、embargo=5 生效且首尾折无越界；meta.json 通过防混淆校验且每条/每配置离线结果 executed=true 并附 reason，未调模型的指标显式 executed=false；原 walkforward 既有断言全部通过。
 
 #### R2-S2-T04 落地公开时序金样、S2 文档/SKILL 初稿与模块门禁
-- 状态：☐ 待执行 | 优先级：P0 | 预估：6h | 依赖：R2-S2-T03
+- 状态：☑ 已完成（测试记录：docs/reports/round2-s2-tests.json）
 - 方案：§7、§2.2#10-11,#15 | 验收：公开金样 CSV 与 SHA256/行数/日期跨度≥9.5年校验通过，金样结果 JSON 含 executed=true、reason、PSR、DSR、CI、n_trials、embargo_bars 且重跑数值一致；common-mistakes 恰好覆盖指定 8 条；SKILL 含 evaluation_times 与 splitter 选择；S2 全量 pytest 100% 通过、覆盖率≥基线。
 
 #### R2-S3-T01 实现优化器族、风险模型选项、6 类风险口径与组合诊断

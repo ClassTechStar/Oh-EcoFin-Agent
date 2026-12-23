@@ -1,0 +1,47 @@
+{
+  "symbol": "000300",
+  "name": "沪深300",
+  "tencent_code": "sh000300",
+  "asset_type": "index_daily",
+  "adjust": "none（指数点位；接口 qfq 参数对指数不产生影响）",
+  "source_provider": "腾讯证券公开行情接口（web.ifzq.gtimg.cn）",
+  "endpoint": "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
+  "source_urls": [
+    "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000300%2Cday%2C2016-12-23%2C2019-06-30%2C640%2Cqfq",
+    "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000300%2Cday%2C2019-07-01%2C2021-12-31%2C640%2Cqfq",
+    "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000300%2Cday%2C2022-01-01%2C2024-06-30%2C640%2Cqfq",
+    "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000300%2Cday%2C2024-07-01%2C2026-12-23%2C640%2Cqfq"
+  ],
+  "windows": [
+    [
+      "2016-12-23",
+      "2019-06-30"
+    ],
+    [
+      "2019-07-01",
+      "2021-12-31"
+    ],
+    [
+      "2022-01-01",
+      "2024-06-30"
+    ],
+    [
+      "2024-07-01",
+      "2026-12-23"
+    ]
+  ],
+  "fetched_at": "2026-12-23T17:09:43+08:00",
+  "rows": 2428,
+  "first_date": "2016-12-23",
+  "last_date": "2026-12-23",
+  "sha256": "a334acc84436a51ad9057bc518cc0d201d13f6d36d8f1c721572986cbef67bf0",
+  "columns": [
+    "date",
+    "open",
+    "close",
+    "high",
+    "low",
+    "volume"
+  ],
+  "usage_and_license_note": "公开指数日频行情，仅用于课堂教学研究与离线复现；数据版权归原数据提供方，随仓库固化的快照不实时更新。"
+}

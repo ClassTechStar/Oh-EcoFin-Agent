@@ -162,7 +162,7 @@ def walk_forward(df: pd.DataFrame, symbol: str, max_folds: int = 4, *,
     ci_hi = round(sum(r.oos_sharpe_ci[1] for r in results) / len(results), 3)
     return {
         "ok": True, "symbol": symbol,
-        "folds": [r.__dict__ for r in results],
+        "folds": [{**r.__dict__, "oos_sharpe_ci": list(r.oos_sharpe_ci)} for r in results],
         "avg_decay": round(avg_decay, 3), "n_folds": len(results),
         "oos_sharpe_ci": [ci_lo, ci_hi],
         "psr": pooled["psr"], "dsr": pooled["dsr"],
