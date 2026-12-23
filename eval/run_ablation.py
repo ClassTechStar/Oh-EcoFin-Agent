@@ -32,7 +32,14 @@ from backend.config import Settings
 from backend.engine.events import SessionStream
 from backend.engine.gateway import LLMResult, ToolCall
 from backend.engine.react import ChatTask
-from eval.metrics import TaskResult, aggregate, numeric_support_rate, render_markdown, tool_recall
+from eval.metrics import (
+    TaskResult,
+    aggregate,
+    build_eval_execution_metadata,
+    numeric_support_rate,
+    render_markdown,
+    tool_recall,
+)
 
 TASKS_FILE = Path(__file__).resolve().parent / "tasks.json"
 
@@ -372,16 +379,19 @@ async def main() -> None:
         for r in results:
             f.write(json.dumps({**r.__dict__, "mode": mode},
                                ensure_ascii=False, default=str) + "\n")
+    config_names = [c.strip() for c in args.configs.split(",")]
     meta = {
         "mode": mode,
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "configs": [c.strip() for c in args.configs.split(",")],
+        "configs": config_names,
         "repeat": args.repeat,
         "seed": args.seed,
         "tasks": len(all_tasks),
         "results": len(results),
         "note": ("mock：确定性模拟网关，仅验证管线（路由/指标/落盘），不代表模型真实表现"
                  if args.mock else "real：真实模型调用结果"),
+        **build_eval_execution_metadata(
+            mode=mode, configs=config_names, rows=[r.__dict__ for r in results]),
     }
     (out_dir / "meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")

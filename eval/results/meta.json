@@ -16,6 +16,56 @@
   "protocol_version": "1.0.0",
   "deterministic_metrics": {
     "protocol_version": "1.0.0",
-    "note": "由 eval.metrics.deterministic_metrics 生成；LLM 评判仅在宿主执行"
-  }
+    "tasks": 100,
+    "accuracy": 1.0,
+    "citation_coverage": null,
+    "cost_cents_total": 0,
+    "avg_cost_cents": 0.0,
+    "avg_rounds": 0.0,
+    "null_rate": null,
+    "high_grade_source_ratio": null,
+    "llm_judge": "host_only_not_in_ci",
+    "executed": true,
+    "reason": "已落盘运行记录已离线计算 deterministic_metrics（确定性指标已执行）"
+  },
+  "executed": true,
+  "reason": "由仓内已落盘执行记录离线计算确定性指标并生成执行标签（本轮未重放真实 LLM 调用）",
+  "n_trials": 5,
+  "embargo_bars": 5,
+  "n_trials_meaning": "消融比较的策略配置数（len(configs)）；总重复运行次数见 total_runs/results",
+  "total_runs": 100,
+  "items": [
+    {
+      "config": "A",
+      "executed": true,
+      "reason": "该配置对应离线记录已读取并完成确定性指标计算（非宣称重放模型）"
+    },
+    {
+      "config": "B",
+      "executed": true,
+      "reason": "该配置对应离线记录已读取并完成确定性指标计算（非宣称重放模型）"
+    },
+    {
+      "config": "C",
+      "executed": true,
+      "reason": "该配置对应离线记录已读取并完成确定性指标计算（非宣称重放模型）"
+    },
+    {
+      "config": "D",
+      "executed": true,
+      "reason": "该配置对应离线记录已读取并完成确定性指标计算（非宣称重放模型）"
+    },
+    {
+      "config": "E",
+      "executed": true,
+      "reason": "该配置对应离线记录已读取并完成确定性指标计算（非宣称重放模型）"
+    }
+  ],
+  "not_executed_items": [
+    {
+      "name": "llm_judge_and_real_model_quality",
+      "executed": false,
+      "reason": "implemented, NOT executed — needs your API key（mock 网关未调用真实模型评判）"
+    }
+  ]
 }

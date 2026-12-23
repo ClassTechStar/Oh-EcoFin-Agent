@@ -20,6 +20,9 @@ import math
 from statistics import NormalDist
 
 import numpy as np
+import pandas as pd
+
+MIN_STATS_OBS = 20
 
 EULER_MASCHERONI = 0.5772156649015329
 TRADING_DAYS = 244
@@ -122,3 +125,53 @@ def deflated_sharpe(sr: float, n: int, n_trials: int, skew: float = 0.0, kurt: f
     benchmark = expected_max_sharpe(int(n_trials), sr_variance, sr_ref=_finite("sr", sr),
                                     skew=skew, kurt=kurt, n=int(n))
     return probabilistic_sharpe(sr, n, skew, kurt, sr_benchmark=benchmark)
+
+
+def summarize_sharpe_significance(returns, n_trials: int, *,
+                                  trial_sharpes=None,
+                                  periods_per_year: int = TRADING_DAYS) -> dict:
+    """统一供 walk-forward / qrun / 金样调用的 PSR/DSR 汇总（周期域计算）。
+
+    - `trial_sharpes` 必须与 `returns` **同频率**（如日收益时传日频试验 Sharpe）；
+      未传时退化为抽样方差近似并在 `variance_source` 明示；
+    - 偏度用样本偏度，峰度把 pandas 超额峰度 `.kurt()` +3 还原为 Pearson 峰度；
+    - 样本 <20 或标准差为 0 时显式走边界规则返回 0 并写明 reason（不伪造 1.0 显著性）。
+    """
+    if int(n_trials) != n_trials or int(n_trials) < 1:
+        raise ValueError("n_trials 必须为 ≥1 的整数（真实试验次数）")
+    r = np.asarray(returns, dtype=float)
+    r = r[np.isfinite(r)]
+    n_obs = len(r)
+    s = pd.Series(r, dtype=float)
+    skew = float(s.skew()) if n_obs >= 3 and math.isfinite(float(s.skew() or 0)) else 0.0
+    kurt = (float(s.kurt()) + 3.0) if n_obs >= 4 and math.isfinite(float(s.kurt() or 0)) else 3.0
+    t_arr = np.asarray(list(trial_sharpes), dtype=float) if trial_sharpes is not None else np.array([])
+    t_arr = t_arr[np.isfinite(t_arr)]
+    var_periodic: float | None = None
+    variance_source = "sampling_variance_fallback（未提供试验截面方差）"
+    if len(t_arr) >= 2:
+        var_periodic = max(0.0, float(np.var(t_arr, ddof=1)))
+        variance_source = "empirical_cross_trial_variance（真实网格试验 Sharpe 截面方差）"
+    sr_p = sr_from_returns(r)
+    std_zero = bool(n_obs and float(np.std(r)) == 0.0)
+    if n_obs < MIN_STATS_OBS or std_zero:
+        return {
+            "executed": True,
+            "reason": f"有效观测 {n_obs}（或零波动）低于统计阈值 {MIN_STATS_OBS}，PSR/DSR 按边界规则记 0",
+            "n_obs": n_obs, "n_trials": int(n_trials), "sr_periodic": round(sr_p, 6),
+            "sr_annual": round(periodic_to_annual_sr(sr_p, periods_per_year), 4),
+            "skew": round(skew, 6), "kurt": round(kurt, 6), "psr": 0.0, "dsr": 0.0,
+            "sr_variance_periodic": var_periodic, "variance_source": variance_source,
+        }
+    psr_val = probabilistic_sharpe(sr_p, n_obs, skew, kurt)
+    dsr_val = deflated_sharpe(sr_p, n_obs, int(n_trials), skew, kurt, sr_variance=var_periodic)
+    return {
+        "executed": True,
+        "reason": "基于已执行样本外收益序列与真实试验次数计算 PSR/DSR（离线统计，非预测）",
+        "n_obs": n_obs, "n_trials": int(n_trials), "sr_periodic": round(sr_p, 6),
+        "sr_annual": round(periodic_to_annual_sr(sr_p, periods_per_year), 4),
+        "skew": round(skew, 6), "kurt": round(kurt, 6),
+        "psr": round(psr_val, 4), "dsr": round(dsr_val, 4),
+        "sr_variance_periodic": (round(var_periodic, 10) if var_periodic is not None else None),
+        "variance_source": variance_source,
+    }
