@@ -14,6 +14,9 @@
 
 ## 未发布
 
+- **技能提示词演化与 diff 审阅治理**：`skills/ohecofin/prompts/v1.md`（baseline）与 `v2_candidate.md`（candidate）带 YAML frontmatter 与不可删安全红线，`eval_cases.json` 30 条离线金样；`scripts/eval_skills.py` 输出准确率/引用覆盖率/估算 token 成本 JSON+Markdown 对照表与 unified diff（`--check` 可复现）；`scripts/manage_skill.py` 默认只生成审阅包，激活须 `--approve --reviewer --diff-sha256` 三重一致并过安全红线门禁，支持 `--rollback VERSION` 历史回滚。
+  默认：active.json 初始指向 v1，评测与审阅均不自动合并候选，拒绝行为与通过均写审计；迁移：仅新增技能提示词、索引与评测产物文件，无数据库变更；回滚：`python scripts/manage_skill.py --rollback v1` 或回退对应提交；平台：三端。
+
 - **三层记忆来源标签与 Python hooks**：新增 `LayeredMemory`（session 只追加且摘要前后不变、active 按 token 预算裁剪并标 `session/memory/tool` 来源、跨会话 memory 只读注入带只读视图）、`pack_with_source` 与 `HookRegistry`（`on_tool_before/on_tool_after/on_run_end` 三个 callable 钩子时机，只读深冻结参数并过滤凭据键，禁止字符串 import 路径，钩子异常/超时隔离并记审计）。
   默认：钩子默认空注册表不改变行为，发给模型的消息剥离内部标签保持 OpenAI 兼容；迁移：无数据迁移与新增接口；回滚：不传 hooks 或回退对应提交；平台：三端。
 
