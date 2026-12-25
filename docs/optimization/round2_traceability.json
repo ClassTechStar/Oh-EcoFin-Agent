@@ -1,0 +1,2891 @@
+{
+  "source_document": "Oh-EcoFin-Agent-深度优化方案第二轮.md",
+  "source_sha256": "c152c7871c990823c8b2779294785444bb5fa65eba1728a77e61cae174fa5ea2",
+  "baseline_commit": "eb2ae77",
+  "summary": {
+    "reference_rows_total": 142,
+    "reference_dispositions": {
+      "implemented_task": 127,
+      "preserved_existing": 1,
+      "excluded_by_spec": 14
+    },
+    "patterns_total": 16,
+    "gaps_total": 14,
+    "normative_total": 76,
+    "tasks_total": 38,
+    "total_estimate_h": 253,
+    "unmapped_actionable": 0
+  },
+  "reference_items": [
+    {
+      "id": "REF-2.1#1",
+      "source_ref": "2.1#1",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "A",
+      "title": "**容量分公式**：应急金月数（≤6 月封顶）×45 + 盈余率（≤50% 封顶）×35 + 投入比（≤25% 封顶）×20，三段分档 Limited/Resilient/Strong 各配一句建议",
+      "spec_landing": "S1 `capacity.py` 纯函数 + ≥12 金样",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#2",
+      "source_ref": "2.1#2",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "A",
+      "title": "**封顶规则**：容量 Limited 且意愿非保守 → 强制保守；容量 Resilient 且意愿激进 → 降到 Moderate，并附理由句",
+      "spec_landing": "S1 投顾链第三道闸",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T01",
+        "R2-S1-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#3",
+      "source_ref": "2.1#3",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "A",
+      "title": "**阈值再校准**：旧切点无依据，Beta 随机作答下 82.5% 落「Moderate」；新分带用 Beta(2.5,2.5) 参考人群 n=20000、seed=42、三分位，并写进 `risk_bands.json`",
+      "spec_landing": "S1 `risk_bands.json` + `calibrate_bands.py`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#4",
+      "source_ref": "2.1#4",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "A",
+      "title": "**「已实现已执行 / 已实现未执行」标签**：离线检索指标「implemented AND executed — real numbers」，LLM 相关指标「implemented, NOT executed — needs your API key」",
+      "spec_landing": "S2 `meta.json` 加 `executed: true/false` + `reason`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#5",
+      "source_ref": "2.1#5",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "A",
+      "title": "**证据账本**：工资单/对账单抽取值带「confirmed / pending」状态，每值记来源与抽取方法",
+      "spec_landing": "S4 `extraction_items` 表",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#6",
+      "source_ref": "2.1#6",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "B",
+      "title": "**抽取降级链**：PDF 文本层 → 视觉模型 → Tesseract 兜底",
+      "spec_landing": "S4 `extraction_method` 字段，OCR 作可选",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#7",
+      "source_ref": "2.1#7",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "A",
+      "title": "**检索三模式**：`no_memory` / `full_history` / `lexical_rag`，权威事实（已保存档案）先附并打标签，历史对话只作辅助，默认只取 top-4",
+      "spec_landing": "S4 检索模式 + `retrieval_eval.py`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#8",
+      "source_ref": "2.1#8",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "A",
+      "title": "**档案是权威**：`build_profile_context` 先放权威事实并显式打标",
+      "spec_landing": "S4",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#9",
+      "source_ref": "2.1#9",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "B",
+      "title": "**流式事件契约**：`sources` / `tool_start` / `tool_result` / `delta` / `done(final, latency, tokens)`，前端显示正在跑哪个计算、答案背后来源",
+      "spec_landing": "S4 每条回答附 `sources` 事件",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#10",
+      "source_ref": "2.1#10",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "B",
+      "title": "**实时重算**：Profile 页改收入/支出/储蓄，容量、护栏、建议随键更新，未按保存不落库",
+      "spec_landing": "S1 投顾页「边填边算」",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#11",
+      "source_ref": "2.1#11",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "A",
+      "title": "**一条设计铁律**：LLM 只决定调用哪个确定性工具并解释结果，计算引擎独立可测",
+      "spec_landing": "写进 README 铁律旁注",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#12",
+      "source_ref": "2.1#12",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "B",
+      "title": "**检索模式自评**：`retrieval_eval.py` 对三种模式做离线对比",
+      "spec_landing": "S4",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.1#13",
+      "source_ref": "2.1#13",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "C",
+      "title": "**多语言 + 语音输入**（Tamil/Malayalam/Kannada/English）",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级明确不做：方案标 C 且写明三端已中文、多语言非本轮目标。"
+    },
+    {
+      "id": "REF-2.1#14",
+      "source_ref": "2.1#14",
+      "section": "2.1 InvestRight —— 把风险意愿与承受能力分开",
+      "grade": "B",
+      "title": "**研究成果包**：`results_package/`（原始终端表、图表、原始数据）",
+      "spec_landing": "§14 `eval/results/package/`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#1",
+      "source_ref": "2.2#1",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "A",
+      "title": "**purge + embargo**：测试集前后按时间/行数/比例剔掉与标签窗口重叠的样本",
+      "spec_landing": "S2 `purged.py`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#2",
+      "source_ref": "2.2#2",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "B",
+      "title": "**CPCV 回测路径重建**：组合式 purged CV 产出多条回测路径，用路径分布报 Sharpe",
+      "spec_landing": "S2 `cpcv_paths()`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#3",
+      "source_ref": "2.2#3",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "A",
+      "title": "**PSR / DSR**：概率夏普与「多试了几次」修正后的去泡沫夏普",
+      "spec_landing": "S2 `deflated_sharpe()`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#4",
+      "source_ref": "2.2#4",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "A",
+      "title": "**sklearn splitter 协议**：`PurgedKFold` / `PurgedGroupKFold` / `WalkForwardSplit` 遵循 `.split()` 协议",
+      "spec_landing": "S2 暴露 `.split(X, y, groups)`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#5",
+      "source_ref": "2.2#5",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "A",
+      "title": "**给 AI 代理用的 skill**：`skills/purgedcv/SKILL.md` 写明「何时需要 / 怎么构造 evaluation_times / 选哪个 splitter」",
+      "spec_landing": "§14 `skills/ohecofin/SKILL.md`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T04",
+        "R2-S14-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#6",
+      "source_ref": "2.2#6",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "A",
+      "title": "**`llms.txt` / `llms-full.txt`**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#7",
+      "source_ref": "2.2#7",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "A",
+      "title": "**AGENTS.md 门禁清单**：ruff/black/mypy/pytest/mkdocs --strict/**prose_gate** 全过才 PR",
+      "spec_landing": "§14 `tools/prose_gate.py`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01",
+        "R2-S14-T04"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#8",
+      "source_ref": "2.2#8",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "B",
+      "title": "**公开 API 被 `test_public_api.py` 钉住**：加/改名必须同步 `docs/api*.md` 与 README 表",
+      "spec_landing": "§14 API 钉子测试",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#9",
+      "source_ref": "2.2#9",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "A",
+      "title": "**文档代码块可执行**：quickstart/choosing-a-splitter/common-mistakes/SKILL 的 Python 块由 e2e 在新进程里跑",
+      "spec_landing": "§14 docs e2e",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#10",
+      "source_ref": "2.2#10",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "A",
+      "title": "**`common-mistakes.md` 单独成页**",
+      "spec_landing": "§14「常见错误」页",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T04"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#11",
+      "source_ref": "2.2#11",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "B",
+      "title": "**`choosing-a-splitter.md`**：按数据形态选 splitter 的决策树",
+      "spec_landing": "S2 文档",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T04"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#12",
+      "source_ref": "2.2#12",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "B",
+      "title": "**工具链**：`competitor_benchmark.py`、`microbench.py`、`sync_citation.py`、`release.py`",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#13",
+      "source_ref": "2.2#13",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "B",
+      "title": "**`paper/` 研究产物目录，声明「不随库改动编辑」**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#14",
+      "source_ref": "2.2#14",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "B",
+      "title": "**CI 双工作流（ci + docs）+ codecov + CodeFactor**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T04"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#15",
+      "source_ref": "2.2#15",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "A",
+      "title": "**示例跑真实数据**（ICU 死亡率、涡扇 RUL、降雨、电力），声明「worked end to end」",
+      "spec_landing": "S2 加一个公开时序金样",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T04"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.2#16",
+      "source_ref": "2.2#16",
+      "section": "2.2 purgedcv —— 诚实的时间序列交叉验证",
+      "grade": "B",
+      "title": "**plugin marketplace 一行安装**：`/plugin install purgedcv --marketplace ...`",
+      "spec_landing": "§14 `marketplace.json`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#1",
+      "source_ref": "2.3#1",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "—",
+      "title": "**你已用其 EF + Ledoit-Wolf**，并把「禁手写协方差」写进注释——这是对的",
+      "spec_landing": "保持",
+      "disposition": "preserved_existing",
+      "tasks": [
+        "R2-S3-T01"
+      ],
+      "note": "保持现有 pypfopt EF + Ledoit-Wolf 与禁手写协方差断言，既有 test_portfolio_compliance.py 与新增 AST/接口测试守护。"
+    },
+    {
+      "id": "REF-2.3#2",
+      "source_ref": "2.3#2",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "A",
+      "title": "**HRP**：`HRPOptimizer` 用层次聚类做风险平价，小样本更稳",
+      "spec_landing": "S3 `mode=\"hrp\"`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#3",
+      "source_ref": "2.3#3",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "A",
+      "title": "**Black-Litterman**：把「观点」转成配置——你的多空辩论天然是观点来源",
+      "spec_landing": "S3 BL：多空共识 → Q/P/omega",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S3-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#4",
+      "source_ref": "2.3#4",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "B",
+      "title": "**离散配置**：`DiscreteAllocation` 把连续权重落到整手/整份",
+      "spec_landing": "S3 `--integer` 开关",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S3-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#5",
+      "source_ref": "2.3#5",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "B",
+      "title": "**有效前沿 plotting**：`plot_efficient_frontier`、`plot_weights`",
+      "spec_landing": "S3 复用其 spec 结构",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S3-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#6",
+      "source_ref": "2.3#6",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "B",
+      "title": "**objective functions 可组合**（`L2_reg`、`transaction_cost`、`sharpe`、`quadratic_utility`）",
+      "spec_landing": "S3 交易成本目标",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#7",
+      "source_ref": "2.3#7",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "A",
+      "title": "**`efficient_frontier/` 分文件**：`efficient_frontier.py` + `efficient_semivariance.py`（半方差/CVaR）+ `efficient_cdar.py`",
+      "spec_landing": "S3 `mode=\"cvar\"`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#8",
+      "source_ref": "2.3#8",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "B",
+      "title": "**cookbook 五本按序编号**（1 风险收益模型 → 2 均值方差 → 3 进阶 → 4 BL → 5 HRP）",
+      "spec_landing": "S8 「投顾五步」页",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#9",
+      "source_ref": "2.3#9",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "B",
+      "title": "**风险模型族**：样本协方差、Ledoit-Wolf、Oracle Approximating Shrinkage、指数加权、Covariance Shrinkage、`min_determinant`（GO Ledoit-Wolf 2020）、`CVR`（Gerber 等）",
+      "spec_landing": "S3 选项",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#10",
+      "source_ref": "2.3#10",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "B",
+      "title": "**约束写法可读**：`ef.add_constraint(lambda w: w[\"AAPL\"] <= 0.1)`",
+      "spec_landing": "S3 改为按代码",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#11",
+      "source_ref": "2.3#11",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "C",
+      "title": "**`cla.py` CLA**（临界线算法）",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级明确不做：方案写明 CLA 收益有限、现有 EF 已覆盖。"
+    },
+    {
+      "id": "REF-2.3#12",
+      "source_ref": "2.3#12",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "B",
+      "title": "**tests/ 覆盖每个优化器**",
+      "spec_landing": "S3 每 mode ≥3 金样",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#13",
+      "source_ref": "2.3#13",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "B",
+      "title": "**readthedocs + RELEASE Notes**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.3#14",
+      "source_ref": "2.3#14",
+      "section": "2.3 PyPortfolioOpt —— 一把剪刀之外的组合优化器族",
+      "grade": "B",
+      "title": "**「scikit-learn 式：extensive yet extensible」** 的库设计取向",
+      "spec_landing": "设计取向写进 ARCHITECTURE",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.4#1",
+      "source_ref": "2.4#1",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "B",
+      "title": "**28 种凸风险测度**（含 CVaR、EVaR、CDaR、EDaR、ULD、Kelly 对数均值）",
+      "spec_landing": "S3 风险测度枚举（教学只开 6 种）",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.4#2",
+      "source_ref": "2.4#2",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "B",
+      "title": "**风险平价 24 种测度** + **HERC**（层次等风险贡献）+ **NCO**（嵌套聚类优化）",
+      "spec_landing": "S3 `mode=\"herc\"` 可选",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.4#3",
+      "source_ref": "2.4#3",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "A",
+      "title": "**换手与跟踪误差约束**：`w ≈ w_prev ± ε`、相对基准偏离上限",
+      "spec_landing": "S3 `max_turnover`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S3-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.4#4",
+      "source_ref": "2.4#4",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "A",
+      "title": "**最大资产数 / 有效资产数约束**",
+      "spec_landing": "S3 `max_assets`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S3-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.4#5",
+      "source_ref": "2.4#5",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "C",
+      "title": "**整数约束族**：基数（最多 N 只）、互斥、联合投资",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级且 §5 明确不学：Riskfolio 复杂整数约束族不进课堂；仅保留 §8 要求的 max_assets/整手离散。"
+    },
+    {
+      "id": "REF-2.4#6",
+      "source_ref": "2.4#6",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "B",
+      "title": "**风险贡献不等式约束**（按资产类别/风险因子）",
+      "spec_landing": "S3 风险贡献视图",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S3-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.4#7",
+      "source_ref": "2.4#7",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "B",
+      "title": "**24 种测度的有效前沿工具**",
+      "spec_landing": "S3 CVaR 前沿",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S8-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.4#8",
+      "source_ref": "2.4#8",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "B",
+      "title": "**观点（views）构造器**：资产/类别/线性风险测度/尾部风险测度",
+      "spec_landing": "S3 BL 观点生成",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.4#9",
+      "source_ref": "2.4#9",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "C",
+      "title": "**基于图的资产约束**",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级明确不做：方案写明基于图的资产约束课堂不必。"
+    },
+    {
+      "id": "REF-2.4#10",
+      "source_ref": "2.4#10",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "B",
+      "title": "**Jupyter 与 Excel 报告工具**",
+      "spec_landing": "S3 报告加权重饼图",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T02",
+        "R2-S8-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.4#11",
+      "source_ref": "2.4#11",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "B",
+      "title": "**基于协_dependence 的资产聚类**",
+      "spec_landing": "S3 HRP 前置",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.4#12",
+      "source_ref": "2.4#12",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "B",
+      "title": "**CHANGELOG.rst / AUTHORS.rst 规范**",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S0-T01"
+      ],
+      "note": "B 级改造借鉴：沿用项目既有 CHANGELOG.md（Markdown 四要素门禁）与 CONTRIBUTING.md 规范，不另建 RST 双轨文件。"
+    },
+    {
+      "id": "REF-2.4#13",
+      "source_ref": "2.4#13",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "B",
+      "title": "**`continuous_integration/` 独立目录**",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T04"
+      ],
+      "note": "B 级改造借鉴：沿用项目已确立的 .github/workflows/ 独立 CI 目录约定，不新增 continuous_integration/ 平行目录；S14 增 docs.yml。"
+    },
+    {
+      "id": "REF-2.4#14",
+      "source_ref": "2.4#14",
+      "section": "2.4 Riskfolio-Lib —— 约束与风险测度的全集",
+      "grade": "A",
+      "title": "**风险测度教学价值**：不同测度下「最优」组合差异巨大，是最佳的反「优化器黑箱」教材",
+      "spec_landing": "S8 课堂演示",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T03",
+        "R2-S8-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.5#1",
+      "source_ref": "2.5#1",
+      "section": "2.5 AlphaEngine —— 规则基线 + AI 复核与消息链留痕",
+      "grade": "A",
+      "title": "**每个专业 Agent 先生成可审计规则结果，启用真实模型后再由模型复核和补充**",
+      "spec_landing": "S5 规则基线→AI 复核",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.5#2",
+      "source_ref": "2.5#2",
+      "section": "2.5 AlphaEngine —— 规则基线 + AI 复核与消息链留痕",
+      "grade": "A",
+      "title": "**`trace_id` 串联 request/result 消息**，便于查看协作过程",
+      "spec_landing": "S5 统一 `trace_id`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.5#3",
+      "source_ref": "2.5#3",
+      "section": "2.5 AlphaEngine —— 规则基线 + AI 复核与消息链留痕",
+      "grade": "B",
+      "title": "**ACP 风格消息**在专业 Agent 间传上下文",
+      "spec_landing": "S5 消息信封",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.5#4",
+      "source_ref": "2.5#4",
+      "section": "2.5 AlphaEngine —— 规则基线 + AI 复核与消息链留痕",
+      "grade": "A",
+      "title": "**ComplianceAgent 输出**：适当性说明、风险披露、执行护栏、**人工复核触发标志**",
+      "spec_landing": "S8 `needs_human_review`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.5#5",
+      "source_ref": "2.5#5",
+      "section": "2.5 AlphaEngine —— 规则基线 + AI 复核与消息链留痕",
+      "grade": "B",
+      "title": "**Agent 分工表**（风险/配置/行情/收益/合规/总结）",
+      "spec_landing": "S5 文档",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T02",
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.5#6",
+      "source_ref": "2.5#6",
+      "section": "2.5 AlphaEngine —— 规则基线 + AI 复核与消息链留痕",
+      "grade": "A",
+      "title": "**免责声明置顶且具体**（持牌、适当性、审计留痕、授权行情、本地监管）",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.5#7",
+      "source_ref": "2.5#7",
+      "section": "2.5 AlphaEngine —— 规则基线 + AI 复核与消息链留痕",
+      "grade": "A",
+      "title": "**可编辑架构图 `.mmd`** 入库",
+      "spec_landing": "§14 `docs/architecture.mmd`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.5#8",
+      "source_ref": "2.5#8",
+      "section": "2.5 AlphaEngine —— 规则基线 + AI 复核与消息链留痕",
+      "grade": "B",
+      "title": "**`tests/test_ai_collaboration.py`** 专测协作链",
+      "spec_landing": "S5 协作链测试",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T05"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.5#9",
+      "source_ref": "2.5#9",
+      "section": "2.5 AlphaEngine —— 规则基线 + AI 复核与消息链留痕",
+      "grade": "B",
+      "title": "**`test_frontend.py`** 前端冒烟",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T04"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.5#10",
+      "source_ref": "2.5#10",
+      "section": "2.5 AlphaEngine —— 规则基线 + AI 复核与消息链留痕",
+      "grade": "A",
+      "title": "**「规则基线」让无密钥也能出完整结果**",
+      "spec_landing": "S5",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.6#1",
+      "source_ref": "2.6#1",
+      "section": "2.6 multi-agent-robo-advisor —— 五档画像与合规四项",
+      "grade": "B",
+      "title": "**五档 R2–R5 策略模板**：加权综合风险得分映射到档位，每档切换标的池/仓位/因子权重",
+      "spec_landing": "S1 档位附模板",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T02",
+        "R2-S1-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.6#2",
+      "source_ref": "2.6#2",
+      "section": "2.6 multi-agent-robo-advisor —— 五档画像与合规四项",
+      "grade": "—",
+      "title": "**合规四项**：适当性、行业集中度、收益表述、数据免责声明——你 `compliance.py:15` 已注明参考",
+      "spec_landing": "S8 补齐收益表述扫描",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.6#3",
+      "source_ref": "2.6#3",
+      "section": "2.6 multi-agent-robo-advisor —— 五档画像与合规四项",
+      "grade": "B",
+      "title": "**四 Agent 共识可解释**：基本面/技术/行业/事件各出信号，协调 Agent 输出共识",
+      "spec_landing": "S5",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.6#4",
+      "source_ref": "2.6#4",
+      "section": "2.6 multi-agent-robo-advisor —— 五档画像与合规四项",
+      "grade": "B",
+      "title": "**标的评分追溯到四维因子**",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.6#5",
+      "source_ref": "2.6#5",
+      "section": "2.6 multi-agent-robo-advisor —— 五档画像与合规四项",
+      "grade": "A",
+      "title": "**行情适配器断网降级**：接口不可用时保留本地演示数据",
+      "spec_landing": "S7 数据源降级表",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.6#6",
+      "source_ref": "2.6#6",
+      "section": "2.6 multi-agent-robo-advisor —— 五档画像与合规四项",
+      "grade": "A",
+      "title": "**回测可视化四件**：净值对比、区间回撤、月度收益、风险收益拆解",
+      "spec_landing": "S8",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.6#7",
+      "source_ref": "2.6#7",
+      "section": "2.6 multi-agent-robo-advisor —— 五档画像与合规四项",
+      "grade": "B",
+      "title": "**CI 健康检查**",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T04"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.6#8",
+      "source_ref": "2.6#8",
+      "section": "2.6 multi-agent-robo-advisor —— 五档画像与合规四项",
+      "grade": "C",
+      "title": "**零依赖 Node 原生 HTTP**",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级明确不做：方案写明已有 FastAPI，不改零依赖 Node 原生 HTTP。"
+    },
+    {
+      "id": "REF-2.6#9",
+      "source_ref": "2.6#9",
+      "section": "2.6 multi-agent-robo-advisor —— 五档画像与合规四项",
+      "grade": "B",
+      "title": "**`resume-bullets.md`** 简历要点随库",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.6#10",
+      "source_ref": "2.6#10",
+      "section": "2.6 multi-agent-robo-advisor —— 五档画像与合规四项",
+      "grade": "B",
+      "title": "**Mermaid 架构图入 README**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.7#1",
+      "source_ref": "2.7#1",
+      "section": "2.7 quantlab —— 三管线融合与 IC 衰减",
+      "grade": "A",
+      "title": "**IC 衰减分析**：各信号在 T+1 ~ T+10 的 IC 衰减曲线",
+      "spec_landing": "S6 `ic_decay()`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.7#2",
+      "source_ref": "2.7#2",
+      "section": "2.7 quantlab —— 三管线融合与 IC 衰减",
+      "grade": "B",
+      "title": "**不确定性惩罚**：Kronos 多采样方差大的票降权",
+      "spec_landing": "S6 多模型方差降权",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.7#3",
+      "source_ref": "2.7#3",
+      "section": "2.7 quantlab —— 三管线融合与 IC 衰减",
+      "grade": "B",
+      "title": "**T+1 开盘价成交判定**",
+      "spec_landing": "核对成交价口径",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.7#4",
+      "source_ref": "2.7#4",
+      "section": "2.7 quantlab —— 三管线融合与 IC 衰减",
+      "grade": "B",
+      "title": "**三级风控**",
+      "spec_landing": "S6 风控表",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.7#5",
+      "source_ref": "2.7#5",
+      "section": "2.7 quantlab —— 三管线融合与 IC 衰减",
+      "grade": "B",
+      "title": "**三管线并存且互补**（Alpha158+LightGBM / Kronos / RD-Agent）",
+      "spec_landing": "S6 多策略并排",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.7#6",
+      "source_ref": "2.7#6",
+      "section": "2.7 quantlab —— 三管线融合与 IC 衰减",
+      "grade": "A",
+      "title": "**`DESIGN.md` + `DETAIL_DESIGN.md` + `CLAUDE.md` 三层文档**",
+      "spec_landing": "§14 `docs/DESIGN.md`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.7#7",
+      "source_ref": "2.7#7",
+      "section": "2.7 quantlab —— 三管线融合与 IC 衰减",
+      "grade": "B",
+      "title": "**架构图 HTML 预览**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.7#8",
+      "source_ref": "2.7#8",
+      "section": "2.7 quantlab —— 三管线融合与 IC 衰减",
+      "grade": "A",
+      "title": "**「Production Model-A Performance」如实标注**",
+      "spec_landing": "S2",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T03",
+        "R2-S14-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.7#9",
+      "source_ref": "2.7#9",
+      "section": "2.7 quantlab —— 三管线融合与 IC 衰减",
+      "grade": "C",
+      "title": "**滚动微调冻结主干只调末两层**",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级明确不做：课堂不训练深度模型主干/末层微调。"
+    },
+    {
+      "id": "REF-2.7#10",
+      "source_ref": "2.7#10",
+      "section": "2.7 quantlab —— 三管线融合与 IC 衰减",
+      "grade": "B",
+      "title": "**交易日历推算 T+1~T+5**",
+      "spec_landing": "S6",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.8#1",
+      "source_ref": "2.8#1",
+      "section": "2.8 microsoft/qlib —— qrun 工作流与数据健康",
+      "grade": "A",
+      "title": "**`qrun`：一份 YAML 跑完 dataset → model → backtest → evaluation**",
+      "spec_landing": "S6 `workflow.yaml`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.8#2",
+      "source_ref": "2.8#2",
+      "section": "2.8 microsoft/qlib —— qrun 工作流与数据健康",
+      "grade": "A",
+      "title": "**Alpha158 因子集 + LightGBM 基准 YAML**",
+      "spec_landing": "S6 因子表",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.8#3",
+      "source_ref": "2.8#3",
+      "section": "2.8 microsoft/qlib —— qrun 工作流与数据健康",
+      "grade": "A",
+      "title": "**`check_data_health.py`**：缺失数、价量跳变阈值可配",
+      "spec_landing": "S6 `check_data_health`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.8#4",
+      "source_ref": "2.8#4",
+      "section": "2.8 microsoft/qlib —— qrun 工作流与数据健康",
+      "grade": "B",
+      "title": "**模型动物园**（多个模型同数据可比）",
+      "spec_landing": "S6",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.8#5",
+      "source_ref": "2.8#5",
+      "section": "2.8 microsoft/qlib —— qrun 工作流与数据健康",
+      "grade": "B",
+      "title": "**「Adapting to Market Dynamics」动态基准**",
+      "spec_landing": "S2",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.8#6",
+      "source_ref": "2.8#6",
+      "section": "2.8 microsoft/qlib —— qrun 工作流与数据健康",
+      "grade": "C",
+      "title": "**RL for order execution**",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级明确不做：RL 订单执行训练不引入。"
+    },
+    {
+      "id": "REF-2.8#7",
+      "source_ref": "2.8#7",
+      "section": "2.8 microsoft/qlib —— qrun 工作流与数据健康",
+      "grade": "C",
+      "title": "**RD-Agent 自动化研发**",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级且 §5 明确不学：RD-Agent 自动化研发课堂不引入。"
+    },
+    {
+      "id": "REF-2.8#8",
+      "source_ref": "2.8#8",
+      "section": "2.8 microsoft/qlib —— qrun 工作流与数据健康",
+      "grade": "B",
+      "title": "**Docker 镜像与数据服务器性能**",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S15-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.8#9",
+      "source_ref": "2.8#9",
+      "section": "2.8 microsoft/qlib —— qrun 工作流与数据健康",
+      "grade": "B",
+      "title": "**结果输出为一张指标表**（risk/mean/std/annualized_return/excess_return）",
+      "spec_landing": "S8",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.8#10",
+      "source_ref": "2.8#10",
+      "section": "2.8 microsoft/qlib —— qrun 工作流与数据健康",
+      "grade": "B",
+      "title": "**每日数据自动更新脚本**",
+      "spec_landing": "S7",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.8#11",
+      "source_ref": "2.8#11",
+      "section": "2.8 microsoft/qlib —— qrun 工作流与数据健康",
+      "grade": "B",
+      "title": "**SECURITY.md + CHANGES.rst**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.9#1",
+      "source_ref": "2.9#1",
+      "section": "2.9 FinRL —— 训练 / 交易 / 测试三分离",
+      "grade": "B",
+      "title": "**train / trade / test 三脚本分离**",
+      "spec_landing": "S6 `workflow` 三阶段",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.9#2",
+      "source_ref": "2.9#2",
+      "section": "2.9 FinRL —— 训练 / 交易 / 测试三分离",
+      "grade": "B",
+      "title": "**教程按步编号**（Step 1 克隆 → Step 2 虚拟环境 → …）",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.9#3",
+      "source_ref": "2.9#3",
+      "section": "2.9 FinRL —— 训练 / 交易 / 测试三分离",
+      "grade": "B",
+      "title": "**公开教程年份化**（Stock Trading 2026 Tutorial）",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.9#4",
+      "source_ref": "2.9#4",
+      "section": "2.9 FinRL —— 训练 / 交易 / 测试三分离",
+      "grade": "B",
+      "title": "**Papers 列表（Publications）**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.9#5",
+      "source_ref": "2.9#5",
+      "section": "2.9 FinRL —— 训练 / 交易 / 测试三分离",
+      "grade": "B",
+      "title": "**FinRL-X 与 FinRL 差异表**",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.9#6",
+      "source_ref": "2.9#6",
+      "section": "2.9 FinRL —— 训练 / 交易 / 测试三分离",
+      "grade": "C",
+      "title": "**环境抽象**（gym 风格）",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级明确不做：gym 环境抽象服务于 DRL，本轮不做。"
+    },
+    {
+      "id": "REF-2.9#7",
+      "source_ref": "2.9#7",
+      "section": "2.9 FinRL —— 训练 / 交易 / 测试三分离",
+      "grade": "C",
+      "title": "**DRL 本身**",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级且 §5 明确不学：FinRL DRL 训练不进课堂主线（保留延伸链接说明）。"
+    },
+    {
+      "id": "REF-2.9#8",
+      "source_ref": "2.9#8",
+      "section": "2.9 FinRL —— 训练 / 交易 / 测试三分离",
+      "grade": "B",
+      "title": "**config / config_tickers 分离**",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.9#9",
+      "source_ref": "2.9#9",
+      "section": "2.9 FinRL —— 训练 / 交易 / 测试三分离",
+      "grade": "C",
+      "title": "**`unit_tests/` 与 `tests/` 并存**",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级明确不做：沿用项目既有 tests/ 目录，不建并存 unit_tests/。"
+    },
+    {
+      "id": "REF-2.9#10",
+      "source_ref": "2.9#10",
+      "section": "2.9 FinRL —— 训练 / 交易 / 测试三分离",
+      "grade": "B",
+      "title": "**支持多数据源表**",
+      "spec_landing": "S7",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.10#1",
+      "source_ref": "2.10#1",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "A",
+      "title": "**五层框架图**：数据源 → 数据工程 → LLM → 任务 → 应用",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.10#2",
+      "source_ref": "2.10#2",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "B",
+      "title": "**Forecaster 输入契约**：ticker + 预测日 + 回看周数 + 是否附最新基本面",
+      "spec_landing": "S7「周度演示」卡",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.10#3",
+      "source_ref": "2.10#3",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "A",
+      "title": "**市场差异明说**：Forecaster 训练于美股，A 股需换数据与微调",
+      "spec_landing": "README 边界",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.10#4",
+      "source_ref": "2.10#4",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "B",
+      "title": "**情绪基准**（Financial Sentiment SOTA 表）",
+      "spec_landing": "S7 情绪小基准",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.10#5",
+      "source_ref": "2.10#5",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "C",
+      "title": "**FinGPT-Benchmark：指令微调范式**",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级且 §5 明确不学：FinGPT 指令微调/LoRA 不引入。"
+    },
+    {
+      "id": "REF-2.10#6",
+      "source_ref": "2.10#6",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "C",
+      "title": "**RLHF 与个人风险偏好**的论点",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级明确不做：RLHF 训练不引入，个人风险偏好用问卷+容量护栏处理（S1）。"
+    },
+    {
+      "id": "REF-2.10#7",
+      "source_ref": "2.10#7",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "B",
+      "title": "**社区 MCP 数据工具清单**",
+      "spec_landing": "S7 MCP 目录",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.10#8",
+      "source_ref": "2.10#8",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "B",
+      "title": "**Use_Cases.md / FAQ.md / SETUP.md 独立文档**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.10#9",
+      "source_ref": "2.10#9",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "B",
+      "title": "**Notebook 教程分 Beginner 版**",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.10#10",
+      "source_ref": "2.10#10",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "B",
+      "title": "**「数据时效性」论点支持自动数据管线**",
+      "spec_landing": "S7",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.10#11",
+      "source_ref": "2.10#11",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "B",
+      "title": "**Cloud LLM Providers 表**",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.10#12",
+      "source_ref": "2.10#12",
+      "section": "2.10 FinGPT —— 五层框架与情绪基准",
+      "grade": "B",
+      "title": "**Open-Source Base Model 表**",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#1",
+      "source_ref": "2.11#1",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "B",
+      "title": "**三层上下文/记忆**：不可变会话史、活跃上下文、跨会话记忆；可组合裁剪 + 自动/手动压缩",
+      "spec_landing": "S5 记忆分层",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#2",
+      "source_ref": "2.11#2",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "A",
+      "title": "**原生兼容 `AGENTS.md` 工作区指令**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#3",
+      "source_ref": "2.11#3",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "B",
+      "title": "**可脚本化 hooks + cron**",
+      "spec_landing": "S5 hooks",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#4",
+      "source_ref": "2.11#4",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "B",
+      "title": "**分层权限审批 + 凭据静态加密**",
+      "spec_landing": "对齐",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#5",
+      "source_ref": "2.11#5",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "B",
+      "title": "**MCP 启动故障隔离**",
+      "spec_landing": "S7",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#6",
+      "source_ref": "2.11#6",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "A",
+      "title": "**技能治理：更新前 diff 审阅、版本回滚**",
+      "spec_landing": "§14 skills",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T04",
+        "R2-S14-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#7",
+      "source_ref": "2.11#7",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "B",
+      "title": "**Skill Evolution：从执行痕迹/自动评测/反思迭代技能，在验证集上比较候选**",
+      "spec_landing": "S5 技能演化小闭环",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T04"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#8",
+      "source_ref": "2.11#8",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "B",
+      "title": "**复用社区插件格式（Claude Code/Codex/OpenClaw）**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#9",
+      "source_ref": "2.11#9",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "B",
+      "title": "**ACP / A2A 协议**",
+      "spec_landing": "S5",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#10",
+      "source_ref": "2.11#10",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "B",
+      "title": "**DocResearch 报告导出 MD → HTML/PDF/PPTX/DOCX**",
+      "spec_landing": "S8 PPTX",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#11",
+      "source_ref": "2.11#11",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "A",
+      "title": "**`ms-agent-skills/` 目录**",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#12",
+      "source_ref": "2.11#12",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "B",
+      "title": "**projects/ 独立子项目**（DeepResearch、FinResearch）",
+      "spec_landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.11#13",
+      "source_ref": "2.11#13",
+      "section": "2.11 ms-agent —— harness 分层记忆与技能演化",
+      "grade": "B",
+      "title": "**DeepResearch Bench 排名如实写**",
+      "spec_landing": "S2",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.12#1",
+      "source_ref": "2.12#1",
+      "section": "2.12 robo-advisor-system —— 问卷到推荐两策略",
+      "grade": "B",
+      "title": "**注册即测评**：账号后直接进入风险评估",
+      "spec_landing": "S8",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.12#2",
+      "source_ref": "2.12#2",
+      "section": "2.12 robo-advisor-system —— 问卷到推荐两策略",
+      "grade": "B",
+      "title": "**按风险偏好推荐两条最优策略 + 可输金额与回测区间**",
+      "spec_landing": "S8 策略推荐卡",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.12#3",
+      "source_ref": "2.12#3",
+      "section": "2.12 robo-advisor-system —— 问卷到推荐两策略",
+      "grade": "B",
+      "title": "**消息中心推送交易信号**（含历史）",
+      "spec_landing": "S8 通知",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.12#4",
+      "source_ref": "2.12#4",
+      "section": "2.12 robo-advisor-system —— 问卷到推荐两策略",
+      "grade": "B",
+      "title": "**回测指标汇总**：年化、波动、最大回撤、夏普",
+      "spec_landing": "S8",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.12#5",
+      "source_ref": "2.12#5",
+      "section": "2.12 robo-advisor-system —— 问卷到推荐两策略",
+      "grade": "B",
+      "title": "**本地数据库每日更新**",
+      "spec_landing": "S7",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.12#6",
+      "source_ref": "2.12#6",
+      "section": "2.12 robo-advisor-system —— 问卷到推荐两策略",
+      "grade": "A",
+      "title": "**诚实声明「缺数据库文件无法运行」**",
+      "spec_landing": "—",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "REF-2.12#7",
+      "source_ref": "2.12#7",
+      "section": "2.12 robo-advisor-system —— 问卷到推荐两策略",
+      "grade": "C",
+      "title": "**PyQt5 桌面 UI**",
+      "spec_landing": "—",
+      "disposition": "excluded_by_spec",
+      "tasks": [],
+      "note": "C 级且 §5 明确不学：已有 pywebview/Capacitor/浏览器三端，不引入 PyQt5。"
+    },
+    {
+      "id": "REF-2.12#8",
+      "source_ref": "2.12#8",
+      "section": "2.12 robo-advisor-system —— 问卷到推荐两策略",
+      "grade": "B",
+      "title": "**多策略（多因子/风格轮动/CTA）**",
+      "spec_landing": "S6",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ],
+      "note": ""
+    }
+  ],
+  "patterns": [
+    {
+      "id": "P01",
+      "title": "意愿 ≠ 容量",
+      "landing": "S1",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T01",
+        "R2-S1-T03"
+      ]
+    },
+    {
+      "id": "P02",
+      "title": "阈值要有方法论",
+      "landing": "S1",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T02"
+      ]
+    },
+    {
+      "id": "P03",
+      "title": "「已执行」标签",
+      "landing": "S2",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T03"
+      ]
+    },
+    {
+      "id": "P04",
+      "title": "时序 CV 要 purge",
+      "landing": "S2",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T01",
+        "R2-S2-T02"
+      ]
+    },
+    {
+      "id": "P05",
+      "title": "优化器是一族",
+      "landing": "S3",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01"
+      ]
+    },
+    {
+      "id": "P06",
+      "title": "换手约束",
+      "landing": "S3",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S3-T02"
+      ]
+    },
+    {
+      "id": "P07",
+      "title": "规则基线 → AI 复核",
+      "landing": "S5",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T02"
+      ]
+    },
+    {
+      "id": "P08",
+      "title": "trace 贯穿",
+      "landing": "S5",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T01"
+      ]
+    },
+    {
+      "id": "P09",
+      "title": "断网降级",
+      "landing": "S7",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T02"
+      ]
+    },
+    {
+      "id": "P10",
+      "title": "IC 衰减",
+      "landing": "S6",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ]
+    },
+    {
+      "id": "P11",
+      "title": "方差降权",
+      "landing": "S6",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ]
+    },
+    {
+      "id": "P12",
+      "title": "一份 YAML 跑全流程",
+      "landing": "S6",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T03"
+      ]
+    },
+    {
+      "id": "P13",
+      "title": "数据健康检查",
+      "landing": "S6",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T03"
+      ]
+    },
+    {
+      "id": "P14",
+      "title": "分层框架图",
+      "landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02"
+      ]
+    },
+    {
+      "id": "P15",
+      "title": "技能可 diff 可回滚",
+      "landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T04",
+        "R2-S14-T03"
+      ]
+    },
+    {
+      "id": "P16",
+      "title": "skill + llms.txt",
+      "landing": "§14",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01",
+        "R2-S14-T03"
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "G1",
+      "title": "意愿与容量揉成一个分数，无封顶",
+      "spec_evidence": "`tools/advisor.py:17-63` 五题同权累加；`capacity` 仅命中限流器",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T01",
+        "R2-S1-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "G2",
+      "title": "分档阈值无方法论、无校准记录",
+      "spec_evidence": "`compliance.map_score_to_level`；无 `risk_bands.json`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "G3",
+      "title": "walk-forward 无 purge/embargo，无 PSR/DSR",
+      "spec_evidence": "`walkforward.py:1-8,57-75`（bootstrap CI 有）",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T01",
+        "R2-S2-T02",
+        "R2-S2-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "G4",
+      "title": "优化器仅 max_sharpe / min_volatility，无换手/数量约束",
+      "spec_evidence": "`portfolio.py:51-78`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S3-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "G5",
+      "title": "抽取块无 pending/confirmed、无来源方法",
+      "spec_evidence": "`extraction/` 有 approve，无状态字段",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "G6",
+      "title": "记忆注入无模式开关与排序上限",
+      "spec_evidence": "`memory/`；无 `retrieval_eval`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "G7",
+      "title": "无 `trace_id`（有 `run_id`）",
+      "spec_evidence": "`rg trace_id` 0 处",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "G8",
+      "title": "投研链无「规则基线先行」",
+      "spec_evidence": "多空辩论由模型主导",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "G9",
+      "title": "单期 IC，无衰减曲线与方差降权",
+      "spec_evidence": "`quant/` 无 `ic_decay`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ],
+      "note": "G9 实码 factors.py 已有 1/5/10/20/60 离散 IC 衰减，本轮在 research_metrics.py 补连续 T+1..T+10、半衰期与曲线图，旧签名不动。"
+    },
+    {
+      "id": "G10",
+      "title": "无 `check_data_health`、无 workflow YAML",
+      "spec_evidence": "快照 manifest 有",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "G11",
+      "title": "回测图缺水下曲线/月度热力图",
+      "spec_evidence": "`frontend/src` 仅 `profile.drawdown` 字段",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "G12",
+      "title": "合规缺收益表述扫描与人工复核标志",
+      "spec_evidence": "`compliance.py:15,106-118`",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T01"
+      ],
+      "note": "G12 实码已存在初版 check_return_promise，本轮做正则增强与 needs_human_review。"
+    },
+    {
+      "id": "G13",
+      "title": "无 AGENTS.md / llms.txt / skills / paper / 架构图",
+      "spec_evidence": "根目录",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01",
+        "R2-S14-T02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "G14",
+      "title": "报告导出无 PPTX",
+      "spec_evidence": "M5 HTML/Word/Excel",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T03"
+      ],
+      "note": ""
+    }
+  ],
+  "normative_items": [
+    {
+      "id": "N001",
+      "source_ref": "§5 保持不动",
+      "title": "工具取数、[n] 证据、缺证据阻断、实盘双保险、国产模型/数据源、ReAct、证据闸、DEMO 零密钥不变",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S15-T01",
+        "R2-S15-T03"
+      ]
+    },
+    {
+      "id": "N002",
+      "source_ref": "§5 不学",
+      "title": "DRL/LoRA/Riskfolio复杂整数约束族/RD-Agent/PyQt 不进课堂主线并在文档写明",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T02",
+        "R2-S14-T04"
+      ]
+    },
+    {
+      "id": "N003",
+      "source_ref": "§5 原则①",
+      "title": "新公式进常量区并注明来源",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T01",
+        "R2-S2-T02",
+        "R2-S6-T02"
+      ]
+    },
+    {
+      "id": "N004",
+      "source_ref": "§5 原则②",
+      "title": "新模块先有 pytest 可跑金样",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S0-T02",
+        "R2-S15-T03"
+      ]
+    },
+    {
+      "id": "N005",
+      "source_ref": "§5 原则③",
+      "title": "DEMO 模式不新增联网依赖",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T02",
+        "R2-S7-T01",
+        "R2-S15-T01"
+      ]
+    },
+    {
+      "id": "N006",
+      "source_ref": "§5 原则④",
+      "title": "教学可见优先于模型更强",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T03",
+        "R2-S8-T03",
+        "R2-S14-T02"
+      ]
+    },
+    {
+      "id": "N007",
+      "source_ref": "§5 原则⑤",
+      "title": "所有评测数字标 executed 真假",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T03",
+        "R2-S14-T03"
+      ]
+    },
+    {
+      "id": "N008",
+      "source_ref": "§6.1",
+      "title": "capacity.py 纯函数公式与 <40/<70/≥70 分带 guidance",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T01"
+      ]
+    },
+    {
+      "id": "N009",
+      "source_ref": "§6.1",
+      "title": "应急资金移出意愿分并补收入/支出/计划投入，可选不填 unknown 不封顶标注未评估",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T01",
+        "R2-S1-T03"
+      ]
+    },
+    {
+      "id": "N010",
+      "source_ref": "§6.1",
+      "title": "test_capacity.py ≥12 金样覆盖指定边界与拒绝用例",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T01"
+      ]
+    },
+    {
+      "id": "N011",
+      "source_ref": "§6.2",
+      "title": "calibrate_bands.py Beta(2.5,2.5) n=20000 seed=42 三分位，risk_bands.json 字段与旧切点对比",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T02"
+      ]
+    },
+    {
+      "id": "N012",
+      "source_ref": "§6.2",
+      "title": "投顾页显示档位/容量档/护栏改写/理由且 input 边填边算未保存不落库",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T03"
+      ]
+    },
+    {
+      "id": "N013",
+      "source_ref": "§6.5",
+      "title": "R2–R5 模板标的池/单票/股债现区间/优化器集合作为 S3 输入",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T02",
+        "R2-S3-T02"
+      ]
+    },
+    {
+      "id": "N014",
+      "source_ref": "§7",
+      "title": "purged.py 三 splitter sklearn .split 协议与 apply_embargo 多单位",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T01"
+      ]
+    },
+    {
+      "id": "N015",
+      "source_ref": "§7",
+      "title": "sharpe_stats.py PSR/DSR Bailey & López de Prado 并注依据",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T02"
+      ]
+    },
+    {
+      "id": "N016",
+      "source_ref": "§7",
+      "title": "cpcv.py N组K折组合路径 OOS Sharpe 分布与 5% 分位",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T02"
+      ]
+    },
+    {
+      "id": "N017",
+      "source_ref": "§7",
+      "title": "walkforward 2y/6m/4折保留，默认 purge=标签窗口 embargo=5",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T03"
+      ]
+    },
+    {
+      "id": "N018",
+      "source_ref": "§7",
+      "title": "meta.json 增 executed/reason/n_trials/embargo_bars，验收 executed 为真",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T03"
+      ]
+    },
+    {
+      "id": "N019",
+      "source_ref": "§7",
+      "title": "common-mistakes 8 条与 choosing-a-splitter 四类决策树",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T04"
+      ]
+    },
+    {
+      "id": "N020",
+      "source_ref": "§7",
+      "title": "公开时序金样（真实公开指数10年）报 PSR/DSR/CI 并标已执行",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T04"
+      ]
+    },
+    {
+      "id": "N021",
+      "source_ref": "§7",
+      "title": "SKILL 写明 purged CV 时机与 evaluation_times 构造",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T04",
+        "R2-S14-T03"
+      ]
+    },
+    {
+      "id": "N022",
+      "source_ref": "§7 验收",
+      "title": "test_purged≥10、test_sharpe_stats 解析对拍、qrun 含 DSR",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T01",
+        "R2-S2-T02",
+        "R2-S6-T03"
+      ]
+    },
+    {
+      "id": "N023",
+      "source_ref": "§8",
+      "title": "优化器族 hrp/herc(可选落地)/cvar/bl/min_turnover/max_assets",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S3-T02"
+      ]
+    },
+    {
+      "id": "N024",
+      "source_ref": "§8",
+      "title": "可视化选择树 R×标的数×相关性→模式+为什么",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T02",
+        "R2-S3-T03"
+      ]
+    },
+    {
+      "id": "N025",
+      "source_ref": "§8",
+      "title": "滚动12月权重漂移矩阵热力图与风险贡献百分比",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S3-T03"
+      ]
+    },
+    {
+      "id": "N026",
+      "source_ref": "§8",
+      "title": "cookbook 投顾五步页",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T03"
+      ]
+    },
+    {
+      "id": "N027",
+      "source_ref": "§8 验收",
+      "title": "每 mode≥3 金样、换手前后对比与漂移图入报告、ef 走 pypfopt",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T01",
+        "R2-S3-T02",
+        "R2-S3-T03"
+      ]
+    },
+    {
+      "id": "N028",
+      "source_ref": "§9.1",
+      "title": "extraction_items 精确字段/枚举与文本层→LLM→可选 OCR 链",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T01"
+      ]
+    },
+    {
+      "id": "N029",
+      "source_ref": "§9.1",
+      "title": "前端状态徽标/来源方法、报告只认 confirmed、G2 不变",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T01"
+      ]
+    },
+    {
+      "id": "N030",
+      "source_ref": "§9.2",
+      "title": "memory.retrieval_mode none/full_history/lexical_rag 默认 lexical top-4，none 可用工具",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T02"
+      ]
+    },
+    {
+      "id": "N031",
+      "source_ref": "§9.2",
+      "title": "retrieval_eval.py 20 题命中率/token/一致性，离线已执行模型未执行",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T02"
+      ]
+    },
+    {
+      "id": "N032",
+      "source_ref": "§9.2",
+      "title": "权威事实先附打标、历史仅辅助",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T02"
+      ]
+    },
+    {
+      "id": "N033",
+      "source_ref": "§9.3",
+      "title": "done 前 sources 事件与前端来源折叠块 e2e",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S4-T03"
+      ]
+    },
+    {
+      "id": "N034",
+      "source_ref": "§10",
+      "title": "trace_id 贯穿 run/tool/report/audit 落 agent_runs 加列与前端按 trace 聚合",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T01"
+      ]
+    },
+    {
+      "id": "N035",
+      "source_ref": "§10",
+      "title": "规则基线先行 AI 复核、无密钥仅基线、共识作 BL 观点",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T02"
+      ]
+    },
+    {
+      "id": "N036",
+      "source_ref": "§10",
+      "title": "记忆分层与 session/memory/tool 来源标签",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T03"
+      ]
+    },
+    {
+      "id": "N037",
+      "source_ref": "§10",
+      "title": "on_tool_before/on_tool_after/on_run_end Python 函数钩子",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T03"
+      ]
+    },
+    {
+      "id": "N038",
+      "source_ref": "§10",
+      "title": "prompts/*.md 版本化、30 金样 eval_skills 对照与合并前 diff 审阅",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T04"
+      ]
+    },
+    {
+      "id": "N039",
+      "source_ref": "§10",
+      "title": "ACP 信封字段与 agent_messages 表",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T01"
+      ]
+    },
+    {
+      "id": "N040",
+      "source_ref": "§11",
+      "title": "158 表达式三组 name/expr/window FactorEngine 并注明风格非复现数据集",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T01"
+      ]
+    },
+    {
+      "id": "N041",
+      "source_ref": "§11",
+      "title": "ic_decay 1..10 曲线+半衰期与多模型方差降权（LightGBM 可选）",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T02"
+      ]
+    },
+    {
+      "id": "N042",
+      "source_ref": "§11",
+      "title": "check_data_health 缺失/跳变/停牌/重复日期红黄绿可配阈值",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T03"
+      ]
+    },
+    {
+      "id": "N043",
+      "source_ref": "§11",
+      "title": "workflow.yaml+scripts/qrun.py 全流程与指标表",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T03"
+      ]
+    },
+    {
+      "id": "N044",
+      "source_ref": "§11",
+      "title": "train/trade/test 三产物目录与三级风控表",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T03",
+        "R2-S6-T02"
+      ]
+    },
+    {
+      "id": "N045",
+      "source_ref": "§11 验收",
+      "title": "5 手算因子对拍、合成 IC 单调衰减、qrun DSR、坏数据报红",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T01",
+        "R2-S6-T02",
+        "R2-S6-T03"
+      ]
+    },
+    {
+      "id": "N046",
+      "source_ref": "§12",
+      "title": "100 条公开去标识情绪样本词典/模型/人工一致率与执行状态标签",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T01"
+      ]
+    },
+    {
+      "id": "N047",
+      "source_ref": "§12",
+      "title": "周度卡四输入契约+无密钥可跑+红色演示警示+美股/A股差异",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T02"
+      ]
+    },
+    {
+      "id": "N048",
+      "source_ref": "§12",
+      "title": "README 社区 MCP 工具只读/密钥目录，本服务继续只读",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T03"
+      ]
+    },
+    {
+      "id": "N049",
+      "source_ref": "§12",
+      "title": "AKShare/东财/同花顺→快照→演示三档降级表前端可见 e2e",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T02"
+      ]
+    },
+    {
+      "id": "N050",
+      "source_ref": "§13",
+      "title": "收益表述扫描（保证/稳赚/无风险/年化XX%必达）≥6用例与 needs_human_review",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T01"
+      ]
+    },
+    {
+      "id": "N051",
+      "source_ref": "§13",
+      "title": "R 等级两策略卡+金额/区间回测",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T02"
+      ]
+    },
+    {
+      "id": "N052",
+      "source_ref": "§13",
+      "title": "净值对比/水下回撤/月度热力/风险收益四图 e2e",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T03",
+        "R2-S8-T04"
+      ]
+    },
+    {
+      "id": "N053",
+      "source_ref": "§13",
+      "title": "python-pptx 导出带 sha 与体积预算条目",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T03"
+      ]
+    },
+    {
+      "id": "N054",
+      "source_ref": "§13",
+      "title": "投顾五步页",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T03"
+      ]
+    },
+    {
+      "id": "N055",
+      "source_ref": "§14 表格",
+      "title": "AGENTS.md / llms.txt / llms-full.txt / SKILL / DESIGN / architecture.mmd",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01",
+        "R2-S14-T02",
+        "R2-S14-T03"
+      ]
+    },
+    {
+      "id": "N056",
+      "source_ref": "§14 表格",
+      "title": "common-mistakes / choosing-a-splitter / choosing-an-optimizer / paper 只读",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T04",
+        "R2-S14-T02"
+      ]
+    },
+    {
+      "id": "N057",
+      "source_ref": "§14 表格",
+      "title": "tools/prose_gate.py 口径/禁词并入 CI、eval/results/package RESULTS+raw",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T03",
+        "R2-S14-T04"
+      ]
+    },
+    {
+      "id": "N058",
+      "source_ref": "§14 表格",
+      "title": "SECURITY.md 威胁模型摘要与 README.en.md 六段英译",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S14-T01"
+      ]
+    },
+    {
+      "id": "N059",
+      "source_ref": "§15",
+      "title": "课堂演示：容量边填边算+四图+选择树、DRL 不开",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S15-T01"
+      ]
+    },
+    {
+      "id": "N060",
+      "source_ref": "§15",
+      "title": "个人研究：CPCV+DSR+IC衰减+换手约束",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S15-T01"
+      ]
+    },
+    {
+      "id": "N061",
+      "source_ref": "§15",
+      "title": "离线无网：全部金样/演示数据、MCP 只读、词典情绪",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S15-T01"
+      ]
+    },
+    {
+      "id": "N062",
+      "source_ref": "§15",
+      "title": "低端 Android：OCR 关、回测折数降 2、图表轻量",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S6-T04",
+        "R2-S15-T01"
+      ]
+    },
+    {
+      "id": "N063",
+      "source_ref": "§15",
+      "title": "合规审查：合规四项+needs_human_review+trace 导出",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T01",
+        "R2-S8-T01",
+        "R2-S15-T01"
+      ]
+    },
+    {
+      "id": "N064",
+      "source_ref": "§17",
+      "title": "教学不构成建议与实盘默认关闭双保险不变",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S15-T01"
+      ]
+    },
+    {
+      "id": "N065",
+      "source_ref": "§17",
+      "title": "BL 观点来自课堂辩论须报告明示",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S3-T02"
+      ]
+    },
+    {
+      "id": "N066",
+      "source_ref": "§17",
+      "title": "DSR n_trials 必须真实记录试验次数",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S2-T03",
+        "R2-S6-T03"
+      ]
+    },
+    {
+      "id": "N067",
+      "source_ref": "§17",
+      "title": "Beta 参考人群非真实投资者分布写 README",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S1-T02",
+        "R2-S1-T03"
+      ]
+    },
+    {
+      "id": "N068",
+      "source_ref": "§17",
+      "title": "情绪样本去标识不含个人信息",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S7-T01"
+      ]
+    },
+    {
+      "id": "N069",
+      "source_ref": "§17",
+      "title": "PPTX 导出增加体积预算条目",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S8-T03"
+      ]
+    },
+    {
+      "id": "N070",
+      "source_ref": "§17",
+      "title": "技能合并前必须 diff 审阅",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S5-T04"
+      ]
+    },
+    {
+      "id": "N071",
+      "source_ref": "U1",
+      "title": "100% 无遗漏梳理任务清单：优先级/可分配/依赖/验收/4–8h/最小单元",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S0-T01",
+        "R2-S14-T04",
+        "R2-S15-T03"
+      ]
+    },
+    {
+      "id": "N072",
+      "source_ref": "U2",
+      "title": "遵循现有栈/规范/目录、不随意加依赖、Ruff 与前端现有门禁零警告零错误",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S0-T01",
+        "R2-S15-T03"
+      ]
+    },
+    {
+      "id": "N073",
+      "source_ref": "U3",
+      "title": "逐模块测试/边界/覆盖率不低于基线/无回归/100%通过才下一模块并留存记录",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S15-T03",
+        "R2-S0-T02",
+        "R2-S1-T03",
+        "R2-S2-T04",
+        "R2-S3-T03",
+        "R2-S4-T03",
+        "R2-S5-T05",
+        "R2-S6-T04",
+        "R2-S7-T03",
+        "R2-S8-T04",
+        "R2-S14-T04"
+      ]
+    },
+    {
+      "id": "N074",
+      "source_ref": "U4",
+      "title": "Git 工作流及时按任务粒度提交 type(scope): description 与项目正文规范",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S0-T01",
+        "R2-S15-T03"
+      ]
+    },
+    {
+      "id": "N075",
+      "source_ref": "U5",
+      "title": "全链路联调、兼容/性能统一基准实测达方案数值、构建打包启动无报错",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S15-T01",
+        "R2-S15-T02"
+      ]
+    },
+    {
+      "id": "N076",
+      "source_ref": "U6",
+      "title": "可部署正式版+变更说明（位置/内容/目的）+测试报告（全用例/性能/兼容）可追溯",
+      "disposition": "implemented_task",
+      "tasks": [
+        "R2-S15-T03"
+      ]
+    }
+  ],
+  "user_requirements_note": "用户要求 U1–U6 已作为 source_ref 为 U1–U6 的条目纳入 normative_items 追踪。",
+  "source_sha256_verified": true,
+  "final_status": "all_actionable_items_closed",
+  "closed_at_epoch": 1798042343
+}

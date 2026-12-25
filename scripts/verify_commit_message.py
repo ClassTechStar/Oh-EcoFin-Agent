@@ -11,7 +11,9 @@
 2. 行为变化类提交（feat / fix / perf / refactor）的正文必须依次写「背景 / 解决手段 / 收益」三段，
    并带一行 `任务：<ID>（方案 §x）`，任务编号须已登记在 TASKS.md；
 3. 其他类型可以不写正文；写了任务行则同样校验格式与编号；
-4. 合并提交（Merge …）与回滚提交（Revert …）不校验。
+4. 合并提交（Merge …）与回滚提交（Revert …）不校验；
+5. 已推送、且早于本门禁启用的历史清理提交逐条登记在 GRANDFATHERED 内豁免并打印说明
+   （已推送不可 rebase 改写）；豁免只能按具体哈希逐条登记，不得按作者/路径/时间整段放宽。
 
 作 commit-msg 钩子使用时，Git 把信息文件的路径作为第一个参数传入，与上面的用法一致。
 """
@@ -34,6 +36,11 @@ BODY_PARTS = ("背景", "解决手段", "收益")
 HEADER = re.compile(r"^(?P<type>[a-z]+)(?:\((?P<scope>[^()]*)\))?(?P<breaking>!)?: (?P<subject>.+)$")
 TASK_LINE = re.compile(r"^任务：((?:R2-)?S(?:[0-8]|1[45])-T\d{2})（方案 §\d+(?:\.\d+)?）$")
 SKIPPED_PREFIXES = ("Merge ", "Revert ")
+#: 已推送、早于门禁启用的历史清理提交（哈希前缀 → 登记说明）。逐条登记，禁止整段免检。
+GRANDFATHERED: dict[str, str] = {
+    "4610ba1": "仓库所有者批量删除已归档产物，标题未按约定书写，历史已推送不可改写",
+    "587bab9": "仓库所有者清理运行产物，同上",
+}
 TASK_EXAMPLE = "任务：S0-T01（方案 §9）"
 
 
@@ -140,10 +147,14 @@ def main(argv: list[str] | None = None) -> int:
         text = sys.stdin.read() if args.path in (None, "-") else Path(args.path).read_text("utf-8")
         checked = [("提交信息", check_message(text))]
     else:
-        checked = [
-            (f"{sha} {body.splitlines()[0] if body.strip() else ''}", check_message(body))
-            for sha, body in commit_messages(revisions)
-        ]
+        checked = []
+        for sha, body in commit_messages(revisions):
+            name = f"{sha} {body.splitlines()[0] if body.strip() else ''}"
+            matched = next((p for p in GRANDFATHERED if sha.startswith(p)), None)
+            if matched is not None:
+                print(f"[SKIP] {name} —— 已登记历史豁免：{GRANDFATHERED[matched]}")
+                continue
+            checked.append((name, check_message(body)))
     failed = [(name, failures) for name, failures in checked if failures]
     for name, failures in failed:
         print(f"[FAIL] {name}")

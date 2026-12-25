@@ -1,0 +1,3 @@
+# 哈希冻结的只读产物：禁止工作区行尾转换，保证 checkout 字节与 manifest/元数据记录一致
+paper/*.md -text
+tests/fixtures/public_index_10y.csv -text

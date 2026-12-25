@@ -1,0 +1,109 @@
+{
+  "task": "R2-S15-T01",
+  "executed": true,
+  "generated_at_epoch": 1798043816,
+  "test_file": "tests/test_round2_e2e.py",
+  "test_file_sha256": "539ca7c06b602ef3a09261433b07e91bdbb74780f5820825f885ed14380172eb",
+  "total_cases": 11,
+  "passed": 11,
+  "failed": 0,
+  "skipped": 0,
+  "five_chains": [
+    "A 容量→护栏→优化器/合规→四图/PPTX",
+    "B qrun→purged/DSR→因子/IC/健康",
+    "C 文档 pending→confirmed→G1–G5→SSE sources",
+    "D 规则基线→trace→BL 观点→技能金样",
+    "E 情绪/周度/降级/MCP 隔离"
+  ],
+  "five_scenarios": [
+    "classroom",
+    "research",
+    "offline",
+    "low_end",
+    "compliance"
+  ],
+  "five_red_lines": [
+    "G2_EVIDENCE 语义与 value_num=None",
+    "execution.live_enabled=False 实盘双保险",
+    "MCP 原 10 只读工具与 OPEN_WORLD 空",
+    "DEMO 零密钥且真实回测不伪造",
+    "报告仅认 confirmed 抽取值且阻断报告禁止导出"
+  ],
+  "exception_paths": [
+    "unconfirmed_extraction 未确认进报告拒绝",
+    "rejected→confirmed 非法迁移拒绝",
+    "synthetic_bad_data 健康红灯",
+    "无密钥模型项 executed=false",
+    "三家在线源全断且无快照→DEMO 降级",
+    "非法 X-Trace-ID 400 无副作用",
+    "收益承诺阻断报告禁止导出 PPTX"
+  ],
+  "case_results": [
+    {
+      "name": "test_chain_a_capacity_guardrail_optimizer_compliance_four_charts_pptx",
+      "status": "passed",
+      "time_s": 5.752,
+      "chain": "chain"
+    },
+    {
+      "name": "test_chain_b_qrun_purged_dsr_alpha158_ic_decay_and_data_health",
+      "status": "passed",
+      "time_s": 0.171,
+      "chain": "chain"
+    },
+    {
+      "name": "test_chain_c_document_pending_confirm_report_g1_g5_and_sse_sources",
+      "status": "passed",
+      "time_s": 1.632,
+      "chain": "chain"
+    },
+    {
+      "name": "test_chain_d_rule_baseline_no_key_trace_views_and_skill_governance",
+      "status": "passed",
+      "time_s": 1.39,
+      "chain": "chain"
+    },
+    {
+      "name": "test_chain_e_sentiment_weekly_degradation_and_mcp_isolation",
+      "status": "passed",
+      "time_s": 3.573,
+      "chain": "chain"
+    },
+    {
+      "name": "test_five_scenarios_adaptation_and_live_dual_switch[classroom-expected0]",
+      "status": "passed",
+      "time_s": 1.311,
+      "chain": "scenario:classroom"
+    },
+    {
+      "name": "test_five_scenarios_adaptation_and_live_dual_switch[research-expected1]",
+      "status": "passed",
+      "time_s": 1.34,
+      "chain": "scenario:research"
+    },
+    {
+      "name": "test_five_scenarios_adaptation_and_live_dual_switch[offline-expected2]",
+      "status": "passed",
+      "time_s": 1.315,
+      "chain": "scenario:offline"
+    },
+    {
+      "name": "test_five_scenarios_adaptation_and_live_dual_switch[low_end-expected3]",
+      "status": "passed",
+      "time_s": 1.654,
+      "chain": "scenario:low_end"
+    },
+    {
+      "name": "test_five_scenarios_adaptation_and_live_dual_switch[compliance-expected4]",
+      "status": "passed",
+      "time_s": 1.386,
+      "chain": "scenario:compliance"
+    },
+    {
+      "name": "test_exception_paths_and_five_red_lines",
+      "status": "passed",
+      "time_s": 1.329,
+      "chain": "exception"
+    }
+  ]
+}
